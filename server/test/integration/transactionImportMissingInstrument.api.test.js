@@ -73,12 +73,12 @@ const SEED = csv([
   { source_row: '9', external_id: 'A-SEED', symbol: 'RILL', market: 'CA', trade_date: '2026-01-02' }
 ]);
 
-/** 内存世界 + 已有账本（U01 单价 10、S01、持有 A），返回来源账户引用。 */
-async function freshWorld(t) {
+/** 内存世界 + 已有账本（U01 单价 10、S01、持有 A），返回来源账户引用。hooks 按引用读取，可在种子写入后再注入故障。 */
+async function freshWorld(t, hooks = {}) {
   const world = installImportWorld(t, {
     portfolios: [{ _id: PORTFOLIO, name: '合成组合', currency: 'CAD' }],
     assets: [ASSET('01', 'PINE.TO', 'CA', 'CAD', '合成已有标的'), A, B]
-  });
+  }, hooks);
   t.mock.method(marketData, 'getLatestPrices', async () => ({}));
   const seed = { portfolioId: PORTFOLIO, format: 'standard', file: { name: 'seed.csv', content: SEED }, sourceAccount: { broker: 'other', alias: '合成测试账户' } };
   const seeded = await preview(seed);
@@ -236,4 +236,133 @@ test('按 createDraft 经标的管理保存两个标的：账本不变，原输�
   const duplicate = await call('POST', '/api/assets', { symbol: 'NOVA', market: 'CA', currency: 'CAD', name: '重复', type: 'stock' });
   assert.equal(duplicate.status, 409);
   assert.equal(world.assets.filter(asset => asset.symbol === 'NOVA.TO').length, 1);
+});
+
+// #112（Spec #109 AC-04 / AC-05）：重新预览、整批确认。预览无状态，「本批手动选择」= 请求体 symbolMap，
+// 「重新预览」= 同一文件与设置 + 当前标的目录 + symbolMap 重新 POST /preview；确认按最新预览的 token 整批提交。
+
+async function saveInstrument(symbol, market, currency) {
+  const saved = await call('POST', '/api/assets', { symbol, market, currency, name: `合成 ${symbol}`, type: 'stock', active: true });
+  assert.equal(saved.status, 201, JSON.stringify(saved.body));
+}
+
+test('保存的标的市场与报表不符：重新预览后第 2、3 行仍待添加，提示核对代码、市场和币种，整批不可确认', async (t) => {
+  const { world, sourceAccount } = await freshWorld(t);
+  await saveInstrument('NOVA', 'US', 'CAD');
+  assert.ok(world.assets.some(asset => asset.symbol === 'NOVA.US'));
+
+  const data = await preview(body({ sourceAccount }));
+  const byId = rowsByExternalId(data);
+  assert.deepEqual(['N01', 'N02'].map(id => byId[id].disposition), ['error', 'error']);
+  const nova = data.instrumentIssues.find(issue => issue.rawSymbol === 'NOVA');
+  assert.deepEqual([nova.kind, nova.market, nova.currency, nova.rowNumbers], ['missing', 'CA', 'CAD', [2, 3]]);
+  assert.match(nova.reason, /NOVA\.US/);
+  assert.match(nova.reason, /核对代码、市场和币种/);
+  assert.equal(data.blocking, true);
+});
+
+/** U01 单价更正走现有决议流程：指定更新旧流水（唯一候选）。rowKey 在重新预览间稳定。 */
+function updateU01(data) {
+  return { [rowsByExternalId(data).U01.rowKey]: { action: 'update' } };
+}
+
+const ledgerSnapshot = world => world.transactions.map(tx => ({ id: String(tx._id), externalId: tx.source?.externalId, symbol: tx.symbol, price: tx.price, status: tx.status }));
+
+/** 解决全部标的项（保存 NOVA.TO、LUMA.US，第 4 行选 selection）后得到可确认的最新预览与请求体。 */
+async function committablePreview(sourceAccount, selection) {
+  const first = await preview(body({ sourceAccount }));
+  const internalKey = first.instrumentIssues.find(issue => issue.rawSymbol === 'Z000014').key;
+  await saveInstrument('NOVA', 'CA', 'CAD');
+  await saveInstrument('LUMA', 'US', 'USD');
+  const input = body({ sourceAccount, symbolMap: { [internalKey]: selection }, resolutions: updateU01(first) });
+  return { input, data: await preview(input), internalKey };
+}
+
+test('共用数据：分步解决标的后逐次重新预览；改选 B 后旧预览被拒；按最终选择 B 整批入账', async (t) => {
+  const { world, sourceAccount } = await freshWorld(t);
+  const before = ledgerSnapshot(world);
+  const u01Before = world.transactions.find(tx => tx.source?.externalId === 'U01');
+  const s01Before = structuredClone(world.transactions.find(tx => tx.source?.externalId === 'S01'));
+
+  // 首次预览：标的缺失 3 行、标的待核对 1 行、更新 1 行（U01 按现有决议更新）、跳过 1 行
+  const first = await preview(body({ sourceAccount, resolutions: updateU01(await preview(body({ sourceAccount }))) }));
+  assert.deepEqual([first.counts.error, first.counts.review, first.counts.update, first.counts.skip, first.counts.add], [3, 1, 1, 1, 0]);
+  assert.equal(first.blocking, true);
+  const internalKey = first.instrumentIssues.find(issue => issue.rawSymbol === 'Z000014').key;
+  const resolutions = updateU01(first);
+
+  // AC-04 第 2 步：第 4 行选 A + 保存 NOVA.TO → 重新预览：新增 3、更新 1、跳过 1，仅第 7 行仍缺失
+  await saveInstrument('NOVA', 'CA', 'CAD');
+  const step2 = await preview(body({ sourceAccount, symbolMap: { [internalKey]: A.symbol }, resolutions }));
+  assert.deepEqual([step2.counts.add, step2.counts.update, step2.counts.skip, step2.counts.error, step2.counts.review], [3, 1, 1, 1, 0]);
+  assert.deepEqual(step2.instrumentIssues.map(issue => [issue.rawSymbol, issue.rowNumbers]), [['LUMA', [7]]]);
+  assert.equal(step2.blocking, true);
+  assert.ok(!step2.positionsAfter.some(position => position.symbol === 'LUMA.US'), '第 7 行尚未计入预计持仓');
+
+  // AC-04 第 3 步：保存 LUMA.US → 新增 4、更新 1、跳过 1，可确认；账本仍未变
+  await saveInstrument('LUMA', 'US', 'USD');
+  const withA = body({ sourceAccount, symbolMap: { [internalKey]: A.symbol }, resolutions });
+  const step3 = await preview(withA);
+  assert.deepEqual([step3.counts.add, step3.counts.update, step3.counts.skip, step3.counts.error, step3.counts.review], [4, 1, 1, 0, 0]);
+  assert.deepEqual(step3.instrumentIssues, []);
+  assert.equal(step3.blocking, false);
+  assert.deepEqual(ledgerSnapshot(world), before);
+
+  // AC-05 第 1 步：改选 B 后，A 的预览不能用于提交
+  const withB = body({ sourceAccount, symbolMap: { [internalKey]: B.symbol }, resolutions });
+  const stale = await call('POST', '/api/transactions/import/commit', { ...withB, previewToken: step3.previewToken, ledgerFingerprint: step3.ledgerFingerprint });
+  assert.equal(stale.status, 409);
+  assert.deepEqual([stale.body.code, stale.body.details?.reason], ['PREVIEW_STALE', 'INPUT_CHANGED']);
+  assert.deepEqual(ledgerSnapshot(world), before, '被拒的提交不写账本');
+
+  // AC-05 第 3、4 步：重新预览（选 B）后确认
+  const latest = await preview(withB);
+  assert.equal(rowsByExternalId(latest).N03.candidate.symbol, B.symbol);
+  assert.deepEqual([latest.counts.add, latest.counts.update, latest.counts.skip], [4, 1, 1]);
+  const commit = await call('POST', '/api/transactions/import/commit', { ...withB, previewToken: latest.previewToken, ledgerFingerprint: latest.ledgerFingerprint });
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+  assert.deepEqual([commit.body.data.added, commit.body.data.updated, commit.body.data.skipped], [4, 1, 1]);
+
+  const visible = world.transactions.filter(tx => tx.status !== 'pending');
+  const byExternal = id => visible.filter(tx => tx.source?.externalId === id);
+  assert.deepEqual(['N01', 'N02', 'N03', 'N04'].map(id => byExternal(id).map(tx => tx.symbol)),
+    [['NOVA.TO'], ['NOVA.TO'], ['ORCA.TO'], ['LUMA.US']]);
+  assert.ok(['N01', 'N02', 'N03', 'N04', 'U01'].every(id => String(byExternal(id)[0].sourceAccountId) === String(sourceAccount.id)));
+  assert.equal(byExternal('U01').length, 1);
+  assert.equal(String(byExternal('U01')[0]._id), String(u01Before._id), 'U01 保留原账本记录身份');
+  assert.equal(byExternal('U01')[0].price, 11);
+  assert.deepEqual(byExternal('S01'), [s01Before], 'S01 原记录未变');
+  assert.equal(world.transactions.length, before.length + 4);
+});
+
+test('提交中断：最新预览可确认但写入在翻转前中断 → 无新增、U01 / S01 保留原值、记录数不变', async (t) => {
+  const hooks = {};
+  const { world, sourceAccount } = await freshWorld(t, hooks);
+  const before = structuredClone(world.transactions);
+  const { input, data } = await committablePreview(sourceAccount, B.symbol);
+  assert.equal(data.blocking, false);
+
+  hooks.beforeFlip = async () => { throw new Error('simulated crash'); };
+  const commit = await call('POST', '/api/transactions/import/commit', { ...input, previewToken: data.previewToken, ledgerFingerprint: data.ledgerFingerprint });
+  assert.equal(commit.status, 500);
+  assert.deepEqual(world.transactions.map(tx => [String(tx._id), tx.source?.externalId, tx.price, tx.status]),
+    before.map(tx => [String(tx._id), tx.source?.externalId, tx.price, tx.status]));
+});
+
+test('非标的阻塞：标的项全部解决后，缺数量的买入行仍按原有流程报错（行号、原因），整批不可确认', async (t) => {
+  const { sourceAccount } = await freshWorld(t);
+  const content = `${SAMPLE}\n${csv([{ source_row: '8', external_id: 'Q01', symbol: 'PINE', market: 'CA', quantity: '' }]).split('\n')[1]}`;
+  const first = await preview(body({ sourceAccount }));
+  const internalKey = first.instrumentIssues.find(issue => issue.rawSymbol === 'Z000014').key;
+  await saveInstrument('NOVA', 'CA', 'CAD');
+  await saveInstrument('LUMA', 'US', 'USD');
+  const data = await preview(body({ sourceAccount, file: { name: 'sample.csv', content }, symbolMap: { [internalKey]: A.symbol }, resolutions: updateU01(first) }));
+  const q01 = data.rows.find(row => row.rowNumber === 8);
+  assert.equal(q01.disposition, 'error');
+  assert.ok(q01.reason);
+  assert.deepEqual(data.instrumentIssues, [], '不计入标的问题分组');
+  assert.equal(q01.instrumentKey, null);
+  assert.equal(data.counts.error, 1);
+  assert.equal(data.blocking, true);
+  assert.ok(data.blockingReasons.some(reason => reason.code === 'ROW_ERRORS'));
 });
