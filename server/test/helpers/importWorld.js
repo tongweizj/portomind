@@ -111,6 +111,17 @@ function installImportWorld(t, world = {}, hooks = {}) {
 
   t.mock.method(Asset, 'find', (filter) => query(() => assets.filter(doc => matches(doc, filter))));
   t.mock.method(Asset, 'findOne', (filter) => single(() => assets.find(doc => matches(doc, filter))));
+  // #111：从导入预览经标的管理 API 添加标的（POST /api/assets）
+  t.mock.method(Asset, 'exists', async (filter) => {
+    const doc = assets.find(item => matches(item, filter));
+    return doc ? { _id: doc._id } : null;
+  });
+  t.mock.method(Asset, 'create', async (doc) => {
+    if (assets.some(item => item.symbol === doc.symbol)) throw duplicateKeyError();
+    const created = { _id: nextId(), active: true, watchlist: false, createdAt: new Date(), updatedAt: new Date(), ...structuredClone(doc) };
+    assets.push(created);
+    return { ...created, toObject: () => ({ ...created }) };
+  });
 
   t.mock.method(Transaction, 'find', (filter) => query(() => transactions.filter(doc => matches(doc, filter))));
   t.mock.method(Transaction, 'countDocuments', async (filter) => transactions.filter(doc => matches(doc, filter)).length);
