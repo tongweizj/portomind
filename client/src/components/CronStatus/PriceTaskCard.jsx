@@ -15,6 +15,7 @@
 import { colors } from '../../constants/design-tokens';
 import { formatTimestamp, UNKNOWN_TEXT } from './unknownValue';
 import { getPriceView } from './priceDataState';
+import { Button } from '../ui';
 
 const cardStyle = {
   backgroundColor: colors.bgCard,
@@ -189,23 +190,9 @@ export default function PriceTaskCard({
       )}
 
       {view.mode === 'request-error' && onRetry && (
-        <button
-          type="button"
-          data-testid="price-retry"
-          onClick={onRetry}
-          style={{
-            alignSelf: 'flex-start',
-            border: `1px solid ${colors.border}`,
-            background: colors.bgCard,
-            color: colors.textSecondary,
-            borderRadius: 6,
-            padding: '4px 10px',
-            cursor: 'pointer',
-            fontSize: 12
-          }}
-        >
+        <Button size="sm" className="self-start" data-testid="price-retry" onClick={onRetry}>
           重试
-        </button>
+        </Button>
       )}
 
       {view.mode === 'invalid' && (

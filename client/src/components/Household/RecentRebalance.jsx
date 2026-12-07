@@ -1,6 +1,7 @@
 // 最近再平衡记录（TASK-050 R11）—— 纯展示组件。接口已限 10 条，无需再截。
 import { EmptyState } from '../DataState';
 import { REBALANCE_STATUS_LABELS } from '../../constants/enums';
+import { Card } from '../ui';
 
 // 配色沿用搬移前的既有语义：已执行绿 / 已撤销灰 / 其余（待确认）琥珀。
 const STATUS_BADGE_CLASSES = {
@@ -19,7 +20,7 @@ export default function RecentRebalance({ records }) {
       {list.length === 0 ? (
         <EmptyState />
       ) : (
-        <div className="rounded-xl bg-white p-4 shadow space-y-2">
+        <Card bodyClassName="space-y-2">
           {list.map(record => (
             <div key={record._id} className="flex items-center justify-between text-sm border-b last:border-0 pb-2 last:pb-0">
               <div>
@@ -36,7 +37,7 @@ export default function RecentRebalance({ records }) {
               </div>
             </div>
           ))}
-        </div>
+        </Card>
       )}
     </div>
   );

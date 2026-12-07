@@ -1,37 +1,44 @@
 // src/constants/design-tokens.js
-// 与 Ardot 设计稿《PortoMind 投资组合管理工具 Web 设计稿》对齐的设计 token。
-// 仅放当前布局组件实际使用到的颜色/字号/间距，避免一次性大改 theme。
+// 设计 token：对齐 docs/prototypes/3.0/portomind-prototype.html 的 `:root`（3.0 视觉）。
+// 同一组值在 src/index.css 的 `:root` / `@theme` 里有 CSS 变量版本，改一处须改另一处。
 
 export const colors = {
   // 背景 / 卡片
-  bgPage: '#F6F8FA',
+  bgPage: '#F5F5F7',
   bgCard: '#FFFFFF',
+  sidebarBg: '#E4E4E4',
+  navActive: '#D4D4D4',   // 侧栏激活项底色
+  controlBg: '#E8E8E9',   // 顶栏搜索框、分段控件底色
+  hoverBg: '#EFEFF1',
+  rowLine: '#F1F1F3',     // 表格行分隔
+  theadBg: '#F8F8FA',     // 表头底色
 
   // 边框 / 分隔
-  border: '#E3E8EE',
-  borderStrong: '#D7DEE6',
+  border: '#E4E4E7',
+  borderStrong: '#D4D4D7',
 
   // 文本
-  textPrimary: '#0A2540',
-  textSecondary: '#5E6B7E',
-  textMuted: '#8A95A5',
+  textPrimary: '#1D1D1F',
+  textSecondary: '#464649',
+  textMuted: '#636366',
   textInverse: '#FFFFFF',
 
-  // 主色 Stripe 紫
-  brand: '#635BFF',
-  brandHover: '#5247DB',
-  brandSurface: '#EEEDFF', // 浅紫背景（激活态、tag）
-  brandSurfaceHover: '#E0DEFF',
+  // 主色（控件蓝）
+  brand: '#0A6CE0',
+  brandHover: '#085BBF',
+  brandSurface: '#E4EDFC', // 浅蓝背景（激活态、tag）
+  brandSurfaceHover: '#D8E6FC',
 
   // 状态色
   up: '#DF1B41', // A 股 涨红
   down: '#0E9F6E', // A 股 跌绿
   warn: '#F5A524',
+  warnText: '#B26A00',
+  warnBg: '#FEF6E7',
   danger: '#E0254B',
 
   // 系统健康状态色（TASK-056 / FS C-04）：**仅用于 cron 看板**
   // 语义：绿=好、红=坏，与上面行情 up/down（A 股红涨绿跌）**相反**，禁止互相复用。
-  // 只做新增：不改动 up/down/warn/danger 及其既有语义。
   statusOk: '#166534',   // 正常 / 达标 / 数据齐全
   statusWarn: '#854D0E', // 部分完成 / 需关注
   statusBad: '#B91C1C',  // 失败 / 缺数据
@@ -42,22 +49,45 @@ export const colors = {
   etfOnshore: '#0E9F6E', // ETF-场内绿
 };
 
+// 图表分类色：8 色按顺序循环（蓝、灰、绿、紫、青、粉、橙、石板）。
+// 系列较多时用 chartColor(index) 取色，不要在组件里另写色板。
+export const chartPalette = [
+  '#3378F6', '#8E8E93', '#34A86B', '#9A5CE0',
+  '#22A2B6', '#ED4C6B', '#EA9638', '#58749E',
+];
+export const chartColor = (index) => chartPalette[index % chartPalette.length];
+
+export const shadows = {
+  // 卡片 / 面板统一阴影
+  panel: '0 2px 4px rgba(29,29,31,.025), 0 8px 18px rgba(29,29,31,.04)',
+  // 下拉菜单 / 浮层
+  popover: '0 12px 32px rgba(10,37,64,.14)',
+};
+
 export const radii = {
   sm: '6px',
-  md: '8px',
-  lg: '10px',
+  md: '9px',
+  lg: '14px',
   pill: '999px',
 };
 
 export const fontStack = {
-  // Noto Sans SC 优先，Inter 兜底数字与拉丁字符
-  sans: '"Noto Sans SC", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
+  sans: '"Inter", "Microsoft YaHei", "DengXian", "Noto Sans SC", system-ui, sans-serif',
   numeric: '"Inter", "Noto Sans SC", system-ui, sans-serif',
 };
 
 export const layout = {
-  sidebarWidth: 232, // 设计稿 Component/Sidebar
-  topbarHeight: 64,  // 设计稿 Component/Topbar
-  contentPaddingX: 32,
+  sidebarWidth: 216,
+  topbarHeight: 66,
+  contentPaddingX: 34,
   contentPaddingY: 24,
+  contentMaxWidth: 1600,
+};
+
+// 卡片外观：白底 + 细边 + 大圆角 + 面板阴影。新卡片直接展开此对象。
+export const cardStyle = {
+  backgroundColor: colors.bgCard,
+  border: `1px solid ${colors.border}`,
+  borderRadius: radii.lg,
+  boxShadow: shadows.panel,
 };

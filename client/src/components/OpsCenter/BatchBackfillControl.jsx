@@ -6,6 +6,7 @@ import { useBatchBackfill } from '../../hooks/useBatchBackfill';
 import { useBackfillRange } from '../../hooks/useBackfillRange';
 import { getApiErrorMessage } from '../../services/api.client';
 import { colors } from '../../constants/design-tokens';
+import { Button, Card, Input, Select } from '../ui';
 
 const RESULT_VIEW = Object.freeze({
   SUCCEEDED: { label: '批量补采完成', color: colors.statusOk },
@@ -58,49 +59,47 @@ export default function BatchBackfillControl({ assetIds }) {
   };
 
   return (
-    <div className="flex flex-wrap items-end gap-3 rounded border bg-white p-3 text-sm" data-testid="ops-batch-backfill">
+    <Card bodyClassName="flex flex-wrap items-end gap-3 text-sm" data-testid="ops-batch-backfill">
       <strong style={{ color: colors.textSecondary }}>批量补缺失</strong>
       <label style={{ color: colors.textMuted }}>
         年份
-        <select
+        <Select size="sm"
           data-testid="ops-batch-year"
           value={range.year}
           onChange={(event) => range.changeYear(event.target.value)}
-          className="ml-1 border rounded px-1 py-1"
+          className="ml-1"
         >
           {range.years.map((value) => <option key={value} value={value}>{value}</option>)}
           <option value="">自定义区间</option>
-        </select>
+        </Select>
       </label>
       <label style={{ color: colors.textMuted }}>
         起
-        <input
+        <Input size="sm"
           type="date"
           data-testid="ops-batch-from"
           value={range.from}
           onChange={(event) => range.changeFrom(event.target.value)}
-          className="ml-1 border rounded px-1"
+          className="ml-1"
         />
       </label>
       <label style={{ color: colors.textMuted }}>
         止
-        <input
+        <Input size="sm"
           type="date"
           data-testid="ops-batch-to"
           value={range.to}
           onChange={(event) => range.changeTo(event.target.value)}
-          className="ml-1 border rounded px-1"
+          className="ml-1"
         />
       </label>
-      <button
-        type="button"
+      <Button
         data-testid="ops-batch-preview"
         disabled={!canPreview}
         onClick={previewNow}
-        className="px-3 py-1 bg-gray-200 rounded disabled:opacity-50"
       >
         {batch.isPreviewing ? '预估中…' : '预览'}
-      </button>
+      </Button>
       {preview && (
         <span data-testid="ops-batch-preview-summary" style={{ color: colors.textSecondary }}>
           资产 {preview.assetCount} 个 · 可补 {preview.readyCount} 个 · 缺失 {preview.missingDateCount} 天
@@ -108,15 +107,13 @@ export default function BatchBackfillControl({ assetIds }) {
           {rangeText ? ` · ${rangeText}` : ''}
         </span>
       )}
-      <button
-        type="button"
+      <Button
         data-testid="ops-batch-start"
         disabled={!canStart}
         onClick={() => batch.start({ assetIds, from: range.from, to: range.to })}
-        className="px-3 py-1 bg-gray-200 rounded disabled:opacity-50"
       >
         {batch.isStarting || batch.isRunning ? '补采中…' : '确认补采'}
-      </button>
+      </Button>
       {run?.progress && (
         <span data-testid="ops-batch-progress" style={{ color: colors.textSecondary }}>
           已完成 {run.progress.completed ?? 0} / {run.progress.total ?? '—'}
@@ -145,6 +142,6 @@ export default function BatchBackfillControl({ assetIds }) {
           {errorText}
         </span>
       )}
-    </div>
+    </Card>
   );
 }
