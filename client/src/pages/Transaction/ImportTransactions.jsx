@@ -33,6 +33,7 @@ import {
 } from '../../hooks/useTransactionImport';
 import ImportMatchResolution from './ImportMatchResolution';
 import ImportInstrumentIssues from './ImportInstrumentIssues';
+import { useInstrumentSelections } from '../../hooks/useInstrumentSelections';
 import { DataTable } from '../../components/DataTable';
 import { formatShareChange, formatSplitRatio } from '../../utils/splitDisplay';
 import ImportTransferResolution from './ImportTransferResolution';
@@ -134,16 +135,11 @@ export default function ImportTransactions() {
   const [mapping, setMapping] = useState(null);
   const [accountSelector, setAccountSelector] = useState('');
   const [resolutions, setResolutions] = useState({});
-  // TASK-102 / #110：本批手动选择的标的（键为服务端给出的 instrumentIssues[].key = symbolMapKey）。
-  // 只存于页面 state：换文件 / 换格式即清空，新批次不沿用。
-  const [symbolMap, setSymbolMap] = useState({});
-  // 最近一次成功预览所用的选择（判断「已修改，请重新预览」）、所选标的的展示信息、出现过的待匹配组
-  const [appliedSymbolMap, setAppliedSymbolMap] = useState({});
-  const [selectedAssets, setSelectedAssets] = useState({});
-  const [knownMatchGroups, setKnownMatchGroups] = useState({});
-  // #111：本页实例标识（区分多个导入页）与已在添加页保存、尚未重新预览的组（键为 instrumentIssues[].key）
+  // TASK-102 / #110 / #111：本批标的选择与「已保存 · 待重新预览」标记（只存于页面 state，见 hook 注释）
+  const instruments = useInstrumentSelections();
+  const { symbolMap, markSaved } = instruments;
+  // #111：本页实例标识（区分多个导入页）
   const [importRunId] = useState(createImportRunId);
-  const [savedInstruments, setSavedInstruments] = useState({});
   const [addNotice, setAddNotice] = useState(null);
   const [rowFilter, setRowFilter] = useState('all');
   const [preview, setPreview] = useState(null);
@@ -172,11 +168,11 @@ export default function ImportTransactions() {
   // #111：接收添加页的保存通知；只更新展示，是否匹配以重新预览时服务端判定为准
   useEffect(() => subscribeInstrumentSaved(importRunId, (message) => {
     revisionRef.current += 1;
-    setSavedInstruments(current => ({ ...current, [message.key]: { ...message, revision: revisionRef.current } }));
+    markSaved(message, revisionRef.current);
     // #112：目录已变化，先前预览不能再用于提交（无预览时 stale 无影响；成功预览会清除）
     setStale(true);
     setAddNotice({ tone: 'success', text: `已保存 ${message.symbol}。可以继续添加其他标的，或点击「重新预览」。` });
-  }), [importRunId]);
+  }), [importRunId, markSaved]);
 
   // 任一输入变化 → 预览失效（必须重新预览才能确认）
   const invalidate = () => { revisionRef.current += 1; if (preview) setStale(true); setResult(null); };
@@ -210,11 +206,7 @@ export default function ImportTransactions() {
   });
 
   const resetSelections = () => {
-    setSymbolMap({});
-    setAppliedSymbolMap({});
-    setSelectedAssets({});
-    setKnownMatchGroups({});
-    setSavedInstruments({});
+    instruments.reset();
     setAddNotice(null);
   };
 
@@ -256,17 +248,11 @@ export default function ImportTransactions() {
       if (seq !== previewSeqRef.current) return; // 已有更新的预览请求或已换文件
       const changedSince = revisionRef.current !== startRevision;
       setPreview(data);
-      setAppliedSymbolMap(payload.symbolMap || {});
-      setKnownMatchGroups(current => ({
-        ...current,
-        ...Object.fromEntries((data.instrumentIssues || []).filter(group => group.kind === 'match').map(group => [group.key, group])),
-      }));
       setMapping(data.mapping);
       setAccountSelector(data.accountSelector || '');
       // 发起本次预览前保存的标的已由本次预览按当前目录重新判定：其「待重新预览」标记随之清除；
       // 预览进行中才到达的保存通知（或期间改了输入 / 选择）不在本次结果内，标记与失效状态保留
-      setSavedInstruments(current => Object.fromEntries(
-        Object.entries(current).filter(([, saved]) => saved.revision > startRevision)));
+      instruments.applyPreview(data, payload.symbolMap, startRevision);
       if (!changedSince) setAddNotice(null);
       setStale(changedSince);
     } catch (err) {
@@ -330,12 +316,7 @@ export default function ImportTransactions() {
 
   // #110：为一组报表标的选择已有标的（候选或搜索结果）；asset 为 null 表示清除选择
   const selectInstrument = (key, asset) => {
-    setSymbolMap(current => {
-      const next = { ...current };
-      if (asset) next[key] = asset.symbol; else delete next[key];
-      return next;
-    });
-    setSelectedAssets(current => ({ ...current, [key]: asset }));
+    instruments.select(key, asset);
     invalidate();
   };
 
@@ -357,7 +338,7 @@ export default function ImportTransactions() {
   };
 
   const renderMissingAction = (group) => {
-    const saved = savedInstruments[group.key];
+    const saved = instruments.savedInstruments[group.key];
     return (
       <div className="flex flex-wrap items-center gap-3">
         {saved && (
@@ -389,10 +370,8 @@ export default function ImportTransactions() {
         : preview.blocking && !result ? '存在待处理项，整批不可提交'
           : null;
   const instrumentIssues = preview?.instrumentIssues || [];
-  const issueKeys = new Set(instrumentIssues.map(group => group.key));
   // 已按本批选择匹配成功的组：保留展示，便于核对或改选
-  const matchedGroups = Object.values(knownMatchGroups)
-    .filter(group => !issueKeys.has(group.key) && appliedSymbolMap[group.key]);
+  const matchedGroups = instruments.matchedGroupsOf(instrumentIssues);
   const pendingCount = preview ? (preview.counts.error || 0) + (preview.counts.review || 0) : 0;
   const visibleRows = (preview?.rows || [])
     .filter(row => rowFilter === 'all' || row.disposition === 'error' || row.disposition === 'review');
@@ -809,8 +788,8 @@ export default function ImportTransactions() {
             issues={instrumentIssues}
             matchedGroups={matchedGroups}
             symbolMap={symbolMap}
-            appliedSymbolMap={appliedSymbolMap}
-            selectedAssets={selectedAssets}
+            appliedSymbolMap={instruments.appliedSymbolMap}
+            selectedAssets={instruments.selectedAssets}
             onSelect={selectInstrument}
             disabled={loading || Boolean(result)}
           />
