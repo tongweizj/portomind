@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>流水导入 · 缺失标的交互稿</title>
+  <!-- 页面框架参照 ../../../40_设计参考/prototypes/prototype-trace/portomind-prototype.html。 -->
+  <style>
+    :root {
+      color-scheme: light;
+      font: 14px/1.55 "Inter", "Microsoft YaHei", "DengXian", "Noto Sans SC", system-ui, sans-serif;
+      --ink: #1d1d1f;
+      --ink-secondary: #464649;
+      --muted: #636366;
+      --background: #f5f5f7;
+      --line: #e4e4e7;
+      --line-strong: #d4d4d7;
+      --brand: #0a6ce0;
+      --brand-hover: #085bbf;
+      --brand-surface: #e4edfc;
+      --sidebar-bg: #e4e4e4;
+      --nav-active: #d4d4d4;
+      --control-bg: #e8e8e9;
+      --panel-shadow: 0 2px 4px rgb(29 29 31 / .025), 0 8px 18px rgb(29 29 31 / .04);
+      --sidebar: 216px;
+      color: var(--ink);
+      background: var(--background);
+      scroll-padding-top: 86px;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    [hidden] { display: none !important; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 24px; line-height: 1.25; letter-spacing: -.025em; }
+    h2 { font-size: 17px; }
+    small { font-size: 13px; }
+    button, select, input { font: inherit; }
+    button, .button, select, input {
+      border: 1px solid var(--line-strong); border-radius: 9px; background: white; color: inherit;
+    }
+    button, .button { display: inline-block; padding: 8px 13px; cursor: pointer; text-decoration: none; }
+    button:disabled { opacity: .54; cursor: default; }
+    .primary { border-color: var(--brand); background: var(--brand); color: #fff; font-weight: 650; }
+    .primary:not(:disabled):hover { background: var(--brand-hover); }
+    button:not(:disabled):hover, .button:not(.primary):hover { border-color: var(--brand); }
+    :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+    .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 40; width: var(--sidebar); background: var(--sidebar-bg); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 29px 22px 26px; font-size: 17px; letter-spacing: -.04em; }
+    .brand-mark { display: grid; place-items: center; flex: 0 0 32px; width: 32px; height: 32px; border-radius: 9px; background: var(--brand); color: white; }
+    .brand-mark svg, .nav-item svg { width: 18px; height: 18px; flex: 0 0 18px; }
+    .side-nav { flex: 1; display: flex; flex-direction: column; gap: 5px; padding: 0 13px; overflow: auto; }
+    .nav-item { display: flex; align-items: center; gap: 12px; min-height: 39px; padding: 8px 12px; border-radius: 9px; color: var(--ink-secondary); font-weight: 500; }
+    .nav-item svg { color: var(--brand); }
+    .nav-item.current { color: var(--ink); background: var(--nav-active); font-weight: 650; }
+    .nav-children { display: grid; gap: 4px; }
+    .nav-item.child { padding: 9px 12px 6px 44px; font-size: 13px; }
+    .sidebar-note { margin: 0 20px 23px; padding-top: 15px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+    .sidebar-note::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--brand); vertical-align: 2px; }
+    .workspace { margin-left: var(--sidebar); min-width: 0; }
+    .topbar { position: sticky; top: 0; z-index: 30; min-height: 66px; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 0 34px; background: var(--background); border-bottom: 1px solid var(--line); }
+    .top-location, .top-actions { display: flex; align-items: center; gap: 16px; }
+    .top-location { min-width: 0; }
+    .top-actions { flex-shrink: 0; }
+    .top-search { position: relative; }
+    .top-search input { width: 240px; border-color: transparent; background: var(--control-bg); padding: 8px 12px 8px 32px; font-size: 13px; color: var(--ink); }
+    .search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+    .avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--brand-surface); color: var(--brand-hover); font-size: 13px; font-weight: 700; }
+    .account-menu { position: relative; }
+    .account-menu summary { list-style: none; cursor: pointer; }
+    .account-menu summary::-webkit-details-marker { display: none; }
+    .account-panel { position: absolute; right: 0; top: calc(100% + 18px); width: 200px; padding: 6px; background: white; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px rgb(10 37 64 / .14); font-size: 13px; }
+    .account-panel p, .account-panel li { padding: 8px 12px; }
+    .account-panel ul { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); color: var(--muted); }
+    .frame { width: 100%; max-width: 1600px; min-width: 0; margin-inline: auto; padding: 24px 34px 84px; }
+    .intro { display: grid; gap: 6px; margin: 4px 0 3px; }
+    .crumbs { display: flex; gap: 8px; align-items: center; min-width: 0; color: var(--muted); font-size: 14px; }
+    .crumbs > * { white-space: nowrap; }
+    .crumbs button { border: 0; background: transparent; padding: 0; color: var(--brand); }
+    .crumbs button:hover { text-decoration: underline; }
+    .crumbs [aria-current] { color: var(--ink); font-size: 17px; font-weight: 700; }
+    .file-name { display: inline-flex; align-items: center; gap: 8px; }
+    .file-type { border-radius: 5px; padding: 3px 6px; color: #166534; background: #e9f7ed; font-size: 10px; font-weight: 750; letter-spacing: .3px; }
+    .table-panel { min-width: 0; min-height: 285px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 22px; padding-inline: 18px; border-bottom: 1px solid var(--line); }
+    .tabs span { padding: 12px 0 10px; color: var(--muted); }
+    .tabs span[aria-current] { border-bottom: 2px solid var(--brand); color: var(--brand); font-weight: 650; }
+    .ledger-body { padding: 18px; }
+    .empty-state { padding: 38px 12px 24px; text-align: center; color: var(--muted); }
+    .muted { color: var(--muted); }
+    .panel { padding: 19px; background: white; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--panel-shadow); }
+    .stack { display: grid; gap: 14px; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+    .spread { justify-content: space-between; }
+    .scenario[aria-pressed="true"] { border-color: var(--brand-surface); background: var(--brand-surface); color: var(--brand-hover); font-weight: 650; }
+    .context, .counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0; }
+    .context dt, .counts dt { font-size: 13px; color: var(--muted); }
+    .context dd, .counts dd { margin: 1px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+    .counts { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .counts > div { background: var(--background); padding: 9px 11px; border-radius: 6px; }
+    .counts dd { font-size: 21px; line-height: 1.35; }
+    .issue { border-color: #efd9aa; background: #fffbf2; }
+    .issue p { margin-top: 3px; }
+    .asset-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 11px 0; border-top: 1px solid var(--line); }
+    .asset-row select { width: min(100%, 320px); }
+    .asset-row .button { font-size: 13px; }
+    .scroll { overflow-x: auto; }
+    #ledger-result { max-height: 346px; }
+    table { border-collapse: collapse; min-width: 585px; width: 100%; text-align: left; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); }
+    th { position: sticky; top: 0; background: #f8f8fa; font-size: 13px; }
+    td:first-child { color: var(--muted); }
+    .waiting { color: #825100; }
+    .good { color: #146246; }
+    .error { color: #b42318; }
+    .staged { color: var(--brand-hover); }
+    tr.row-error td { background: #fff3f2; }
+    tr.row-review td { background: #fffbeb; }
+    .report-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .file-fields { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr) auto; align-items: end; gap: 12px; }
+    .report-fields > *, .file-fields > * { min-width: 0; }
+    fieldset { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+    legend { padding: 0 5px; }
+    .inline-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; }
+    .account-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .holding-table { font-variant-numeric: tabular-nums; }
+    .holding-table th:nth-child(n+2):nth-child(-n+5), .holding-table td:nth-child(n+2):nth-child(-n+5) { text-align: right; }
+    .quiet { background: transparent; border-color: transparent; color: var(--brand); }
+    #status:empty, #report-message:empty, #asset-status:empty, .asset-row .good:empty { display: none; }
+    #asset-page { max-width: 590px; }
+    .batch-summary { margin-top: -6px; color: var(--muted); }
+    label { display: grid; gap: 4px; font-weight: 650; }
+    input, select { padding: 8px 10px; min-width: 0; max-width: 100%; }
+    @media (max-width: 1100px) {
+      :root { --sidebar: 64px; }
+      .brand { padding: 24px 16px; }
+      .brand strong, .nav-label, .nav-children, .sidebar-note { display: none; }
+      .side-nav { padding-inline: 8px; }
+      .nav-item { justify-content: center; padding: 10px; }
+      .frame, .topbar { padding-inline: 20px; }
+      .top-search input { width: 150px; }
+    }
+    @media (max-width: 680px) {
+      .counts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .report-fields, .file-fields { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 560px) {
+      :root { scroll-padding-top: 100px; }
+      .frame, .topbar { padding-inline: 12px; }
+      .topbar { min-height: 82px; flex-wrap: wrap; justify-content: flex-end; gap: 4px; padding-block: 8px; }
+      .top-actions { gap: 8px; }
+      .top-search input { width: 110px; }
+      .top-location { order: 1; flex: 0 0 100%; overflow-x: auto; }
+      .crumbs { gap: 5px; }
+      .crumbs [aria-current] { font-size: 15px; }
+    }
+    @media (max-width: 470px) {
+      .context, .counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .frame { padding-top: 18px; }
+      .panel { padding: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar" aria-label="应用侧栏">
+    <div class="brand" aria-label="PortoMind">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 17v-4m5 4V9m5 8v-6m5 6V5"/></svg>
+      </span>
+      <strong>PortoMind</strong>
+    </div>
+    <nav class="side-nav" aria-label="主导航">
+      <span class="nav-item" aria-label="家庭总览">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span class="nav-label">家庭总览</span>
+      </span>
+      <span class="nav-item current" id="portfolio-nav" aria-label="组合管理">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>
+        <span class="nav-label">组合管理</span>
+      </span>
+      <div class="nav-children" id="portfolio-children">
+        <span class="nav-item child current" aria-current="location">组合列表</span>
+        <span class="nav-item child">全部交易</span>
+      </div>
+      <span class="nav-item" aria-label="行情数据">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 17l6-8 4 5 8-10"/></svg>
+        <span class="nav-label">行情数据</span>
+      </span>
+      <span class="nav-item" aria-label="运维中心">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16M4 12h10M4 19h7"/></svg>
+        <span class="nav-label">运维中心</span>
+      </span>
+    </nav>
+    <p class="sidebar-note">原型 · 演示数据</p>
+  </aside>
+  <div class="workspace">
+  <header class="topbar">
+    <div class="top-location">
+      <nav class="crumbs" id="import-crumbs" aria-label="当前位置">
+        <span>组合管理</span><span aria-hidden="true">›</span><span>退休投资</span><span aria-hidden="true">›</span>
+        <button type="button" id="back-to-ledger">交易记录</button>
+        <span id="ledger-crumb" aria-current="page" hidden>交易记录</span>
+        <span id="import-divider" aria-hidden="true">›</span><span id="import-crumb" aria-current="page">导入流水</span>
+      </nav>
+      <nav class="crumbs" id="asset-crumbs" aria-label="当前位置" hidden>
+        <span>标的管理</span><span aria-hidden="true">›</span><span aria-current="page">添加标的</span>
+      </nav>
+    </div>
+    <div class="top-actions">
+      <div class="top-search">
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input type="search" aria-label="全局搜索（界面示意）" placeholder="搜索资产、组合…" disabled>
+      </div>
+      <details class="account-menu">
+        <summary class="avatar" aria-label="账户菜单" title="账户菜单">A</summary>
+        <div class="account-panel">
+          <p><strong>admin</strong> <span class="muted">管理员 · 演示账户</span></p>
+          <ul aria-label="账户菜单示意">
+            <li>账户设置</li><li>系统设置</li><li>提醒规则</li><li>退出登录</li>
+          </ul>
+        </div>
+      </details>
+    </div>
+  </header>
+  <main class="frame">
+    <section id="ledger-page" class="stack" aria-labelledby="ledger-title" hidden>
+      <div class="intro">
+        <h1 id="ledger-title" tabindex="-1">退休投资</h1>
+        <p class="muted">RRSP · CAD</p>
+      </div>
+      <section class="panel" style="padding:0" aria-label="组合详情">
+        <div class="tabs" aria-label="组合页面">
+          <span>持仓概览</span><span>持仓历史</span><span>再平衡</span><span aria-current="page">交易记录</span>
+        </div>
+        <div class="ledger-body">
+          <div class="row spread">
+            <h2>交易记录</h2>
+            <button type="button" class="primary" id="open-import">导入流水</button>
+          </div>
+          <p id="ledger-status" class="empty-state">当前组合暂无交易记录。可导入券商历史报表。</p>
+          <div class="scroll" id="ledger-result" hidden>
+            <table aria-label="模拟入账的交易">
+              <thead><tr><th>交易日</th><th>标的</th><th>类型</th><th>来源账户</th></tr></thead>
+              <tbody id="ledger-rows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </section>
+    <section id="import-page" class="stack" aria-labelledby="import-title">
+      <div class="intro">
+        <div class="row spread">
+          <h1 id="import-title" tabindex="-1">导入流水</h1>
+          <div class="row" id="import-actions" aria-label="批次操作" role="group">
+            <button type="button" id="refresh">重新预览</button>
+            <button class="primary" id="commit" type="button" disabled>确认导入</button>
+            <button type="button" id="view-ledger" class="quiet" hidden>查看交易记录 →</button>
+          </div>
+        </div>
+      </div>
+
+      <section class="panel stack" id="report-setup" aria-labelledby="setup-title">
+        <h2 id="setup-title">导入报表</h2>
+        <form class="stack" id="report-form">
+          <div class="report-fields">
+            <label>目标组合<input value="退休投资" readonly></label>
+            <label>报表无时区时按此解读成交时间
+              <select id="report-zone">
+                <option value="">未确认</option>
+                <option value="America/Toronto" selected>多伦多（America/Toronto）</option>
+                <option value="Asia/Shanghai">北京（Asia/Shanghai）</option>
+              </select>
+            </label>
+          </div>
+          <fieldset class="stack">
+            <legend>来源账户（每份报表对应一个来源账户）</legend>
+            <div class="row">
+              <label class="inline-label"><input type="radio" name="source-mode" value="existing">选择已有账户</label>
+              <label class="inline-label"><input type="radio" name="source-mode" value="new" checked>新建账户</label>
+            </div>
+            <label id="existing-source" hidden>已有账户
+              <select id="source-account">
+                <option value="Wealthsimple TFSA · …1234">Wealthsimple TFSA · …1234</option>
+                <option value="Questrade RRSP · …5678">Questrade RRSP · …5678</option>
+              </select>
+            </label>
+            <div class="report-fields account-fields" id="new-source">
+              <label>券商
+                <select id="source-broker"><option>Wealthsimple</option><option>Questrade</option><option>其他</option></select>
+              </label>
+              <label>账户别名<input id="source-alias" value="Wealthsimple TFSA" required maxlength="60"></label>
+              <label>账号（可选）<input id="source-number" placeholder="原型可留空" autocomplete="off"></label>
+            </div>
+          </fieldset>
+          <div class="file-fields">
+            <label>报表格式
+              <select id="report-format">
+                <option value="wealthsimple">Wealthsimple 原格式 CSV</option>
+                <option value="questrade">Questrade 原格式 XLSX</option>
+                <option value="standard">标准 CSV</option>
+              </select>
+            </label>
+            <label>报表文件<input type="file" id="report-file" accept=".csv,text/csv" aria-describedby="report-hint"></label>
+            <button type="button" id="download-template">下载标准模板</button>
+          </div>
+          <div class="row">
+            <button type="submit" id="generate-preview" class="primary" hidden>生成预览</button>
+            <button type="button" id="load-example" class="quiet">使用示例报表</button>
+            <small id="report-selection" class="muted" aria-live="polite"></small>
+          </div>
+          <p class="muted" id="report-hint">原型使用 <span data-row-count></span> 行示例数据预览，选择本地文件时只显示文件名。</p>
+          <p id="report-message" class="error" role="status"></p>
+        </form>
+      </section>
+
+      <div class="stack" id="preview-content">
+      <section class="panel stack" aria-labelledby="preview-title">
+        <h2 id="preview-title" tabindex="-1">批次预览</h2>
+        <p id="commit-copy" class="batch-summary" role="status"></p>
+        <dl class="context">
+          <div><dt>目标组合</dt><dd>退休投资</dd></div>
+          <div><dt>来源账户</dt><dd id="preview-source"></dd></div>
+          <div><dt>报表文件</dt><dd class="file-name"><span class="file-type" id="preview-format"></span><span id="preview-file"></span></dd></div>
+        </dl>
+        <dl class="counts">
+          <div><dt>新增</dt><dd id="add-count"></dd></div>
+          <div><dt>更新</dt><dd>0</dd></div>
+          <div><dt>暂存待配对</dt><dd id="staged-count" class="staged">0</dd></div>
+          <div><dt>跳过</dt><dd>0</dd></div>
+          <div><dt>待核对</dt><dd id="review-count" class="waiting"></dd></div>
+          <div><dt>错误</dt><dd id="error-count" class="error"></dd></div>
+        </dl>
+        <p id="status" class="muted" role="status"></p>
+      </section>
+
+      <section class="panel issue stack" aria-labelledby="missing-title">
+        <div>
+          <h2 id="missing-title">待添加标的</h2>
+          <p class="muted">每个标的只添加一次。可先添加多个，回到这里统一点「重新预览」。</p>
+        </div>
+        <div id="missing-list"></div>
+      </section>
+      <section class="panel stack" aria-labelledby="manual-title">
+        <div>
+          <h2 id="manual-title">待匹配已有标的</h2>
+          <p class="muted">按券商记录选择对应标的，再重新预览。</p>
+        </div>
+        <div id="manual-list"></div>
+      </section>
+      <section class="panel table-panel stack" aria-labelledby="rows-title">
+        <div class="row spread">
+          <h2 id="rows-title" tabindex="-1">流水明细</h2>
+          <div class="row" role="group" aria-label="预览筛选">
+            <button class="scenario" type="button" id="show-all" aria-pressed="true">全部 <span data-row-count></span> 行</button>
+            <button class="scenario" type="button" id="show-affected" aria-pressed="false">仅待处理</button>
+          </div>
+        </div>
+        <div class="scroll" tabindex="0" aria-label="流水明细表">
+          <table>
+            <thead><tr><th>报表行</th><th>交易日</th><th>报表代码</th><th>匹配标的</th><th>类型</th><th>数量</th><th>单价</th><th>币种</th><th>处置</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="panel stack" aria-labelledby="holdings-title">
+        <div>
+          <h2 id="holdings-title">确认后持仓</h2>
+          <p class="muted" id="holdings-copy">本次涉及的标的，按原币种显示。</p>
+        </div>
+        <div class="scroll" tabindex="0" aria-label="预计持仓明细">
+          <table class="holding-table">
+            <thead><tr><th>代码</th><th>份额</th><th>总成本</th><th>单位成本</th><th>已实现盈亏</th><th>币种</th></tr></thead>
+            <tbody id="holdings"></tbody>
+          </table>
+        </div>
+      </section>
+      </div>
+      <div><button type="button" id="reset" class="quiet">重置演示</button></div>
+    </section>
+
+    <section id="asset-page" class="stack" aria-labelledby="asset-title" hidden>
+      <div class="intro">
+        <h1 id="asset-title">添加标的</h1>
+        <p class="muted" id="asset-context"></p>
+      </div>
+      <form class="panel stack" id="asset-form">
+        <label>代码 <input name="symbol" required spellcheck="false"></label>
+        <label>名称 <input name="name" required></label>
+        <label>市场 <select name="market"><option value="US">美国</option><option value="TO">加拿大</option></select></label>
+        <label>币种 <select name="currency"><option>USD</option><option>CAD</option></select></label>
+        <label>类型 <select name="type"><option>股票</option><option>ETF</option></select></label>
+        <div><button class="primary" type="submit">保存</button></div>
+        <p class="muted" id="asset-status" role="status"></p>
+      </form>
+      <div class="panel stack" id="saved" hidden>
+        <h2 id="saved-title" tabindex="-1"></h2>
+        <p>切回原来的导入标签页，点击「重新预览」。</p>
+        <div><button id="close-tab" type="button">关闭此标签页</button></div>
+        <p class="muted" id="close-hint" hidden>可以直接用浏览器切回原标签页。</p>
+      </div>
+    </section>
+  </main>
+  </div>
+
+  <script>
+    const groups = [
+      { key: 'nova', code: 'NOVA', name: 'Nova 示例公司', currency: 'CAD', market: 'TO',
+        rows: [12, 18, 23, 25, 29, 31, 36, 39, 46, 52, 58, 61, 70, 77] },
+      { key: 'luma', code: 'LUMA', name: 'Luma 示例公司', currency: 'USD', market: 'US', rows: [9, 15] },
+      { key: 'internal', code: 'Z000014', currency: 'CAD', reason: '券商内部代码，无法自动识别', rows: [41, 42],
+        candidates: [['PINE.TO', 'Pine 示例公司 · 加拿大 · CAD'], ['RILL.TO', 'Rill 示例公司 · 加拿大 · CAD']] },
+      { key: 'ambiguous', code: 'ORBIT', currency: '未提供', reason: '代码匹配到多个市场', rows: [72, 73],
+        candidates: [['ORBIT.TO', 'Orbit 示例公司 · 加拿大 · CAD'], ['ORBIT.US', 'Orbit 示例公司 · 美国 · USD']] }
+    ];
+    const rowNumbers = Array.from({ length: 150 }, (_, index) => index + 1);
+    const unassigned = rowNumbers.map((_, index) => index * 37 % 150 + 1)
+      .filter(number => !groups.some(group => group.rows.includes(number)));
+    groups.push(
+      { key: 'arbor', code: 'ARBOR', name: 'Arbor 示例公司', currency: 'CAD', market: 'TO', rows: unassigned.slice(0, 32).sort((a, b) => a - b) },
+      { key: 'maple', code: 'MAPLE', name: 'Maple 示例公司', currency: 'CAD', market: 'TO', rows: unassigned.slice(32, 57).sort((a, b) => a - b) }
+    );
+    const baseSymbols = ['XQQ.TO', 'VFV.TO', 'VGH.TO', 'XEF.TO'];
+    const occurrences = new Map();
+    const trades = rowNumbers.map(number => {
+      const group = groups.find(item => item.rows.includes(number));
+      const baseSymbol = baseSymbols[number % baseSymbols.length];
+      const key = group?.key || baseSymbol;
+      const occurrence = (occurrences.get(key) || 0) + 1;
+      occurrences.set(key, occurrence);
+      return { number, group, baseSymbol, sell: occurrence % 4 === 0, price: 54 + number / 2 };
+    });
+    const reportFormats = {
+      wealthsimple: { extension: 'csv', example: 'activities-demo-wealthsimple.csv', broker: 'Wealthsimple' },
+      questrade: { extension: 'xlsx', example: 'activities-demo-questrade.xlsx', broker: 'Questrade' },
+      standard: { extension: 'csv', example: 'activities-demo-standard.csv' }
+    };
+    const byId = id => document.getElementById(id);
+    const tradeDate = number => new Date(Date.UTC(2026, 10, Math.ceil(number / 4))).toISOString().slice(0, 10);
+    const formatNumber = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    function projectedHoldings(trades, links) {
+      const positions = new Map();
+      for (const { group, baseSymbol, sell, price } of trades) {
+        const code = group ? links[group.key] : baseSymbol;
+        if (!code) continue;
+        const position = positions.get(code) || { code, quantity: 0, cost: 0, realized: 0, currency: code.endsWith('.US') ? 'USD' : 'CAD' };
+        if (sell) {
+          const average = position.cost / position.quantity;
+          position.quantity -= 1;
+          position.cost -= average;
+          position.realized += price - average;
+        } else {
+          position.quantity += 2;
+          position.cost += price * 2;
+        }
+        positions.set(code, position);
+      }
+      return [...positions.values()].sort((left, right) => left.code.localeCompare(right.code));
+    }
+
+    function previewSymbol(group, asset, selection) {
+      if (group.candidates) return selection || '';
+      return asset?.code === group.code + '.' + group.market && asset.currency === group.currency ? asset.code : '';
+    }
+
+    function startImportPage() {
+      let assets = {};
+      let selections = {};
+      let links = {};
+      let pendingSelections = false;
+      let onlyPending = false;
+      let committed = false;
+      let demoRun = 0;
+      let reportName = reportFormats.wealthsimple.example;
+      const assetTabs = new Map();
+      const reportForm = byId('report-form');
+      const say = message => { byId('status').textContent = message; };
+      for (const count of document.querySelectorAll('[data-row-count]')) count.textContent = rowNumbers.length;
+
+      function showPage(page, focus = true) {
+        const viewingLedger = page === 'ledger';
+        byId('ledger-page').hidden = !viewingLedger;
+        byId('import-page').hidden = viewingLedger;
+        byId('back-to-ledger').hidden = viewingLedger;
+        byId('ledger-crumb').hidden = !viewingLedger;
+        byId('import-divider').hidden = viewingLedger;
+        byId('import-crumb').hidden = viewingLedger;
+        byId('preview-content').hidden = page !== 'preview';
+        byId('import-actions').hidden = page !== 'preview';
+        byId('generate-preview').hidden = page !== 'setup';
+        if (focus) byId(page === 'ledger' ? 'ledger-title' : page === 'setup' ? 'import-title' : 'preview-title').focus();
+      }
+
+      function sourceName() {
+        if (reportForm.elements['source-mode'].value === 'existing') return byId('source-account').value;
+        const lastFour = byId('source-number').value.trim().slice(-4);
+        return byId('source-alias').value.trim() + (lastFour ? ' · …' + lastFour : '');
+      }
+
+      function syncReportForm() {
+        const existing = reportForm.elements['source-mode'].value === 'existing';
+        const format = reportFormats[byId('report-format').value];
+        byId('existing-source').hidden = !existing;
+        byId('new-source').hidden = existing;
+        byId('source-alias').disabled = existing;
+        byId('report-file').accept = format.extension === 'csv' ? '.csv,text/csv' : '.xlsx';
+        byId('generate-preview').disabled = !reportName;
+        byId('report-selection').textContent = reportName ? '已选择：' + reportName : '请选择报表文件。';
+      }
+
+      function render() {
+        const missing = groups.filter(group => !group.candidates);
+        const pendingMissing = missing.filter(group => !links[group.key]);
+        const errors = pendingMissing.reduce((sum, group) => sum + group.rows.length, 0);
+        const reviews = groups.filter(group => group.candidates && !links[group.key]).reduce((sum, group) => sum + group.rows.length, 0);
+        const pendingCount = errors + reviews;
+        byId('missing-title').textContent = '待添加标的 · ' + pendingMissing.length + ' 个，涉及 ' +
+          errors + ' 行';
+        byId('add-count').textContent = trades.length - pendingCount;
+        byId('error-count').textContent = errors;
+        byId('review-count').textContent = reviews;
+        byId('preview-source').textContent = sourceName();
+        byId('preview-format').textContent = reportFormats[byId('report-format').value].extension.toUpperCase();
+        byId('preview-file').textContent = reportName + ' · ' + trades.length + ' 行';
+        byId('commit').disabled = Boolean(pendingCount) || pendingSelections || committed;
+        byId('refresh').disabled = committed;
+        byId('commit').textContent = committed ? '已导入' : '确认导入';
+        byId('view-ledger').hidden = !committed;
+        byId('open-import').textContent = committed ? '查看本次导入' : '导入流水';
+        byId('commit-copy').textContent = committed
+          ? '本次模拟导入完成，新增 ' + trades.length + ' 行。'
+          : pendingCount ? [errors && errors + ' 行存在错误', reviews && reviews + ' 行待核对'].filter(Boolean).join('，') + '。处理后可确认整批导入。'
+            : '预计新增 ' + trades.length + ' 行。请核对后确认导入。';
+        byId('show-all').setAttribute('aria-pressed', String(!onlyPending));
+        byId('show-affected').setAttribute('aria-pressed', String(onlyPending));
+        for (const group of groups) {
+          const status = byId('status-' + group.key);
+          const asset = assets[group.key];
+          status.textContent = links[group.key] ? '已匹配 ' + links[group.key]
+            : asset ? '已保存 ' + asset.code + ' · 等待重新预览' : '';
+          if (!group.candidates) byId('create-' + group.key).hidden = Boolean(previewSymbol(group, asset));
+        }
+        byId('rows').innerHTML = trades.map(({ number, group, baseSymbol, sell, price }) => {
+          const unresolved = group && !links[group.key];
+          if (onlyPending && !unresolved) return '';
+          const status = unresolved ? (group.candidates ? '待核对' : '错误') : '新增';
+          const rowStyle = unresolved ? (group.candidates ? 'row-review' : 'row-error') : '';
+          const statusStyle = unresolved ? (group.candidates ? 'waiting' : 'error') : 'good';
+          return '<tr class="' + rowStyle + '"><td>' + number + '</td><td>' + tradeDate(number) + '</td><td>' +
+            (group?.code || baseSymbol) + '</td><td>' + (group ? links[group.key] || '—' : baseSymbol) +
+            '</td><td>' + (sell ? '卖出' : '买入') + '</td><td>' + (sell ? 1 : 2) + '</td><td>' +
+            formatNumber.format(price) + '</td><td>' + (group?.currency || 'CAD') + '</td><td class="' +
+            statusStyle + '">' + status + '</td></tr>';
+        }).join('') || '<tr><td colspan="9">没有待处理流水。</td></tr>';
+        byId('holdings-copy').textContent = pendingCount
+          ? '按原币种展示已核对流水的预计结果，错误及待核对流水暂未计入。'
+          : '本次涉及的标的，按原币种展示预计结果。';
+        byId('holdings').innerHTML = projectedHoldings(trades, links).map(({ code, quantity, cost, realized, currency }) =>
+          '<tr><td>' + code + '</td><td>' + quantity + '</td><td>' + formatNumber.format(cost) + '</td><td>' +
+          (quantity ? formatNumber.format(cost / quantity) : '—') + '</td><td>' + formatNumber.format(realized) +
+          '</td><td>' + currency + '</td></tr>'
+        ).join('');
+      }
+
+      for (const group of groups) {
+        const row = document.createElement('div');
+        row.className = 'asset-row';
+        const description = document.createElement('div');
+        const status = document.createElement('p');
+        status.id = 'status-' + group.key;
+        status.className = 'good';
+        description.innerHTML = '<strong>' + group.code + '</strong> · ' + group.rows.length + ' 行' +
+          '<p class="muted">' + (group.reason || '证券交易币种 ' + group.currency) +
+          ' · 报表第 ' + group.rows.slice(0, 3).join('、') + ' 行' + (group.rows.length > 3 ? '等' : '') + '</p>';
+        description.append(status);
+        row.append(description);
+
+        if (group.candidates) {
+          const select = document.createElement('select');
+          select.id = 'choice-' + group.key;
+          select.setAttribute('aria-label', group.code + ' 对应的已有标的');
+          select.add(new Option('选择已有标的', ''));
+          for (const [code, name] of group.candidates) select.add(new Option(code + ' · ' + name, code));
+          select.addEventListener('change', () => {
+            selections[group.key] = select.value;
+            pendingSelections = true;
+            say('已修改标的选择，请重新预览。');
+            render();
+          });
+          row.append(select);
+          byId('manual-list').append(row);
+        } else {
+          const link = document.createElement('a');
+          link.id = 'create-' + group.key;
+          link.className = 'button primary';
+          link.target = '_blank';
+          link.rel = 'opener';
+          link.textContent = '去添加 ' + group.code + ' ↗';
+          link.addEventListener('click', event => {
+            event.preventDefault();
+            const tab = window.open(link.href, '_blank');
+            if (tab) assetTabs.set(tab, { key: group.key, run: demoRun });
+            else say('浏览器未打开新标签页，请允许弹出窗口后重试。');
+          });
+          row.append(link);
+          byId('missing-list').append(row);
+        }
+      }
+
+      function reset() {
+        assets = {};
+        selections = {};
+        links = {};
+        pendingSelections = false;
+        onlyPending = false;
+        committed = false;
+        assetTabs.clear();
+        demoRun++;
+        reportForm.reset();
+        reportForm.inert = false;
+        reportName = reportFormats.wealthsimple.example;
+        byId('report-message').textContent = '';
+        syncReportForm();
+        for (const group of groups) {
+          if (group.candidates) {
+            const select = byId('choice-' + group.key);
+            select.value = '';
+            select.disabled = false;
+          } else byId('create-' + group.key).href = '#add-instrument/' + demoRun + '/' + group.key;
+        }
+        say('');
+        byId('ledger-result').hidden = true;
+        byId('ledger-status').textContent = '当前组合暂无交易记录。可导入券商历史报表。';
+        byId('ledger-status').className = 'empty-state';
+        byId('ledger-rows').replaceChildren();
+        render();
+        showPage('preview', false);
+      }
+
+      byId('reset').addEventListener('click', reset);
+      byId('back-to-ledger').addEventListener('click', () => showPage('ledger'));
+      byId('view-ledger').addEventListener('click', () => showPage('ledger'));
+      byId('open-import').addEventListener('click', () => showPage(committed ? 'preview' : 'setup'));
+      reportForm.addEventListener('change', event => {
+        const format = reportFormats[byId('report-format').value];
+        const file = byId('report-file');
+        byId('report-message').textContent = '';
+        if (event.target.id === 'report-format') {
+          reportName = '';
+          file.value = '';
+          if (format.broker) byId('source-broker').value = format.broker;
+        }
+        if (event.target === file) {
+          reportName = file.files[0]?.name || '';
+          if (reportName && !reportName.toLowerCase().endsWith('.' + format.extension)) {
+            byId('report-message').textContent = '此报表格式需要 .' + format.extension + ' 文件。';
+            reportName = '';
+            file.value = '';
+          }
+        }
+        syncReportForm();
+        showPage('setup', false);
+      });
+      byId('load-example').addEventListener('click', () => {
+        reportName = reportFormats[byId('report-format').value].example;
+        byId('report-file').value = '';
+        byId('report-message').textContent = '';
+        syncReportForm();
+        showPage('setup', false);
+      });
+      reportForm.addEventListener('submit', event => {
+        event.preventDefault();
+        if (!reportName || committed) return;
+        if (reportForm.elements['source-mode'].value === 'new' && !byId('source-alias').value.trim()) {
+          byId('report-message').textContent = '请填写来源账户别名。';
+          byId('source-alias').focus();
+          return;
+        }
+        byId('report-message').textContent = '';
+        byId('refresh').click();
+        showPage('preview');
+      });
+      byId('download-template').addEventListener('click', () => {
+        const header = 'activity_type,trade_date,trade_time,time_zone,settlement_date,external_id,source_row,pair_group,account_number,symbol,market,quantity,unit_price,cash_amount,cash_currency,commission,split_ratio,transfer_cost,transfer_cost_currency,transfer_fx_rate,notes';
+        const url = URL.createObjectURL(new Blob([header, '\r\n'], { type: 'text/csv;charset=utf-8' }));
+        const download = document.createElement('a');
+        download.href = url;
+        download.download = 'portomind-transactions-template.csv';
+        download.click();
+        setTimeout(() => URL.revokeObjectURL(url), 3000);
+      });
+      byId('show-all').addEventListener('click', () => { onlyPending = false; render(); });
+      byId('show-affected').addEventListener('click', () => { onlyPending = true; render(); });
+      window.addEventListener('message', event => {
+        const tab = assetTabs.get(event.source);
+        if (!tab || event.data?.type !== 'prototype-instrument-saved' ||
+          event.data.run !== tab.run || event.data.key !== tab.key || committed) return;
+        assets[tab.key] = { code: event.data.code, currency: event.data.currency };
+        render();
+        say('已保存 ' + event.data.code + '。可以继续添加其他标的，或点击「重新预览」。');
+      });
+      byId('refresh').addEventListener('click', () => {
+        links = Object.fromEntries(groups.map(group => [
+          group.key, previewSymbol(group, assets[group.key], selections[group.key])
+        ]));
+        pendingSelections = false;
+        render();
+        const mismatches = groups.filter(group => assets[group.key] && !links[group.key]);
+        const pending = Number(byId('error-count').textContent) + Number(byId('review-count').textContent);
+        say(mismatches.length
+          ? '请核对 ' + mismatches.map(group => group.code).join('、') + ' 的代码、市场与币种。'
+          : pending ? '预览已更新，仍有 ' + pending + ' 行待处理。'
+            : '预览已更新。所有标的均已匹配，可以确认导入。');
+      });
+      byId('commit').addEventListener('click', () => {
+        if (byId('commit').disabled) return;
+        committed = true;
+        reportForm.inert = true;
+        for (const group of groups.filter(item => item.candidates)) byId('choice-' + group.key).disabled = true;
+        byId('ledger-result').hidden = false;
+        byId('ledger-status').textContent = '本次导入新增 ' + trades.length + ' 行。';
+        byId('ledger-status').className = 'muted';
+        const source = sourceName();
+        for (const { number, group, baseSymbol, sell } of [...trades].reverse()) {
+          const row = byId('ledger-rows').insertRow();
+          for (const value of [tradeDate(number), group ? links[group.key] : baseSymbol, sell ? '卖出' : '买入', source]) {
+            row.insertCell().textContent = value;
+          }
+        }
+        render();
+        say('已完成模拟导入。');
+      });
+      reset();
+    }
+
+    function startAssetPage(run, group) {
+      byId('import-page').hidden = true;
+      byId('asset-page').hidden = false;
+      byId('import-crumbs').hidden = true;
+      byId('asset-crumbs').hidden = false;
+      byId('portfolio-nav').classList.remove('current');
+      byId('portfolio-children').hidden = true;
+      document.title = '添加 ' + group.code + ' · PortoMind 交互稿';
+      byId('asset-title').textContent = '添加标的 ' + group.code;
+      byId('asset-context').textContent = '报表代码 ' + group.code + ' · 证券交易币种 ' + group.currency +
+        ' · 影响 ' + group.rows.length + ' 行。保存后切回导入标签页。';
+      const form = byId('asset-form');
+      form.elements.symbol.value = group.code;
+      form.elements.name.placeholder = '例如 ' + group.name;
+      form.elements.market.value = group.market;
+      form.elements.currency.value = group.currency;
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        if (!window.opener) {
+          byId('asset-status').textContent = '请从导入页的「去添加」打开此页，再保存。';
+          return;
+        }
+        const fields = new FormData(form);
+        const symbol = fields.get('symbol').trim().toUpperCase();
+        if (!symbol || !fields.get('name').trim()) {
+          byId('asset-status').textContent = '请填写代码和名称。';
+          return;
+        }
+        const code = symbol.split('.')[0] + '.' + fields.get('market');
+        window.opener.postMessage({
+          type: 'prototype-instrument-saved', run, key: group.key, code, currency: fields.get('currency')
+        }, '*');
+        form.hidden = true;
+        byId('saved-title').textContent = '已保存 ' + code;
+        byId('saved').hidden = false;
+        byId('saved-title').focus();
+      });
+      byId('close-tab').addEventListener('click', () => {
+        byId('close-hint').hidden = false;
+        window.close();
+      });
+    }
+
+    const [route, run, key] = location.hash.slice(1).split('/');
+    const group = groups.find(item => item.key === key && !item.candidates);
+    if (route === 'add-instrument' && group) startAssetPage(Number(run), group);
+    else startImportPage();
+  </script>
+</body>
+</html>
