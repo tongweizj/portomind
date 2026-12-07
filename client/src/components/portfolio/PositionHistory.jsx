@@ -16,6 +16,9 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { EmptyState, ErrorState, LoadingState } from '../../components/DataState';
+import { chartColor } from '../../constants/design-tokens';
+import { DataTable } from '../DataTable';
+import { Select } from '../ui';
 
 export default function PositionHistory() {
   const { id: portfolioId } = useParams();
@@ -78,36 +81,34 @@ export default function PositionHistory() {
 
   return (
     <div className="p-4">
-      <h1 className="text-2xl font-bold mb-4">持仓趋势</h1>
+      <h2 className="text-base font-semibold mb-4">持仓趋势</h2>
       <p className="mb-4 text-sm text-gray-500">金额按资产原币种分别展示，当前未进行汇率换算。</p>
 
       <div className="flex items-center mb-4 space-x-4">
         <div>
           <label className="mr-2">资产:</label>
-          <select
+          <Select
             value={selectedSymbol}
             onChange={(e) => setSelectedSymbol(e.target.value)}
-            className="border rounded px-2 py-1"
           >
             {symbolOptions.map((sym) => (
               <option key={sym} value={sym}>
                 {sym === 'all' ? '所有持仓' : sym}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <div>
           <label className="mr-2">时间粒度:</label>
-          <select
+          <Select
             value={interval}
             onChange={(e) => setInterval(e.target.value)}
-            className="border rounded px-2 py-1"
           >
             <option value="day">日</option>
             <option value="week">周</option>
             <option value="month">月</option>
-          </select>
+          </Select>
         </div>
       </div>
 
@@ -121,11 +122,11 @@ export default function PositionHistory() {
             <Legend />
             {currencies.map((currency, index) => (
               <Line key={`value-${currency}`} type="monotone" dataKey={`marketValue_${currency}`}
-                name={`市值 (${currency})`} stroke={['#4f46e5', '#dc2626', '#0891b2'][index % 3]} dot={false} />
+                name={`市值 (${currency})`} stroke={chartColor(index * 2)} dot={false} />
             ))}
             {currencies.map((currency, index) => (
               <Line key={`cost-${currency}`} type="monotone" dataKey={`costBaseline_${currency}`}
-                name={`剩余成本 (${currency})`} stroke={['#16a34a', '#ca8a04', '#9333ea'][index % 3]}
+                name={`剩余成本 (${currency})`} stroke={chartColor(index * 2 + 1)}
                 strokeDasharray="5 5" dot={false} />
             ))}
           </LineChart>
@@ -133,23 +134,19 @@ export default function PositionHistory() {
       )}
 
       {!loading && historyData.length > 0 && (
-        <div className="mt-6 overflow-x-auto">
-          <table className="min-w-full text-sm">
-            <thead><tr className="bg-gray-100">
-              <th className="px-3 py-2 text-left">日期</th><th className="px-3 py-2 text-left">币种</th>
-              <th className="px-3 py-2 text-right">数量</th><th className="px-3 py-2 text-right">剩余成本</th>
-              <th className="px-3 py-2 text-right">市值</th><th className="px-3 py-2 text-right">未实现盈亏</th>
-            </tr></thead>
-            <tbody>{historyData.map(item => (
-              <tr key={`${item.date}-${item.currency}`} className="border-b">
-                <td className="px-3 py-2">{item.date}</td><td className="px-3 py-2">{item.currency}</td>
-                <td className="px-3 py-2 text-right">{item.quantity ?? '-'}</td>
-                <td className="px-3 py-2 text-right">{item.remainingCost.toFixed(2)}</td>
-                <td className="px-3 py-2 text-right">{item.marketValue == null ? '-' : item.marketValue.toFixed(2)}</td>
-                <td className="px-3 py-2 text-right">{item.unrealizedPnl == null ? '-' : item.unrealizedPnl.toFixed(2)}</td>
-              </tr>
-            ))}</tbody>
-          </table>
+        <div className="mt-6">
+          <DataTable
+            rows={historyData}
+            rowKey={item => `${item.date}-${item.currency}`}
+            columns={[
+              { key: 'date', title: '日期', nowrap: true },
+              { key: 'currency', title: '币种' },
+              { key: 'quantity', title: '数量', align: 'right', render: item => item.quantity ?? '-' },
+              { key: 'remainingCost', title: '剩余成本', align: 'right', render: item => item.remainingCost.toFixed(2) },
+              { key: 'marketValue', title: '市值', align: 'right', render: item => (item.marketValue == null ? '-' : item.marketValue.toFixed(2)) },
+              { key: 'unrealizedPnl', title: '未实现盈亏', align: 'right', render: item => (item.unrealizedPnl == null ? '-' : item.unrealizedPnl.toFixed(2)) },
+            ]}
+          />
         </div>
       )}
     </div>

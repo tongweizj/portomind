@@ -6,7 +6,8 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import { getPositions } from '../../services/portfolio.service';
-import { colors, radii, fontStack } from '../../constants/design-tokens';
+import { colors, fontStack } from '../../constants/design-tokens';
+import { Card } from '../ui';
 
 const MONEY_FORMATTER = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -71,17 +72,7 @@ export default function KpiCards() {
             ? colors.down
             : colors.textPrimary;
         return (
-          <div
-            key={card.label}
-            style={{
-              fontFamily: fontStack.sans,
-              backgroundColor: colors.bgCard,
-              border: `1px solid ${colors.border}`,
-              borderRadius: radii.lg,
-              padding: '16px 18px',
-              minHeight: 96,
-            }}
-          >
+          <Card key={card.label} style={{ minHeight: 96 }}>
             <div style={{ fontSize: 12, color: colors.textMuted, fontWeight: 500 }}>
               {card.label}
             </div>
@@ -108,7 +99,7 @@ export default function KpiCards() {
                 {card.sub}
               </div>
             )}
-          </div>
+          </Card>
         );
       })}
     </div>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '../../components/DataState';
+import { DataTable } from '../../components/DataTable';
 import { usePortfolios } from '../../hooks/usePortfolios';
 import {
   useAlertRules,
@@ -9,6 +10,7 @@ import {
   useAlertEvents
 } from '../../hooks/useAlerts';
 import { getApiErrorMessage } from '../../services/api.client';
+import { Button, Card, Input, Select, Switch, Textarea } from '../../components/ui';
 
 const RULE_TYPE_OPTIONS = [
   { value: 'price_above', label: '价格高于' },
@@ -156,102 +158,101 @@ export default function AlertRules() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-800">提醒规则</h1>
-        <button type="button" onClick={openCreate}
-          className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700">
+      <div className="flex items-center justify-end">
+        <Button variant="primary" onClick={openCreate}
+         >
           新建规则
-        </button>
+        </Button>
       </div>
 
       {editing !== null && (
-        <form onSubmit={handleSubmit} className="rounded-xl bg-white p-6 shadow space-y-4">
+        <Card as="form" bodyClassName="space-y-4" onSubmit={handleSubmit}>
           <h2 className="font-semibold text-gray-800">{editing._id ? '编辑规则' : '新建规则'}</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm">名称</label>
-              <input value={form.name} onChange={event => setForm(current => ({ ...current, name: event.target.value }))}
-                className="w-full rounded border px-3 py-2" />
+              <Input block value={form.name} onChange={event => setForm(current => ({ ...current, name: event.target.value }))}
+                />
             </div>
             <div>
               <label className="mb-1 block text-sm">作用域</label>
-              <select value={form.scope} onChange={event => setForm(current => ({ ...current, scope: event.target.value }))}
-                className="w-full rounded border px-3 py-2">
+              <Select block value={form.scope} onChange={event => setForm(current => ({ ...current, scope: event.target.value }))}
+               >
                 {SCOPE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
+              </Select>
             </div>
             {form.scope === 'asset' && (
               <div>
                 <label className="mb-1 block text-sm">资产代码（如 0700.HK）</label>
-                <input value={form.symbol} onChange={event => setForm(current => ({ ...current, symbol: event.target.value }))}
-                  className="w-full rounded border px-3 py-2" />
+                <Input block value={form.symbol} onChange={event => setForm(current => ({ ...current, symbol: event.target.value }))}
+                  />
               </div>
             )}
             {form.scope === 'portfolio' && (
               <div>
                 <label className="mb-1 block text-sm">组合</label>
-                <select value={form.portfolioId} onChange={event => setForm(current => ({ ...current, portfolioId: event.target.value }))}
-                  className="w-full rounded border px-3 py-2">
+                <Select block value={form.portfolioId} onChange={event => setForm(current => ({ ...current, portfolioId: event.target.value }))}
+                 >
                   <option value="">请选择组合</option>
                   {portfolios.map(pf => <option key={pf._id} value={pf._id}>{pf.name}</option>)}
-                </select>
+                </Select>
               </div>
             )}
             <div>
               <label className="mb-1 block text-sm">规则类型</label>
-              <select value={form.ruleType} onChange={event => setForm(current => ({ ...current, ruleType: event.target.value }))}
-                className="w-full rounded border px-3 py-2">
+              <Select block value={form.ruleType} onChange={event => setForm(current => ({ ...current, ruleType: event.target.value }))}
+               >
                 {RULE_TYPE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
+              </Select>
             </div>
             {form.ruleType !== 'signal' && paramLabel(form.ruleType) && (
               <div>
                 <label className="mb-1 block text-sm">{paramLabel(form.ruleType)}</label>
-                <input type="number" step="any" value={paramValue(form, form.ruleType)}
+                <Input block type="number" step="any" value={paramValue(form, form.ruleType)}
                   onChange={event => setForm(current => ({
                     ...current,
                     threshold: event.target.value, pct: event.target.value, drift: event.target.value
                   }))}
-                  className="w-full rounded border px-3 py-2" />
+                  />
               </div>
             )}
             {(form.ruleType === 'high_52w' || form.ruleType === 'low_52w') && (
               <div>
                 <label className="mb-1 block text-sm">回看天数（默认 365 = 52 周）</label>
-                <input type="number" min="1" max="3650" value={form.lookbackDays}
+                <Input block type="number" min="1" max="3650" value={form.lookbackDays}
                   onChange={event => setForm(current => ({ ...current, lookbackDays: event.target.value }))}
-                  className="w-full rounded border px-3 py-2" />
+                  />
               </div>
             )}
             {form.ruleType === 'valuation_percentile' && (
               <>
                 <div>
                   <label className="mb-1 block text-sm">指数代码（如 000300=沪深300 / 000016=上证50 / 000905=中证500）</label>
-                  <input value={form.indexCode}
+                  <Input block value={form.indexCode}
                     onChange={event => setForm(current => ({ ...current, indexCode: event.target.value }))}
-                    className="w-full rounded border px-3 py-2" />
+                    />
                 </div>
                 <div>
                   <label className="mb-1 block text-sm">指标</label>
-                  <select value={form.metric}
+                  <Select block value={form.metric}
                     onChange={event => setForm(current => ({ ...current, metric: event.target.value }))}
-                    className="w-full rounded border px-3 py-2">
+                   >
                     {METRIC_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-                  </select>
+                  </Select>
                 </div>
                 <div>
                   <label className="mb-1 block text-sm">分位阈值（0-100）</label>
-                  <input type="number" min="0" max="100" value={form.valuationThreshold}
+                  <Input block type="number" min="0" max="100" value={form.valuationThreshold}
                     onChange={event => setForm(current => ({ ...current, valuationThreshold: event.target.value }))}
-                    className="w-full rounded border px-3 py-2" />
+                    />
                 </div>
                 <div>
                   <label className="mb-1 block text-sm">触发方向</label>
-                  <select value={form.valuationDirection}
+                  <Select block value={form.valuationDirection}
                     onChange={event => setForm(current => ({ ...current, valuationDirection: event.target.value }))}
-                    className="w-full rounded border px-3 py-2">
+                   >
                     {VALUATION_DIRECTION_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-                  </select>
+                  </Select>
                 </div>
               </>
             )}
@@ -259,29 +260,29 @@ export default function AlertRules() {
               <>
                 <div>
                   <label className="mb-1 block text-sm">方向</label>
-                  <select value={form.direction} onChange={event => setForm(current => ({ ...current, direction: event.target.value }))}
-                    className="w-full rounded border px-3 py-2">
+                  <Select block value={form.direction} onChange={event => setForm(current => ({ ...current, direction: event.target.value }))}
+                   >
                     {DIRECTION_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-                  </select>
+                  </Select>
                 </div>
                 <div>
                   <label className="mb-1 block text-sm">有效期（可选）</label>
-                  <input type="date" value={form.validUntil}
+                  <Input block type="date" value={form.validUntil}
                     onChange={event => setForm(current => ({ ...current, validUntil: event.target.value }))}
-                    className="w-full rounded border px-3 py-2" />
+                    />
                 </div>
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-sm">建议理由（E大/有知有行原文摘录）</label>
-                  <textarea value={form.reason} onChange={event => setForm(current => ({ ...current, reason: event.target.value }))}
-                    className="w-full rounded border px-3 py-2" />
+                  <Textarea value={form.reason} onChange={event => setForm(current => ({ ...current, reason: event.target.value }))}
+                    />
                 </div>
               </>
             )}
             <div>
               <label className="mb-1 block text-sm">静默天数（cooldown）</label>
-              <input type="number" min="0" max="365" value={form.cooldownDays}
+              <Input block type="number" min="0" max="365" value={form.cooldownDays}
                 onChange={event => setForm(current => ({ ...current, cooldownDays: event.target.value }))}
-                className="w-full rounded border px-3 py-2" />
+                />
             </div>
             <div className="flex items-end pb-1">
               <label className="flex items-center gap-2 text-sm cursor-pointer">
@@ -294,64 +295,62 @@ export default function AlertRules() {
           </div>
           {formError && <p className="text-sm text-red-700">{formError}</p>}
           <div className="flex gap-3">
-            <button type="submit" disabled={saving}
-              className="rounded bg-blue-600 px-4 py-2 text-sm text-white disabled:opacity-50">
+            <Button variant="primary" type="submit" disabled={saving}
+             >
               {saving ? '保存中…' : '保存'}
-            </button>
-            <button type="button" onClick={closeForm} className="rounded border px-4 py-2 text-sm">取消</button>
+            </Button>
+            <Button onClick={closeForm}>取消</Button>
           </div>
-        </form>
+        </Card>
       )}
 
       {isLoading ? <LoadingState />
         : isError ? <ErrorState />
           : rules.length === 0 ? <EmptyState />
             : (
-              <div className="overflow-x-auto rounded-xl bg-white shadow">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b text-left text-gray-500">
-                      <th className="px-4 py-3">名称</th>
-                      <th className="px-4 py-3">类型</th>
-                      <th className="px-4 py-3">参数</th>
-                      <th className="px-4 py-3">作用域</th>
-                      <th className="px-4 py-3">状态</th>
-                      <th className="px-4 py-3 text-right">操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rules.map(rule => (
-                      <tr key={rule._id} className="border-b last:border-0 hover:bg-gray-50">
-                        <td className="px-4 py-3 font-medium text-gray-800">{rule.name}</td>
-                        <td className="px-4 py-3">{RULE_TYPE_OPTIONS.find(option => option.value === rule.ruleType)?.label || rule.ruleType}</td>
-                        <td className="px-4 py-3 text-gray-600">{paramText(rule)}</td>
-                        <td className="px-4 py-3 text-gray-600">
-                          {rule.scope === 'asset' ? rule.symbol || '资产级' : '组合级'}
-                        </td>
-                        <td className="px-4 py-3">
-                          <button type="button" onClick={() => toggleActive(rule)}
-                            className={`rounded-full px-2 py-0.5 text-xs ${rule.active ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>
-                            {rule.active ? '启用' : '停用'}
-                          </button>
-                        </td>
-                        <td className="px-4 py-3 text-right space-x-2">
-                          <button type="button" onClick={() => setHistoryRuleId(historyRuleId === rule._id ? '' : rule._id)}
-                            className="text-blue-600 hover:underline">
-                            {historyRuleId === rule._id ? '收起历史' : '触发历史'}
-                          </button>
-                          <button type="button" onClick={() => openEdit(rule)} className="text-blue-600 hover:underline">编辑</button>
-                          <button type="button" onClick={() => { if (window.confirm(`删除规则「${rule.name}」？（事件保留）`)) deleteRule.mutate(rule._id); }}
-                            className="text-red-600 hover:underline">删除</button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                rows={rules}
+                rowKey="_id"
+                columns={[
+                  { key: 'name', title: '名称', render: rule => <span className="font-medium">{rule.name}</span> },
+                  { key: 'ruleType', title: '类型', render: rule => RULE_TYPE_OPTIONS.find(option => option.value === rule.ruleType)?.label || rule.ruleType },
+                  { key: 'params', title: '参数', render: paramText },
+                  { key: 'scope', title: '作用域', render: rule => (rule.scope === 'asset' ? rule.symbol || '资产级' : '组合级') },
+                  {
+                    key: 'active', title: '状态',
+                    render: rule => (
+                      <span className="inline-flex items-center gap-2">
+                        <Switch
+                          checked={rule.active}
+                          onChange={() => toggleActive(rule)}
+                          label={`${rule.active ? '停用' : '启用'}规则 ${rule.name || ''}`.trim()}
+                        />
+                        <span className="text-xs" style={{ color: rule.active ? 'var(--down)' : 'var(--muted)' }}>
+                          {rule.active ? '启用' : '停用'}
+                        </span>
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'actions', title: '操作', align: 'right', nowrap: true,
+                    render: rule => (
+                      <span className="space-x-2">
+                        <Button variant="link" onClick={() => setHistoryRuleId(historyRuleId === rule._id ? '' : rule._id)}
+                         >
+                          {historyRuleId === rule._id ? '收起历史' : '触发历史'}
+                        </Button>
+                        <Button variant="link" onClick={() => openEdit(rule)}>编辑</Button>
+                        <Button variant="danger-link" onClick={() => { if (window.confirm(`删除规则「${rule.name}」？（事件保留）`)) deleteRule.mutate(rule._id); }}
+                         >删除</Button>
+                      </span>
+                    ),
+                  },
+                ]}
+              />
             )}
 
       {historyRuleId && (
-        <div className="rounded-xl bg-white p-4 shadow">
+        <Card>
           <h2 className="mb-3 font-semibold text-gray-800">触发历史</h2>
           {historyEvents.isLoading ? <LoadingState />
             : historyEvents.data.length === 0 ? <p className="text-sm text-gray-500">该规则暂无触发事件</p>
@@ -369,7 +368,7 @@ export default function AlertRules() {
                   ))}
                 </ul>
               )}
-        </div>
+        </Card>
       )}
     </div>
   );

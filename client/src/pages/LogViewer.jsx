@@ -20,6 +20,7 @@ import { useSearchParams } from 'react-router';
 import CronBoard from '../components/CronStatus/CronBoard';
 import AssetDataTabs from '../components/OpsCenter/AssetDataTabs';
 import RawLogView from '../components/RawLog/RawLogView';
+import { Tabs } from '../components/ui';
 import {
   DEFAULT_LOG_TAB,
   ASSET_VIEW_PARAM,
@@ -57,30 +58,16 @@ const LogsPage = () => {
   );
 
   return (
-    <div className="p-4">
-      <h1 className="text-2xl font-bold mb-4">运维中心</h1>
+    <div>
 
       {/* 四个 tab：顺序由 LOG_TABS 决定（看板第一），不在此处手写先后 */}
-      <div role="tablist" aria-label="运维中心" className="flex items-center mb-4 space-x-2">
-        {LOG_TABS.map((tab) => {
-          const selected = tab.key === activeTab;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              data-tab={tab.key}
-              onClick={() => selectTab(tab.key)}
-              className={`px-3 py-1 rounded ${
-                selected ? 'bg-blue-500 text-white' : 'bg-gray-200 text-gray-700'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <Tabs
+        label="运维中心"
+        className="mb-4"
+        value={activeTab}
+        onChange={selectTab}
+        items={LOG_TABS.map((tab) => ({ key: tab.key, label: tab.label, attrs: { 'data-tab': tab.key } }))}
+      />
 
       {/*
         看板：仅在 board tab 挂载。TASK-063 起由 CronBoard 读取一次 /api/cron/status；

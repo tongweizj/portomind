@@ -5,13 +5,14 @@
 // 不传时仍为全部 unknown（053 骨架行为不变）。
 import { BOARD_SLOTS, UNKNOWN_TEXT } from './unknownValue';
 import { getStatusTone } from './statusTone';
+import { cardStyle, colors } from '../../constants/design-tokens';
 
 const NEUTRAL = {
-  bg: '#F6F8FA',
-  border: '#E3E8EE',
-  ink: '#0A2540',
-  ink2: '#5E6B7E',
-  muted: '#8A95A5',
+  bg: colors.bgPage,
+  border: colors.border,
+  ink: colors.textPrimary,
+  ink2: colors.textSecondary,
+  muted: colors.textMuted,
 };
 
 function HealthDot({ label, level = 'unknown' }) {
@@ -61,9 +62,7 @@ export default function SummaryShell({ snapshotAt, overallState, overallLevel = 
         gap: 16,
         padding: '12px 16px',
         marginBottom: 16,
-        backgroundColor: '#FFFFFF',
-        border: `1px solid ${NEUTRAL.border}`,
-        borderRadius: 10,
+        ...cardStyle,
       }}
     >
       {/* 5 个健康灯位：数量写死为 BOARD_SLOTS 的长度（恰好 5） */}

@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Bell, Check, EyeOff, RefreshCw } from 'lucide-react';
+import { Check, EyeOff, RefreshCw } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '../components/DataState';
 import TotalAssetsCard from '../components/Household/TotalAssetsCard';
 import PortfolioHealthTable from '../components/Dashboard/PortfolioHealthTable';
 import { usePortfolios } from '../hooks/usePortfolios';
 import { useAlertEvents, useMarkAlertEventRead, useEvaluateAlerts } from '../hooks/useAlerts';
+import { Button, Segmented, Select } from '../components/ui';
 
 const LEVEL_STYLES = {
   info: 'border-blue-400',
@@ -87,22 +88,18 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
-          <Bell className="w-6 h-6 text-blue-600" />
-          家庭总览
-        </h1>
+      <div className="flex items-center justify-end">
         <div className="flex items-center gap-3">
-          <button type="button" onClick={() => evaluate.mutate()}
+          <Button onClick={() => evaluate.mutate()}
             disabled={evaluate.isPending}
-            className="flex items-center gap-1 text-sm text-blue-600 border border-blue-200 rounded px-3 py-1.5 hover:bg-blue-50 disabled:opacity-50">
+           >
             <RefreshCw className={`w-4 h-4 ${evaluate.isPending ? 'animate-spin' : ''}`} />
             立即评估
-          </button>
-          <button type="button" onClick={() => navigate('/alerts/rules')}
-            className="text-sm text-gray-600 border border-gray-200 rounded px-3 py-1.5 hover:bg-gray-100">
+          </Button>
+          <Button onClick={() => navigate('/alerts/rules')}
+           >
             规则管理
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -122,22 +119,20 @@ export default function Dashboard() {
 
       {/* 筛选栏 */}
       <div className="flex items-center gap-3">
-        <div className="flex rounded-lg border border-gray-200 overflow-hidden">
-          {[{ key: 'unread', label: '未读' }, { key: 'all', label: '全部' }].map(item => (
-            <button key={item.key} type="button"
-              onClick={() => setStatusFilter(item.key)}
-              className={`px-4 py-1.5 text-sm ${statusFilter === item.key ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <select value={portfolioFilter} onChange={event => setPortfolioFilter(event.target.value)}
-          className="rounded border border-gray-200 px-3 py-1.5 text-sm bg-white">
+        <Segmented
+          role="group"
+          label="提醒状态"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          items={[{ key: 'unread', label: '未读' }, { key: 'all', label: '全部' }]}
+        />
+        <Select value={portfolioFilter} onChange={event => setPortfolioFilter(event.target.value)}
+         >
           <option value="">全部组合</option>
           {portfolios.map(pf => (
             <option key={pf._id} value={pf._id}>{pf.name}</option>
           ))}
-        </select>
+        </Select>
       </div>
 
       {/* 事件列表 */}

@@ -6,11 +6,13 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { TransactionTable } from '../../components/TransactionTable';
+import { TablePager } from '../../components/DataTable';
 import { ROUTES } from '../../constants/routes';
-import { colors, radii } from '../../constants/design-tokens';
+import { colors } from '../../constants/design-tokens';
 import { getApiErrorMessage } from '../../services/api.client';
 import { getPortfolios } from '../../services/portfolio.service';
 import { getTransactions } from '../../services/transaction.service';
+import { Banner, Button, Card, Input, Select } from '../../components/ui';
 
 const EMPTY_FILTERS = { portfolioId: '', symbol: '' };
 const PAGE_SIZE = 20;
@@ -74,64 +76,48 @@ export default function TransactionList() {
   return (
     <section className="space-y-4">
       <div>
-        <h1 style={{ fontSize: 24, fontWeight: 600, color: colors.textPrimary, margin: 0 }}>全部交易</h1>
-        <p style={{ fontSize: 13, color: colors.textMuted, margin: '4px 0 0' }}>
+        <p style={{ fontSize: 13, color: colors.textSecondary, margin: 0 }}>
           跨组合查阅交易流水。新增、编辑、删除与 CSV 导入请进入所属组合的「交易记录」Tab。
         </p>
       </div>
 
       {/* 筛选栏：组合 + 标的（AC3）。服务端已支持 portfolioId/symbol，本任务零服务端改动。 */}
-      <form
-        onSubmit={applyFilters}
-        className="flex flex-wrap items-end gap-3 p-4"
-        style={{ backgroundColor: colors.bgCard, border: `1px solid ${colors.border}`, borderRadius: radii.lg }}
-      >
+      <Card as="form" onSubmit={applyFilters} bodyClassName="flex flex-wrap items-end gap-3">
         <div>
           <label htmlFor="filter-portfolio" className="mb-1 block text-xs" style={{ color: colors.textSecondary }}>组合</label>
-          <select
+          <Select
             id="filter-portfolio"
             value={draft.portfolioId}
             onChange={event => setDraft(prev => ({ ...prev, portfolioId: event.target.value }))}
-            className="rounded px-3 py-2 text-sm"
-            style={{ border: `1px solid ${colors.border}`, backgroundColor: colors.bgCard, minWidth: 200 }}
+            style={{ minWidth: 200 }}
           >
             <option value="">全部组合</option>
             {portfolios.map(pf => (
               <option key={pf._id} value={pf._id}>{pf.name}</option>
             ))}
-          </select>
+          </Select>
         </div>
         <div>
           <label htmlFor="filter-symbol" className="mb-1 block text-xs" style={{ color: colors.textSecondary }}>资产代码</label>
-          <input
+          <Input
             id="filter-symbol"
             value={draft.symbol}
             onChange={event => setDraft(prev => ({ ...prev, symbol: event.target.value }))}
             placeholder="如 VOO / 000001"
-            className="rounded px-3 py-2 text-sm"
-            style={{ border: `1px solid ${colors.border}`, minWidth: 180 }}
+            style={{ minWidth: 180 }}
           />
         </div>
-        <button
-          type="submit"
-          className="px-4 py-2 text-sm font-medium"
-          style={{ backgroundColor: colors.brand, color: colors.textInverse, borderRadius: radii.md, border: 'none', cursor: 'pointer' }}
-        >
+        <Button type="submit" variant="primary">
           查询
-        </button>
+        </Button>
         {filtered && (
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="px-4 py-2 text-sm"
-            style={{ backgroundColor: colors.bgCard, color: colors.textSecondary, border: `1px solid ${colors.border}`, borderRadius: radii.md, cursor: 'pointer' }}
-          >
+          <Button onClick={resetFilters}>
             重置
-          </button>
+          </Button>
         )}
-      </form>
+      </Card>
 
-      {error && <div className="rounded bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+      {error && <Banner tone="danger">{error}</Banner>}
 
       {loading ? (
         <div className="rounded p-6 text-center text-sm" style={{ backgroundColor: colors.bgCard, color: colors.textMuted }}>
@@ -142,23 +128,15 @@ export default function TransactionList() {
           {filtered ? '当前筛选条件下没有交易记录。' : '暂无交易记录。'}
         </div>
       ) : (
-        <div className="overflow-x-auto" style={{ backgroundColor: colors.bgCard, border: `1px solid ${colors.border}`, borderRadius: radii.lg }}>
-          <TransactionTable
-            transactions={transactions}
-            showPortfolio
-            portfolios={portfolios}
-            onViewPortfolio={tx => navigate(ROUTES.PORTFOLIO_TX_TAB(tx.portfolioId))}
-          />
-        </div>
+        <TransactionTable
+          transactions={transactions}
+          showPortfolio
+          portfolios={portfolios}
+          onViewPortfolio={tx => navigate(ROUTES.PORTFOLIO_TX_TAB(tx.portfolioId))}
+          footer={totalPages > 1 ? <TablePager page={page} totalPages={totalPages} onPageChange={setPage} /> : null}
+        />
       )}
 
-      {totalPages > 1 && (
-        <div className="flex items-center justify-end gap-3 text-sm">
-          <button disabled={page <= 1} onClick={() => setPage(value => value - 1)} className="disabled:opacity-40">上一页</button>
-          <span>第 {page} / {totalPages} 页</span>
-          <button disabled={page >= totalPages} onClick={() => setPage(value => value + 1)} className="disabled:opacity-40">下一页</button>
-        </div>
-      )}
     </section>
   );
 }

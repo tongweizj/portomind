@@ -2,10 +2,11 @@
 // 与 Ardot 设计稿 Screen/PortfolioDetail 对齐：
 //   - Header：返回链接 + 组合标题 + Chip 行（类型/币种/最近再平衡）
 //   - 4 个主 Tab：持仓概览 / 持仓历史 / 再平衡 / 交易记录
-//   - 激活 Tab 用品牌紫文字 + 底部 3px 下划线
-import { Navigate, NavLink, useParams } from 'react-router';
+//   - 主 Tab 用 ui/Tabs（3.0 原型 .tabs：激活态品牌蓝 + 浅蓝底 + 下划线）
+import { Navigate, useParams } from 'react-router';
 import { ROUTES } from '../../constants/routes';
 import { colors, fontStack } from '../../constants/design-tokens';
+import { Tabs } from '../../components/ui';
 import PortfolioHeader from '../../components/portfolio/PortfolioHeader';
 import PositionOverview from '../../components/portfolio/PositionOverview';
 import PositionHistory from '../../components/portfolio/PositionHistory';
@@ -35,33 +36,10 @@ export default function Detail() {
       <PortfolioHeader id={id} />
 
       {/* Tab 导航 */}
-      <nav
-        aria-label="组合详情导航"
-        style={{
-          display: 'flex',
-          gap: 0,
-          borderBottom: `1px solid ${colors.border}`,
-          marginBottom: 0,
-        }}
-      >
-        {TABS.map(item => (
-          <NavLink
-            key={item.key}
-            to={ROUTES.PORTFOLIO_TAB(id, item.key)}
-            style={({ isActive }) => ({
-              padding: '10px 16px 12px 16px',
-              fontSize: 13,
-              color: isActive ? colors.brand : colors.textSecondary,
-              fontWeight: isActive ? 600 : 500,
-              position: 'relative',
-              whiteSpace: 'nowrap',
-              borderBottom: isActive ? `3px solid ${colors.brand}` : '3px solid transparent',
-            })}
-          >
-            {item.label}
-          </NavLink>
-        ))}
-      </nav>
+      <Tabs
+        label="组合详情导航"
+        items={TABS.map(item => ({ key: item.key, label: item.label, to: ROUTES.PORTFOLIO_TAB(id, item.key) }))}
+      />
 
       {/* Tab 内容 */}
       <div style={{ paddingTop: 24 }}>

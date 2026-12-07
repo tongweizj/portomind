@@ -6,7 +6,8 @@ import PortfolioRebalanceSettings from './PortfolioRebalanceSettings';
 import RebalanceSuggester from './RebalanceSuggester';
 import RebalanceHistory from './RebalanceHistory';
 import { RebalanceTabContext } from './rebalanceTabContext';
-import { colors, radii, fontStack } from '../../constants/design-tokens';
+import { colors, fontStack } from '../../constants/design-tokens';
+import { Segmented } from '../ui';
 
 const SUB_TABS = [
   { key: 'suggestions', label: '再平衡建议', component: RebalanceSuggester },
@@ -22,27 +23,13 @@ export default function Rebalance() {
     <RebalanceTabContext.Provider value={{ switchSubTab: setActiveKey }}>
       <div style={{ fontFamily: fontStack.sans, color: colors.textPrimary }}>
         {/* 子导航 */}
-        <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
-          {SUB_TABS.map(item => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setActiveKey(item.key)}
-              style={{
-                padding: '8px 14px',
-                fontSize: 13,
-                fontWeight: activeKey === item.key ? 600 : 500,
-                color: activeKey === item.key ? colors.textInverse : colors.textSecondary,
-                backgroundColor: activeKey === item.key ? colors.brand : colors.bgCard,
-                border: activeKey === item.key ? 'none' : `1px solid ${colors.border}`,
-                borderRadius: radii.md,
-                cursor: 'pointer',
-              }}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="再平衡子视图"
+          className="mb-5"
+          value={activeKey}
+          onChange={setActiveKey}
+          items={SUB_TABS.map(item => ({ key: item.key, label: item.label }))}
+        />
 
         <Active />
       </div>

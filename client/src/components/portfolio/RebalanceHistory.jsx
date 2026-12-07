@@ -3,8 +3,25 @@ import { useCallback, useContext, useState, useEffect } from 'react';
 import { useParams } from 'react-router';
 import { getHistory, revoke, reexecute } from '../../services/rebalance.service';
 import { EmptyState, ErrorState, LoadingState } from '../../components/DataState';
-import { REBALANCE_STATUS_LABELS } from '../../constants/enums';
+import { REBALANCE_MODE_LABELS, REBALANCE_STATUS_LABELS } from '../../constants/enums';
+import { DataTable, TablePager } from '../DataTable';
 import { RebalanceTabContext } from './rebalanceTabContext';
+import { Button, Chip } from '../ui';
+
+const STATUS_TONE = {
+  EXECUTED: 'success',
+  PENDING: 'warning',
+  REVOKED: 'gray',
+};
+
+/** ISO 时间 → 「YYYY-MM-DD HH:mm」（本地时区）；无值显示「—」。 */
+function formatTime(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  const pad = n => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 export default function RebalanceHistory() {
   const { id: portfolioId } = useParams();
@@ -64,68 +81,52 @@ export default function RebalanceHistory() {
     }
   };
 
+  const COLUMNS = [
+    { key: 'timestamp', title: '时间', nowrap: true, render: rec => formatTime(rec.timestamp), cellTitle: rec => `记录 ID：${rec._id}` },
+    { key: 'mode', title: '触发方式', nowrap: true, render: rec => REBALANCE_MODE_LABELS[rec.mode] || rec.mode },
+    { key: 'suggestions', title: '建议', align: 'right', render: rec => `${rec.suggestions.length} 笔` },
+    { key: 'executed', title: '执行交易', align: 'right', render: rec => rec.executedTransactionIds?.length || 0 },
+    { key: 'reversal', title: '反向交易', align: 'right', render: rec => rec.reversalTransactionIds?.length || 0 },
+    {
+      key: 'status', title: '状态', nowrap: true,
+      render: rec => (
+        <Chip tone={STATUS_TONE[rec.status] || 'gray'}>
+          {REBALANCE_STATUS_LABELS[rec.status] || rec.status}
+        </Chip>
+      ),
+    },
+    {
+      key: 'actions', title: '操作', align: 'right', nowrap: true,
+      render: rec => (
+        <span className="space-x-2">
+          <Button size="sm"
+            onClick={() => handleRevoke(rec._id)}
+            disabled={rec.status !== 'EXECUTED'}
+          >撤销</Button>
+          <Button size="sm"
+            onClick={() => handleReexecute(rec._id)}
+            disabled={rec.status !== 'REVOKED'}
+          >重新生成待确认</Button>
+        </span>
+      ),
+    },
+  ];
+
   return (
     <div className="p-4">
-      <h1 className="text-2xl font-bold mb-4">再平衡历史</h1>
+      <h2 className="text-base font-semibold mb-4">再平衡历史</h2>
 
       {error ? <ErrorState /> : loading ? <LoadingState /> : records.length === 0 ? <EmptyState /> : (
-        <div className="overflow-x-auto">
-          <table className="min-w-full table-auto divide-y divide-gray-200">
-            <thead>
-              <tr className="bg-gray-100">
-                <th className="px-4 py-2 text-left">Record ID</th>
-                <th className="px-4 py-2 text-left">Time</th>
-                <th className="px-4 py-2 text-left">Mode</th>
-                <th className="px-4 py-2 text-right">#Suggestions</th>
-                <th className="px-4 py-2 text-right">执行交易</th>
-                <th className="px-4 py-2 text-right">反向交易</th>
-                <th className="px-4 py-2 text-left">Status</th>
-                <th className="px-4 py-2 text-left">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {records.map((rec) => (
-                <tr key={rec._id} className="hover:bg-gray-50">
-                  <td className="px-4 py-2 whitespace-nowrap">{rec._id}</td>
-                  <td className="px-4 py-2 whitespace-nowrap">{rec.timestamp}</td>
-                  <td className="px-4 py-2 whitespace-nowrap">{rec.mode}</td>
-                  <td className="px-4 py-2 whitespace-nowrap text-right">{rec.suggestions.length}</td>
-                  <td className="px-4 py-2 whitespace-nowrap text-right">{rec.executedTransactionIds?.length || 0}</td>
-                  <td className="px-4 py-2 whitespace-nowrap text-right">{rec.reversalTransactionIds?.length || 0}</td>
-                  <td className="px-4 py-2 whitespace-nowrap">{REBALANCE_STATUS_LABELS[rec.status] || rec.status}</td>
-                  <td className="px-4 py-2 whitespace-nowrap space-x-2">
-                    <button
-                      onClick={() => handleRevoke(rec._id)}
-                      disabled={rec.status !== 'EXECUTED'}
-                      className="px-2 py-1 bg-yellow-100 hover:bg-yellow-200 rounded text-yellow-700 disabled:opacity-40"
-                    >撤销</button>
-                    <button
-                      onClick={() => handleReexecute(rec._id)}
-                      disabled={rec.status !== 'REVOKED'}
-                      className="px-2 py-1 bg-green-100 hover:bg-green-200 rounded text-green-700 disabled:opacity-40"
-                    >重新生成待确认</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={COLUMNS}
+          rows={records}
+          rowKey="_id"
+          empty={null}
+          footer={totalPages > 1
+            ? <TablePager page={page} totalPages={totalPages} onPageChange={setPage} />
+            : null}
+        />
       )}
-
-      {/* Pagination */}
-      {!loading && !error && totalPages > 1 && <div className="flex justify-between items-center mt-4">
-        <button
-          disabled={page <= 1}
-          onClick={() => setPage((p) => p - 1)}
-          className="px-3 py-1 bg-gray-200 hover:bg-gray-300 rounded disabled:opacity-50"
-        >上一页</button>
-        <span>第 {page} / {totalPages} 页</span>
-        <button
-          disabled={page >= totalPages}
-          onClick={() => setPage((p) => p + 1)}
-          className="px-3 py-1 bg-gray-200 hover:bg-gray-300 rounded disabled:opacity-50"
-        >下一页</button>
-      </div>}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { useAssetBackfill } from '../../hooks/useAssetBackfill';
 import { useBackfillRange } from '../../hooks/useBackfillRange';
 import { getApiErrorMessage } from '../../services/api.client';
 import { colors } from '../../constants/design-tokens';
+import { Button, Input, Select } from '../ui';
 
 export default function AssetBackfillControl({ asset }) {
   const range = useBackfillRange();
@@ -34,44 +35,43 @@ export default function AssetBackfillControl({ asset }) {
       <form onSubmit={submit} className="mt-2 space-y-1">
         <label className="block text-xs" style={{ color: colors.textMuted }}>
           年份
-          <select
+          <Select size="sm"
             data-testid={`ops-backfill-year-${suffix}`}
             value={range.year}
             onChange={(event) => range.changeYear(event.target.value)}
-            className="ml-1 border rounded px-1"
+            className="ml-1"
           >
             {range.years.map((value) => <option key={value} value={value}>{value}</option>)}
             <option value="">自定义区间</option>
-          </select>
+          </Select>
         </label>
         <label className="block text-xs" style={{ color: colors.textMuted }}>
           起
-          <input
+          <Input size="sm"
             type="date"
             data-testid={`ops-backfill-from-${suffix}`}
             value={range.from}
             onChange={(event) => range.changeFrom(event.target.value)}
-            className="ml-1 border rounded px-1"
+            className="ml-1"
           />
         </label>
         <label className="block text-xs" style={{ color: colors.textMuted }}>
           止
-          <input
+          <Input size="sm"
             type="date"
             data-testid={`ops-backfill-to-${suffix}`}
             value={range.to}
             onChange={(event) => range.changeTo(event.target.value)}
-            className="ml-1 border rounded px-1"
+            className="ml-1"
           />
         </label>
-        <button
+        <Button size="sm"
           type="submit"
           data-testid={`ops-backfill-submit-${suffix}`}
           disabled={mutation.isPending}
-          className="px-2 py-1 bg-gray-200 rounded text-xs disabled:opacity-50"
         >
           {mutation.isPending ? '补采中…' : '开始补采'}
-        </button>
+        </Button>
         {resultText && (
           <span
             data-testid={`ops-backfill-result-${suffix}`}
