@@ -10,9 +10,12 @@
 //   - #111：「去添加」在新标签页打开标的添加页（按 createDraft 预填），保存后经 importInstrumentChannel 通知本页，
 //     对应组显示「已保存 · 待重新预览」；本页文件、设置与选择保持不动，重新预览由用户统一发起；
 //   - 任何输入变化都使预览失效，必须重新预览后才能确认；服务端检测到账本变化时同样要求重新预览。
+//   - #112：标题行操作组（重新预览 / 确认导入 / 取消导入，提交后「查看交易记录」）。「确认导入」只认最新一次成功预览：
+//     选择或添加标的后、重新预览进行中或失败时均不可提交；失败可重试，文件、设置与本批选择保留。
+//     「取消导入」在提交前任何状态可用：回到组合「交易记录」，本批预览与手动选择随页面卸载丢弃（服务端不持有批次）。
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { Upload, Download, RefreshCw, ExternalLink } from 'lucide-react';
+import { Upload, Download, RefreshCw, ExternalLink, X } from 'lucide-react';
 import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
 import { usePortfolio } from '../../hooks/usePortfolio';
 import { SOURCE_BROKERS, TRANSACTION_ACTION_LABELS } from '../../constants/enums';
@@ -151,6 +154,8 @@ export default function ImportTransactions() {
   // #111：接收添加页的保存通知；只更新展示，是否匹配以重新预览时服务端判定为准
   useEffect(() => subscribeInstrumentSaved(importRunId, (message) => {
     setSavedInstruments(current => ({ ...current, [message.key]: message }));
+    // #112：目录已变化，先前预览不能再用于提交（无预览时 stale 无影响；成功预览会清除）
+    setStale(true);
     setAddNotice({ tone: 'success', text: `已保存 ${message.symbol}。可以继续添加其他标的，或点击「重新预览」。` });
   }), [importRunId]);
 
@@ -219,6 +224,8 @@ export default function ImportTransactions() {
     setLoading(true);
     setError('');
     setResult(null);
+    // #112：重新预览一开始旧预览即失效；失败时保持失效（不可提交），成功才恢复
+    if (preview) setStale(true);
     try {
       const payload = buildPayload(overrides);
       const data = await previewMutation.mutateAsync(payload);
@@ -235,7 +242,7 @@ export default function ImportTransactions() {
       setAddNotice(null);
       setStale(false);
     } catch (err) {
-      setError(getApiErrorMessage(err, '预览失败'));
+      setError(`${getApiErrorMessage(err, '预览失败')}。原文件、设置和已选匹配均已保留，可点击「${preview ? '重新预览' : '生成预览'}」重试。`);
     } finally {
       setLoading(false);
     }
@@ -344,7 +351,15 @@ export default function ImportTransactions() {
     [result]
   );
   const columnOptions = format?.columns || [];
-  const canCommit = preview && !stale && !preview.blocking && !loading;
+  const canCommit = Boolean(preview && !stale && !preview.blocking && !loading);
+  // #112：结束本批（不写账本）。已保存到标的管理的标的不受影响
+  const cancelImport = () => navigate(ROUTES.PORTFOLIO_TX_TAB(portfolioId));
+  const backToTransactions = cancelImport;
+  const commitHint = !preview ? null
+    : loading ? '处理中…'
+      : stale && !result ? '预览已失效，请先重新预览'
+        : preview.blocking && !result ? '存在待处理项，整批不可提交'
+          : null;
   const instrumentIssues = preview?.instrumentIssues || [];
   const issueKeys = new Set(instrumentIssues.map(group => group.key));
   // 已按本批选择匹配成功的组：保留展示，便于核对或改选
@@ -533,6 +548,35 @@ export default function ImportTransactions() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
+      {/* #112：批次操作组（页面标题由布局面包屑给出） */}
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="批次操作">
+          {commitHint && <span className="text-sm text-amber-800" aria-live="polite">{commitHint}</span>}
+          {preview && (
+            <Button onClick={() => runPreview()} disabled={loading || !file}
+              icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}>
+              重新预览
+            </Button>
+          )}
+          {result ? (
+            <Button variant="primary" onClick={backToTransactions}>查看交易记录 →</Button>
+          ) : (
+            <>
+              {preview && (
+                <Button variant="primary" onClick={handleCommit} disabled={!canCommit}
+                  icon={<Upload className="h-4 w-4" aria-hidden="true" />}>
+                  {loading ? '处理中…' : '确认导入'}
+                </Button>
+              )}
+              <Button onClick={cancelImport} disabled={commitMutation.isPending}
+                icon={<X className="h-4 w-4" aria-hidden="true" />}>
+                取消导入
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
       {/* 目标组合（锁定）、来源账户、文件 */}
       <Card bodyClassName="space-y-4">
         <div className="grid gap-4 md:grid-cols-2">
@@ -657,7 +701,7 @@ export default function ImportTransactions() {
 
       {preview && (
         <Card bodyClassName="space-y-5">
-          {stale && (
+          {stale && !result && !loading && (
             <Banner tone="warning">
               输入已变化或账本已更新：当前预览已失效，请点击「重新预览」后再确认。
             </Banner>
@@ -797,13 +841,15 @@ export default function ImportTransactions() {
             </div>
           )}
 
-          <div className="flex items-center gap-3">
-            <Button variant="primary" onClick={handleCommit} disabled={!canCommit}
-             >
-              <Upload className="w-4 h-4" /> {loading ? '处理中…' : '确认导入'}
-            </Button>
-            {preview.blocking && !stale && <span className="text-sm text-red-700">存在阻塞项，整批不可提交</span>}
-          </div>
+          {!result && (
+            <div className="flex items-center gap-3">
+              <Button variant="primary" onClick={handleCommit} disabled={!canCommit}
+                icon={<Upload className="h-4 w-4" aria-hidden="true" />}>
+                {loading ? '处理中…' : '确认导入'}
+              </Button>
+              {commitHint && <span className="text-sm text-amber-800">{commitHint}</span>}
+            </div>
+          )}
 
           {result && (
             <div className="rounded bg-gray-50 p-4 text-sm space-y-1">
@@ -815,8 +861,7 @@ export default function ImportTransactions() {
                 </p>
               )}
               {result.deferred > 0 && <p className="text-blue-800">尚有 {result.deferred} 条留待下一批：请点击「重新预览」继续。</p>}
-              <Button variant="link" onClick={() => navigate(ROUTES.PORTFOLIO_TX_TAB(portfolioId))}
-                className="mt-2">查看本组合交易记录 →</Button>
+              <Button variant="link" onClick={backToTransactions} className="mt-2">查看交易记录 →</Button>
             </div>
           )}
         </Card>
