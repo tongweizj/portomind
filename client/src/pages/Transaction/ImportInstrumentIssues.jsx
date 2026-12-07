@@ -5,11 +5,9 @@
 //   - 待匹配已有标的（kind=match）：从候选中选择，或搜索候选之外的已有标的。
 import { useState } from 'react';
 import { Search } from 'lucide-react';
-import { ASSET_MARKETS } from '../../constants/enums';
-import { useAssetSearch } from '../../hooks/useTransactionImport';
+import { MARKET_LABELS } from '../../constants/enums';
+import { useAssetSearch } from '../../hooks/useAssets';
 import { Input, Select } from '../../components/ui';
-
-const MARKET_LABELS = Object.fromEntries(ASSET_MARKETS.map(({ value, label }) => [value, label]));
 
 function describeAsset(asset) {
   if (!asset) return '';

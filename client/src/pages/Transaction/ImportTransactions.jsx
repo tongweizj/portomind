@@ -21,7 +21,7 @@ import { usePortfolio } from '../../hooks/usePortfolio';
 import { SOURCE_BROKERS, TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { ROUTES } from '../../constants/routes';
 import { getApiErrorMessage } from '../../services/api.client';
-import { createImportRunId, subscribeInstrumentSaved } from '../../services/importInstrumentChannel';
+import { createImportRunId, subscribeInstrumentSaved } from '../../utils/importInstrumentChannel';
 import { downloadImportTemplate } from '../../services/transactionImport.service';
 import {
   useDiscardStagedTransfer,

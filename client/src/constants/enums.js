@@ -97,6 +97,11 @@ export const ASSET_CURRENCIES = Object.freeze([
   { value: 'HKD', label: '港币' },
 ]);
 
+/** 市场 → 中文名的唯一派生；权威来源是上面的 ASSET_MARKETS。 */
+export const MARKET_LABELS = Object.freeze(
+  Object.fromEntries(ASSET_MARKETS.map(({ value, label }) => [value, label]))
+);
+
 /**
  * 币种 → 中文名的唯一派生（TASK-050 W1）。
  * 权威来源是上面的 ASSET_CURRENCIES；分桶卡与汇率面板共用，不得就地再写一份表。

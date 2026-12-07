@@ -6,16 +6,15 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { createAsset, getAssetById, updateAsset } from '../../services/asset.service';
 import { getApiErrorMessage } from '../../services/api.client';
-import { ASSET_TYPES, ASSET_CLASSES, ASSET_MARKETS, ASSET_CURRENCIES } from '../../constants/enums';
+import { ASSET_TYPES, ASSET_CLASSES, ASSET_MARKETS, ASSET_CURRENCIES, MARKET_LABELS } from '../../constants/enums';
 import { ROUTES } from '../../constants/routes';
 import { launchDateValue } from './launchDate';
 import { CRON_STATUS_QUERY_KEY } from '../../hooks/useCronStatus';
 import { Banner, Button, Card, Input, Select } from '../../components/ui';
-import { notifyInstrumentSaved } from '../../services/importInstrumentChannel';
+import { notifyInstrumentSaved } from '../../utils/importInstrumentChannel';
 
 const MARKET_VALUES = new Set(ASSET_MARKETS.map(option => option.value));
 const CURRENCY_VALUES = new Set(ASSET_CURRENCIES.map(option => option.value));
-const MARKET_LABELS = Object.fromEntries(ASSET_MARKETS.map(({ value, label }) => [value, label]));
 
 // 只接受合法枚举值；非法或缺失的预填项回落到默认值（从导入打开时为空、必选，由用户在表单中选择）
 function readPrefill(searchParams) {
