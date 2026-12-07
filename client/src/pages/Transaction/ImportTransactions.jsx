@@ -381,9 +381,8 @@ export default function ImportTransactions() {
   );
   const columnOptions = format?.columns || [];
   const canCommit = Boolean(preview && !stale && !preview.blocking && !loading);
-  // #112：结束本批（不写账本）。已保存到标的管理的标的不受影响
-  const cancelImport = () => navigate(ROUTES.PORTFOLIO_TX_TAB(portfolioId));
-  const backToTransactions = cancelImport;
+  // #112：回到组合「交易记录」。提交前即「取消导入」：结束本批（不写账本），已保存到标的管理的标的不受影响
+  const goToTransactions = () => navigate(ROUTES.PORTFOLIO_TX_TAB(portfolioId));
   const commitHint = !preview ? null
     : loading ? '处理中…'
       : stale && !result ? '预览已失效，请先重新预览'
@@ -588,7 +587,7 @@ export default function ImportTransactions() {
             </Button>
           )}
           {result ? (
-            <Button variant="primary" onClick={backToTransactions}>查看交易记录 →</Button>
+            <Button variant="primary" onClick={goToTransactions}>查看交易记录 →</Button>
           ) : (
             <>
               {preview && (
@@ -597,7 +596,7 @@ export default function ImportTransactions() {
                   {loading ? '处理中…' : '确认导入'}
                 </Button>
               )}
-              <Button onClick={cancelImport} disabled={commitMutation.isPending}
+              <Button onClick={goToTransactions} disabled={commitMutation.isPending}
                 icon={<X className="h-4 w-4" aria-hidden="true" />}>
                 取消导入
               </Button>
@@ -868,16 +867,6 @@ export default function ImportTransactions() {
             </div>
           )}
 
-          {!result && (
-            <div className="flex items-center gap-3">
-              <Button variant="primary" onClick={handleCommit} disabled={!canCommit}
-                icon={<Upload className="h-4 w-4" aria-hidden="true" />}>
-                {loading ? '处理中…' : '确认导入'}
-              </Button>
-              {commitHint && <span className="text-sm text-amber-800">{commitHint}</span>}
-            </div>
-          )}
-
           {result && (
             <div className="rounded bg-gray-50 p-4 text-sm space-y-1">
               <p className="font-medium text-gray-800">当次导入结果</p>
@@ -888,7 +877,7 @@ export default function ImportTransactions() {
                 </p>
               )}
               {result.deferred > 0 && <p className="text-blue-800">尚有 {result.deferred} 条留待下一批：请点击「重新预览」继续。</p>}
-              <Button variant="link" onClick={backToTransactions} className="mt-2">查看交易记录 →</Button>
+              <Button variant="link" onClick={goToTransactions} className="mt-2">查看交易记录 →</Button>
             </div>
           )}
         </Card>
