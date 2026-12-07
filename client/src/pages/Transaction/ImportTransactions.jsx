@@ -6,6 +6,7 @@
 //   - TASK-096：报表有时间无时区时由用户确认北京 / 多伦多时区；同日顺序影响结果时由用户确认先后（服务端判定）；
 //   - TASK-099：证券划转先到的一端「暂存」（服务端保存，不进账本），另一端导入时自动配对并共同确认；
 //     承接成本、配对与跨币种依据均由服务端核对，页面只展示并收集决议；
+//   - #110：缺失 / 无法识别的标的按服务端分组（instrumentIssues）集中处理，本批手动选择只存于页面 state；
 //   - 任何输入变化都使预览失效，必须重新预览后才能确认；服务端检测到账本变化时同样要求重新预览。
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
@@ -25,10 +26,11 @@ import {
   useStagedTransfers,
 } from '../../hooks/useTransactionImport';
 import ImportMatchResolution from './ImportMatchResolution';
+import ImportInstrumentIssues from './ImportInstrumentIssues';
 import { DataTable } from '../../components/DataTable';
 import { formatShareChange, formatSplitRatio } from '../../utils/splitDisplay';
 import ImportTransferResolution from './ImportTransferResolution';
-import { Banner, Button, Card, Input, Select } from '../../components/ui';
+import { Banner, Button, Card, Input, Segmented, Select } from '../../components/ui';
 
 const DISPOSITION_LABELS = {
   add: '新增', update: '更新', skip: '跳过', review: '待核对', error: '错误', deferred: '下一批',
@@ -112,8 +114,14 @@ export default function ImportTransactions() {
   const [mapping, setMapping] = useState(null);
   const [accountSelector, setAccountSelector] = useState('');
   const [resolutions, setResolutions] = useState({});
-  // TASK-102：报表代码 → 资产代码映射（键为服务端给出的 symbolMapKey）
+  // TASK-102 / #110：本批手动选择的标的（键为服务端给出的 instrumentIssues[].key = symbolMapKey）。
+  // 只存于页面 state：换文件 / 换格式即清空，新批次不沿用。
   const [symbolMap, setSymbolMap] = useState({});
+  // 最近一次成功预览所用的选择（判断「已修改，请重新预览」）、所选标的的展示信息、出现过的待匹配组
+  const [appliedSymbolMap, setAppliedSymbolMap] = useState({});
+  const [selectedAssets, setSelectedAssets] = useState({});
+  const [knownMatchGroups, setKnownMatchGroups] = useState({});
+  const [rowFilter, setRowFilter] = useState('all');
   const [preview, setPreview] = useState(null);
   const [stale, setStale] = useState(false);
   const [result, setResult] = useState(null);
@@ -164,6 +172,13 @@ export default function ImportTransactions() {
     ...overrides,
   });
 
+  const resetSelections = () => {
+    setSymbolMap({});
+    setAppliedSymbolMap({});
+    setSelectedAssets({});
+    setKnownMatchGroups({});
+  };
+
   const handleFile = (event) => {
     const picked = event.target.files?.[0];
     if (!picked) return;
@@ -171,7 +186,7 @@ export default function ImportTransactions() {
     reader.onload = () => {
       const bytes = new Uint8Array(reader.result || new ArrayBuffer(0));
       setFile({ name: picked.name, text: new TextDecoder('utf-8').decode(bytes), base64: toBase64(bytes) });
-      setSymbolMap({});
+      resetSelections();
       setMapping(null);
       setAccountSelector('');
       setResolutions({});
@@ -190,8 +205,14 @@ export default function ImportTransactions() {
     setError('');
     setResult(null);
     try {
-      const data = await previewMutation.mutateAsync(buildPayload(overrides));
+      const payload = buildPayload(overrides);
+      const data = await previewMutation.mutateAsync(payload);
       setPreview(data);
+      setAppliedSymbolMap(payload.symbolMap || {});
+      setKnownMatchGroups(current => ({
+        ...current,
+        ...Object.fromEntries((data.instrumentIssues || []).filter(group => group.kind === 'match').map(group => [group.key, group])),
+      }));
       setMapping(data.mapping);
       setAccountSelector(data.accountSelector || '');
       setStale(false);
@@ -253,13 +274,14 @@ export default function ImportTransactions() {
     invalidate();
   };
 
-  const setSymbolMapEntry = (key, value) => {
+  // #110：为一组报表标的选择已有标的（候选或搜索结果）；asset 为 null 表示清除选择
+  const selectInstrument = (key, asset) => {
     setSymbolMap(current => {
       const next = { ...current };
-      const symbol = value.trim().toUpperCase();
-      if (symbol) next[key] = symbol; else delete next[key];
+      if (asset) next[key] = asset.symbol; else delete next[key];
       return next;
     });
+    setSelectedAssets(current => ({ ...current, [key]: asset }));
     invalidate();
   };
 
@@ -269,6 +291,14 @@ export default function ImportTransactions() {
   );
   const columnOptions = format?.columns || [];
   const canCommit = preview && !stale && !preview.blocking && !loading;
+  const instrumentIssues = preview?.instrumentIssues || [];
+  const issueKeys = new Set(instrumentIssues.map(group => group.key));
+  // 已按本批选择匹配成功的组：保留展示，便于核对或改选
+  const matchedGroups = Object.values(knownMatchGroups)
+    .filter(group => !issueKeys.has(group.key) && appliedSymbolMap[group.key]);
+  const pendingCount = preview ? (preview.counts.error || 0) + (preview.counts.review || 0) : 0;
+  const visibleRows = (preview?.rows || [])
+    .filter(row => rowFilter === 'all' || row.disposition === 'error' || row.disposition === 'review');
 
   // 预览表列定义（TASK-093 导入预览；DataTable 统一表格样式）
   const previewColumns = [
@@ -295,14 +325,14 @@ export default function ImportTransactions() {
       render: ({ c }) => (c ? (TRANSACTION_ACTION_LABELS[c.action] || c.activityType) : '—'),
     },
     {
+      key: 'reportSymbol',
+      title: '报表代码',
+      render: ({ c }) => (c?.reportSymbol || '—'),
+    },
+    {
       key: 'symbol',
-      title: '代码',
-      render: ({ c }) => (
-        <>
-          {c?.symbol || '—'}
-          {c?.mappedFrom ? <div className="text-xs text-gray-500">报表代码 {c.mappedFrom}</div> : null}
-        </>
-      ),
+      title: '匹配标的',
+      render: ({ row, c }) => (row.instrumentKey || !c?.symbol ? <span className="text-gray-500">—</span> : c.symbol),
     },
     {
       key: 'tradeTime',
@@ -414,15 +444,8 @@ export default function ImportTransactions() {
           {row.orderResolved && !row.options.includes('order') && (
             <div className="text-gray-500">已确认顺序：{row.orderResolved === 'before' ? '之前' : '之后'}</div>
           )}
-          {/* TASK-102：报表代码无法对应资产（内部代码 / 跨币种划转转入端）→ 由用户指定资产代码，同键的行共用 */}
-          {row.symbolMapKey && (
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <span className="text-gray-600">{row.symbolMapKey} →</span>
-              <Input size="sm" value={symbolMap[row.symbolMapKey] || ''} aria-label="资产代码映射"
-                placeholder="资产代码，如 VTI.US" className="w-32"
-                onChange={e => setSymbolMapEntry(row.symbolMapKey, e.target.value)} />
-            </div>
-          )}
+          {/* #110：标的问题在上方「待添加标的 / 待匹配已有标的」按组处理 */}
+          {row.instrumentKey && <div className="text-gray-500">见上方标的 {row.candidate?.reportSymbol} 分组</div>}
           {/* TASK-101：换汇两端配对。配对与候选全部由服务端给出，页面只展示并回传用户指定的另一端 */}
           {row.pair && (
             <div className="text-gray-500">
@@ -523,7 +546,7 @@ export default function ImportTransactions() {
                 setImportFormat(e.target.value);
                 const option = formatOptions.find(item => item.value === e.target.value);
                 if (option?.broker && sourceMode === 'new') setBroker(option.broker);
-                setSymbolMap({});
+                resetSelections();
                 setMapping(null);
                 setResolutions({});
                 invalidate();
@@ -593,8 +616,17 @@ export default function ImportTransactions() {
               {preview.sourceAccount.accountKeyLast4 ? ` …${preview.sourceAccount.accountKeyLast4}` : ''}
               {preview.sourceAccount.isNew ? '（确认时新建）' : ''}
             </div>
-            <div>文件：{preview.fileName || '—'}（共 {preview.counts.total} 行）</div>
+            <div>
+              文件：{preview.fileName || '—'}
+              {' · '}{IMPORT_FORMAT_LABELS[preview.format]?.label || preview.format}
+              {' · '}{preview.counts.total} 行
+            </div>
           </div>
+          <p className="text-sm text-gray-700">
+            {pendingCount > 0
+              ? `${preview.counts.error ? `${preview.counts.error} 行存在错误` : ''}${preview.counts.error && preview.counts.review ? '，' : ''}${preview.counts.review ? `${preview.counts.review} 行待核对` : ''}。处理后重新预览，再确认整批导入。`
+              : `预计新增 ${preview.counts.add} 行、更新 ${preview.counts.update} 行。请核对后确认导入。`}
+          </p>
 
           {preview.accounts.length > 1 && (
             <div className="space-y-1 text-sm">
@@ -647,12 +679,30 @@ export default function ImportTransactions() {
             </Banner>
           )}
 
+          <ImportInstrumentIssues
+            issues={instrumentIssues}
+            matchedGroups={matchedGroups}
+            symbolMap={symbolMap}
+            appliedSymbolMap={appliedSymbolMap}
+            selectedAssets={selectedAssets}
+            onSelect={selectInstrument}
+            disabled={loading || Boolean(result)}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-medium text-gray-800 text-sm">流水明细</p>
+            <Segmented role="group" label="流水明细筛选" value={rowFilter} onChange={setRowFilter}
+              items={[
+                { key: 'all', label: `全部 ${preview.rows.length} 行` },
+                { key: 'pending', label: `仅待处理 ${pendingCount} 行` },
+              ]} />
+          </div>
           <DataTable
             variant="plain"
             density="compact"
             maxHeight="32rem"
             label="导入预览"
-            rows={preview.rows.map(row => {
+            rows={visibleRows.map(row => {
               const committed = resultRowsByKey.get(row.rowKey);
               return {
                 row,
@@ -664,12 +714,15 @@ export default function ImportTransactions() {
             rowKey={item => item.row.rowKey}
             rowTone={item => (item.row.disposition === 'error' ? 'danger' : item.row.disposition === 'review' ? 'warn' : null)}
             columns={previewColumns}
-            empty={null}
+            empty={rowFilter === 'pending' ? '没有待处理流水。' : null}
           />
 
-          {preview.positionsAfter?.length > 0 && (
+          {preview.positionsAfter && (preview.positionsAfter.length > 0 || pendingCount > 0) && (
             <div className="space-y-1 text-sm">
               <p className="font-medium text-gray-800">确认后持仓（本次涉及的标的，按原币种）</p>
+              {pendingCount > 0 && (
+                <p className="text-xs text-amber-800">按原币种展示已核对流水的预计结果，错误及待核对的 {pendingCount} 行暂未计入。</p>
+              )}
               <DataTable
                 variant="plain"
                 density="compact"
