@@ -53,6 +53,21 @@ async function heldSymbolsOf(portfolioId) {
   return [...new Set(held.map(tx => tx.symbol).filter(Boolean))];
 }
 
+// #112：待添加组若目录里已有同一代码的其他市场标的（如刚保存的 NOVA.US，而报表为加拿大市场），
+// 说明保存时市场或币种填错：原因中列出已有标的，提示核对。不改处置，整组仍待添加。
+async function explainMisfiled(missingGroups) {
+  const wanted = new Set(missingGroups.flatMap(group => group.sameCodeOptions));
+  const assets = await Asset.find({ symbol: { $in: [...wanted] } }).lean();
+  const bySymbol = new Map(assets.map(asset => [asset.symbol, asset]));
+  for (const group of missingGroups) {
+    const expected = group.market ? toStorageSymbol(baseSymbol(group.rawSymbol), group.market) : null;
+    const others = group.sameCodeOptions.filter(symbol => symbol !== expected && bySymbol.has(symbol));
+    if (!others.length) continue;
+    const listed = others.map(symbol => `${symbol}（${bySymbol.get(symbol).market} · ${bySymbol.get(symbol).currency}）`).join('、');
+    group.reason = `${group.reason}；标的目录已有 ${listed}，与报表的市场 ${group.market || '未知'} / 币种 ${group.currency || '未知'} 不符：请核对代码、市场和币种`;
+  }
+}
+
 /**
  * 生成 instrumentIssues 并在每个相关行上标注 instrumentKey。
  * 返回 [{ key, kind:'missing'|'match', rawSymbol, market, currency, code, reason, rowKeys, rowNumbers, rowCount,
@@ -72,6 +87,8 @@ async function buildInstrumentIssues(rows, { portfolioId }) {
   }
   const issues = [...groups.values()];
   const matchGroups = issues.filter(group => group.kind === 'match');
+  const missingGroups = issues.filter(group => group.kind === 'missing');
+  if (missingGroups.length) await explainMisfiled(missingGroups);
   if (matchGroups.length) {
     const held = await heldSymbolsOf(portfolioId);
     const wanted = new Set([...held, ...matchGroups.flatMap(group => group.sameCodeOptions)]);
