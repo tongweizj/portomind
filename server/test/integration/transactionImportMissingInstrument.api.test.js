@@ -1,0 +1,205 @@
+// server/test/integration/transactionImportMissingInstrument.api.test.js
+//
+// #110（Spec #109）：预览中集中核对和匹配缺失标的（标的问题分组 instrumentIssues）。
+// 样本对应 #112「共用验收数据」：NOVA×2（CA）、券商内部代码 Z000014（CAD、市场未知）、
+// U01 单价更正、S01 完全一致、LUMA（US）。全部为合成数据。
+// 起真实 Express + 认证闸门；模型层用 helpers/importWorld 的内存替身，不连接 MongoDB。
+
+process.env.LOG_DIR = require('node:path').join(require('node:os').tmpdir(), 'portomind-transaction-import-logs');
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const app = require('../../app');
+const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
+const { installImportWorld } = require('../helpers/importWorld');
+const marketData = require('@portomind/shared/services/marketData.service');
+
+const PORTFOLIO = '64b000000000000000000a01';
+
+let server;
+let baseUrl;
+
+test.before(async () => {
+  installAdminSession();
+  await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+});
+
+test.after(async () => {
+  uninstallSessionStub();
+  await new Promise((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
+});
+
+async function call(method, pathname, body) {
+  const headers = { cookie: authHeaders().cookie };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const response = await fetch(`${baseUrl}${pathname}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+const HEADER = 'activity_type,trade_date,external_id,source_row,symbol,market,quantity,unit_price,cash_currency,commission';
+
+function csv(rows) {
+  const lines = rows.map(row => {
+    const base = { activity_type: 'buy', trade_date: '2026-02-02', external_id: '', source_row: '', symbol: '', market: '', quantity: '10', unit_price: '10', cash_currency: 'CAD', commission: '0', ...row };
+    return HEADER.split(',').map(key => base[key]).join(',');
+  });
+  return [HEADER, ...lines].join('\n');
+}
+
+// #112 共用验收数据（报表第 2–7 行）
+const SAMPLE = csv([
+  { source_row: '2', external_id: 'N01', symbol: 'NOVA', market: 'CA' },
+  { source_row: '3', external_id: 'N02', symbol: 'NOVA', market: 'CA', trade_date: '2026-02-03' },
+  { source_row: '4', external_id: 'N03', symbol: 'Z000014' },
+  { source_row: '5', external_id: 'U01', symbol: 'PINE', market: 'CA', trade_date: '2026-01-10', unit_price: '11' },
+  { source_row: '6', external_id: 'S01', symbol: 'PINE', market: 'CA', trade_date: '2026-01-11' },
+  { source_row: '7', external_id: 'N04', symbol: 'LUMA', market: 'US', cash_currency: 'USD', unit_price: '20' }
+]);
+
+const ASSET = (id, symbol, market, currency, name) => ({ _id: `64b000000000000000000b${id}`, symbol, name, type: 'stock', market, currency, active: true });
+// A（RILL.TO）已在本组合持有 → 候选；B（ORCA.TO）只能通过资产搜索选到
+const A = ASSET('11', 'RILL.TO', 'CA', 'CAD', '合成标的 A');
+const B = ASSET('12', 'ORCA.TO', 'CA', 'CAD', '合成标的 B');
+
+const SEED = csv([
+  { source_row: '5', external_id: 'U01', symbol: 'PINE', market: 'CA', trade_date: '2026-01-10' },
+  { source_row: '6', external_id: 'S01', symbol: 'PINE', market: 'CA', trade_date: '2026-01-11' },
+  { source_row: '9', external_id: 'A-SEED', symbol: 'RILL', market: 'CA', trade_date: '2026-01-02' }
+]);
+
+/** 内存世界 + 已有账本（U01 单价 10、S01、持有 A），返回来源账户引用。 */
+async function freshWorld(t) {
+  const world = installImportWorld(t, {
+    portfolios: [{ _id: PORTFOLIO, name: '合成组合', currency: 'CAD' }],
+    assets: [ASSET('01', 'PINE.TO', 'CA', 'CAD', '合成已有标的'), A, B]
+  });
+  t.mock.method(marketData, 'getLatestPrices', async () => ({}));
+  const seed = { portfolioId: PORTFOLIO, format: 'standard', file: { name: 'seed.csv', content: SEED }, sourceAccount: { broker: 'other', alias: '合成测试账户' } };
+  const seeded = await preview(seed);
+  const commit = await call('POST', '/api/transactions/import/commit', { ...seed, previewToken: seeded.previewToken, ledgerFingerprint: seeded.ledgerFingerprint });
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+  return { world, sourceAccount: { id: commit.body.data.sourceAccountId } };
+}
+
+function body(overrides = {}) {
+  return {
+    portfolioId: PORTFOLIO,
+    format: 'standard',
+    file: { name: 'sample.csv', content: SAMPLE },
+    ...overrides
+  };
+}
+
+async function preview(input) {
+  const response = await call('POST', '/api/transactions/import/preview', input);
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  return response.body.data;
+}
+
+const rowsByExternalId = data => Object.fromEntries(data.rows.map(row => [row.candidate.externalId, row]));
+
+test('首次预览：标的缺失 3 行（error）、标的待核对 1 行（review），按标的分组并给出行号', async (t) => {
+  const { sourceAccount } = await freshWorld(t);
+  const data = await preview(body({ sourceAccount }));
+  const byId = rowsByExternalId(data);
+  assert.deepEqual(
+    ['N01', 'N02', 'N03', 'N04'].map(id => [byId[id].disposition, byId[id].code]),
+    [['error', 'ASSET_NOT_FOUND'], ['error', 'ASSET_NOT_FOUND'], ['review', 'MARKET_REQUIRED'], ['error', 'ASSET_NOT_FOUND']]
+  );
+  assert.equal(data.counts.error, 3);
+  assert.equal(data.counts.review, 2, 'Z000014 + U01 更正（EXTERNAL_ID_CHANGED）');
+  assert.equal(data.counts.skip, 1);
+  assert.equal(data.format, 'standard');
+
+  const issues = data.instrumentIssues;
+  assert.deepEqual(issues.map(issue => [issue.kind, issue.rawSymbol, issue.market, issue.currency, issue.rowNumbers]), [
+    ['missing', 'NOVA', 'CA', 'CAD', [2, 3]],
+    ['match', 'Z000014', null, 'CAD', [4]],
+    ['missing', 'LUMA', 'US', 'USD', [7]]
+  ]);
+  const [nova, internal, luma] = issues;
+  assert.equal(nova.rowCount, 2);
+  assert.deepEqual(nova.createDraft, { symbol: 'NOVA', market: 'CA', currency: 'CAD' });
+  assert.deepEqual(luma.createDraft, { symbol: 'LUMA', market: 'US', currency: 'USD' });
+  assert.ok(nova.reason && internal.reason && luma.reason);
+  assert.equal(internal.createDraft, null);
+  // 候选：本组合已持有、币种一致的已有标的；B 未持有，不在候选中
+  assert.deepEqual(internal.candidates.map(c => c.symbol).sort(), ['PINE.TO', 'RILL.TO']);
+  assert.deepEqual(internal.candidates.find(c => c.symbol === 'RILL.TO'), { symbol: 'RILL.TO', name: '合成标的 A', market: 'CA', currency: 'CAD' });
+  assert.equal(internal.selectedSymbol, null);
+  // 行与组互相可查
+  assert.equal(byId.N01.instrumentKey, nova.key);
+  assert.equal(byId.N03.instrumentKey, internal.key);
+  assert.equal(byId.N03.symbolMapKey, internal.key);
+  assert.equal(byId.U01.instrumentKey, null);
+  assert.equal(byId.N03.candidate.reportSymbol, 'Z000014');
+});
+
+test('同一代码：已知市场各自分组，市场未知的行单独待核对；对市场未知组的选择不串用到已知市场的行', async (t) => {
+  const { sourceAccount } = await freshWorld(t);
+  const content = csv([
+    { source_row: '2', external_id: 'X1', symbol: 'NOVA', market: 'CA' },
+    { source_row: '3', external_id: 'X2', symbol: 'NOVA', market: 'CA' },
+    { source_row: '4', external_id: 'X3', symbol: 'NOVA', market: 'US' },
+    { source_row: '5', external_id: 'X4', symbol: 'NOVA' }
+  ]);
+  const data = await preview(body({ sourceAccount, file: { name: 'nova.csv', content } }));
+  assert.deepEqual(data.instrumentIssues.map(issue => [issue.key, issue.kind, issue.market, issue.rowNumbers]), [
+    ['NOVA@CA@CAD', 'missing', 'CA', [2, 3]],
+    ['NOVA@US@CAD', 'missing', 'US', [4]],
+    ['NOVA@CAD', 'match', null, [5]]
+  ]);
+
+  const mapped = await preview(body({ sourceAccount, file: { name: 'nova.csv', content }, symbolMap: { 'NOVA@CAD': 'RILL.TO' } }));
+  const byId = rowsByExternalId(mapped);
+  assert.deepEqual(['X1', 'X2', 'X3', 'X4'].map(id => [byId[id].disposition, byId[id].candidate.symbol]),
+    [['error', 'NOVA.TO'], ['error', 'NOVA.TO'], ['error', 'NOVA.US'], ['add', 'RILL.TO']]);
+  assert.deepEqual(mapped.instrumentIssues.map(issue => issue.key), ['NOVA@CA@CAD', 'NOVA@US@CAD']);
+});
+
+test('券商内部代码：搜索选中候选之外的已有标的 B，重新预览后整组更新并参与预计持仓；新批次不沿用手动选择', async (t) => {
+  const { sourceAccount } = await freshWorld(t);
+  const first = await preview(body({ sourceAccount }));
+  const internal = first.instrumentIssues.find(issue => issue.rawSymbol === 'Z000014');
+  assert.ok(!internal.candidates.some(c => c.symbol === B.symbol), 'B 不在候选中，需通过资产搜索选到');
+  assert.ok(!(first.positionsAfter || []).some(position => position.symbol === B.symbol));
+
+  const withB = await preview(body({ sourceAccount, symbolMap: { [internal.key]: B.symbol } }));
+  const n03 = rowsByExternalId(withB).N03;
+  assert.deepEqual([n03.disposition, n03.candidate.symbol, n03.candidate.reportSymbol, n03.instrumentKey], ['add', 'ORCA.TO', 'Z000014', null]);
+  assert.ok(!withB.instrumentIssues.some(issue => issue.key === internal.key), '已匹配的组不再列出');
+  assert.deepEqual(withB.instrumentIssues.map(issue => issue.rawSymbol), ['NOVA', 'LUMA']);
+  assert.equal(withB.counts.error, 3);
+  assert.equal(withB.counts.review, 1, '仅剩 U01 更正');
+  const position = withB.positionsAfter.find(item => item.symbol === B.symbol);
+  assert.deepEqual([position.quantity, position.currency], [10, 'CAD']);
+  assert.ok(!withB.positionsAfter.some(item => item.symbol === 'NOVA.TO'), '错误行不计入预计持仓');
+
+  // 改选 A：预览结果随之更新，旧 previewToken 作废
+  const withA = await preview(body({ sourceAccount, symbolMap: { [internal.key]: A.symbol } }));
+  assert.equal(rowsByExternalId(withA).N03.candidate.symbol, 'RILL.TO');
+  assert.notEqual(withA.previewToken, withB.previewToken);
+
+  // 新批次（不带 symbolMap）：按现有自动匹配规则，Z000014 仍待匹配，未预选
+  const again = await preview(body({ sourceAccount }));
+  const fresh = again.instrumentIssues.find(issue => issue.rawSymbol === 'Z000014');
+  assert.equal(rowsByExternalId(again).N03.disposition, 'review');
+  assert.equal(fresh.selectedSymbol, null);
+});
+
+test('选择的标的与报表币种不符：整组仍待匹配，显示已选标的并提示核对代码、市场和币种', async (t) => {
+  const { world, sourceAccount } = await freshWorld(t);
+  world.assets.push(ASSET('13', 'LUMA.US', 'US', 'USD', '合成美股'));
+  const data = await preview(body({ sourceAccount, symbolMap: { 'Z000014@CAD': 'LUMA.US' } }));
+  const issue = data.instrumentIssues.find(item => item.rawSymbol === 'Z000014');
+  assert.deepEqual([issue.kind, issue.selectedSymbol, issue.rowNumbers], ['match', 'LUMA.US', [4]]);
+  assert.match(issue.reason, /核对代码、市场和币种/);
+  assert.equal(rowsByExternalId(data).N03.disposition, 'error');
+  assert.ok(!data.instrumentIssues.some(item => item.rawSymbol === 'LUMA'), 'LUMA.US 已添加，第 7 行不再缺失');
+});
