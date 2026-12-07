@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { createAsset, getAssetById, updateAsset } from '../../services/asset.service';
 import { getApiErrorMessage } from '../../services/api.client';
 import { ASSET_TYPES, ASSET_CLASSES, ASSET_MARKETS, ASSET_CURRENCIES } from '../../constants/enums';
+import { ROUTES } from '../../constants/routes';
 import { launchDateValue } from './launchDate';
 import { CRON_STATUS_QUERY_KEY } from '../../hooks/useCronStatus';
 import { Banner, Button, Card, Input, Select } from '../../components/ui';
@@ -53,7 +54,7 @@ function ImportSavedPanel({ saved }) {
       </div>
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" onClick={closeTab}>关闭此标签页</Button>
-        {saved._id && <Button to={`/instruments/${saved._id}`}>查看标的</Button>}
+        {saved._id && <Button to={ROUTES.ASSET_DETAIL(saved._id)}>查看标的</Button>}
       </div>
       {closeFailed && <p className="text-sm text-amber-700">浏览器未允许关闭此标签页，可以直接切回原来的导入标签页。</p>}
     </Card>
@@ -126,7 +127,7 @@ export default function AssetForm() {
         setSavedForImport(saved);
         return;
       }
-      navigate('/instruments');
+      navigate(ROUTES.ASSET_LIST);
     } catch (err) {
       console.error('Error saving asset:', err);
       setError(getApiErrorMessage(err, '保存标的失败'));

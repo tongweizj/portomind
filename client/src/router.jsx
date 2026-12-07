@@ -9,7 +9,7 @@ import {
 import AppLayout from './components/layout/AppLayout';
 import { AuthProvider } from './components/auth/AuthProvider';
 import RequireAuth from './components/auth/RequireAuth';
-import { ROUTE_PATTERNS } from './constants/routes';
+import { ROUTE_PATTERNS, ROUTES } from './constants/routes';
 import { LOG_TAB_ASSETS, LOG_TAB_PARAM } from './constants/logTabs';
 import Account from './pages/Account';
 import AccountUsers from './pages/AccountUsers';
@@ -33,7 +33,7 @@ import TransactionList from './pages/Transaction/TransactionList';
 // 旧路由兼容（OQ5）：/assets/edit/:id → /instruments/edit/:id，保留 id
 function LegacyAssetEditRedirect() {
   const { id } = useParams();
-  return <Navigate to={`/instruments/edit/${id}`} replace />;
+  return <Navigate to={ROUTES.ASSET_EDIT(id)} replace />;
 }
 
 // TASK-058 U2：认证 Provider 必须在 Router 内（需要 useNavigate），QueryClient 在更外层。
@@ -68,12 +68,12 @@ export default function AppRouter() {
               <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_IMPORT} element={<ImportTransactions />} />
 
               {/* 标的：列表从「今日行情」屏底进入，不占顶层导航 */}
-              <Route path="/instruments" element={<AssetList />} />
+              <Route path={ROUTE_PATTERNS.ASSET_LIST} element={<AssetList />} />
               <Route path={ROUTE_PATTERNS.ASSET_NEW} element={<AssetForm />} />
               {/* TASK-073：旧资产信息完整度页退休，保留路径重定向到新资产数据 tab。 */}
               <Route path={ROUTE_PATTERNS.ASSET_INTEGRITY} element={<Navigate to={`/logs?${LOG_TAB_PARAM}=${LOG_TAB_ASSETS}`} replace />} />
-              <Route path="/instruments/edit/:id" element={<AssetForm />} />
-              <Route path="/instruments/:id" element={<AssetDetail />} />
+              <Route path={ROUTE_PATTERNS.ASSET_EDIT} element={<AssetForm />} />
+              <Route path={ROUTE_PATTERNS.ASSET_DETAIL} element={<AssetDetail />} />
 
               <Route path="/prices" element={<Today />} />
               <Route path="/prices/:symbol/history" element={<History />} />
@@ -96,8 +96,8 @@ export default function AppRouter() {
                 书签访问由下方 `*` 通配承接落到组合列表页。
                 TASK-044：旧 `/transactions` 路由族已删除，同样由 `*` 通配承接。
               */}
-              <Route path="/assets" element={<Navigate to="/instruments" replace />} />
-              <Route path="/assets/new" element={<Navigate to="/instruments/new" replace />} />
+              <Route path="/assets" element={<Navigate to={ROUTES.ASSET_LIST} replace />} />
+              <Route path="/assets/new" element={<Navigate to={ROUTES.ASSET_NEW()} replace />} />
               <Route path="/assets/edit/:id" element={<LegacyAssetEditRedirect />} />
 
               <Route
