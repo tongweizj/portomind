@@ -13,7 +13,7 @@
 //   - #112：标题行操作组（重新预览 / 确认导入 / 取消导入，提交后「查看交易记录」）。「确认导入」只认最新一次成功预览：
 //     选择或添加标的后、重新预览进行中或失败时均不可提交；失败可重试，文件、设置与本批选择保留。
 //     「取消导入」在提交前任何状态可用：回到组合「交易记录」，本批预览与手动选择随页面卸载丢弃（服务端不持有批次）。
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { Upload, Download, RefreshCw, ExternalLink, X } from 'lucide-react';
 import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
@@ -140,6 +140,10 @@ export default function ImportTransactions() {
   const { data: stagedTransfers = [] } = useStagedTransfers();
   const discardStaged = useDiscardStagedTransfer();
   const previewMutation = useImportPreview();
+  // 输入修订号：任何使预览失效的变化（输入、选择、添加页保存通知）都递增。预览请求记下发起时的修订号，
+  // 只有发起后没有新变化的那次预览才能清除失效与「待重新预览」标记；previewSeq 让过期的响应直接作废。
+  const revisionRef = useRef(0);
+  const previewSeqRef = useRef(0);
   const commitMutation = useImportCommit();
 
   // 已有来源账户时默认选择第一个（只在首次加载到列表时）
@@ -153,14 +157,15 @@ export default function ImportTransactions() {
 
   // #111：接收添加页的保存通知；只更新展示，是否匹配以重新预览时服务端判定为准
   useEffect(() => subscribeInstrumentSaved(importRunId, (message) => {
-    setSavedInstruments(current => ({ ...current, [message.key]: message }));
+    revisionRef.current += 1;
+    setSavedInstruments(current => ({ ...current, [message.key]: { ...message, revision: revisionRef.current } }));
     // #112：目录已变化，先前预览不能再用于提交（无预览时 stale 无影响；成功预览会清除）
     setStale(true);
     setAddNotice({ tone: 'success', text: `已保存 ${message.symbol}。可以继续添加其他标的，或点击「重新预览」。` });
   }), [importRunId]);
 
   // 任一输入变化 → 预览失效（必须重新预览才能确认）
-  const invalidate = () => { if (preview) setStale(true); setResult(null); };
+  const invalidate = () => { revisionRef.current += 1; if (preview) setStale(true); setResult(null); };
 
   const sourceAccount = useMemo(() => {
     if (sourceMode === 'existing') return alias.trim() ? { id: sourceId, alias: alias.trim() } : { id: sourceId };
@@ -205,6 +210,8 @@ export default function ImportTransactions() {
     const reader = new FileReader();
     reader.onload = () => {
       const bytes = new Uint8Array(reader.result || new ArrayBuffer(0));
+      revisionRef.current += 1;
+      previewSeqRef.current += 1; // 换文件：进行中的预览结果作废
       setFile({ name: picked.name, text: new TextDecoder('utf-8').decode(bytes), base64: toBase64(bytes) });
       resetSelections();
       setMapping(null);
@@ -214,6 +221,7 @@ export default function ImportTransactions() {
       setStale(false);
       setResult(null);
       setError('');
+      setLoading(false);
     };
     reader.readAsArrayBuffer(picked);
   };
@@ -226,9 +234,13 @@ export default function ImportTransactions() {
     setResult(null);
     // #112：重新预览一开始旧预览即失效；失败时保持失效（不可提交），成功才恢复
     if (preview) setStale(true);
+    const startRevision = revisionRef.current;
+    const seq = ++previewSeqRef.current;
     try {
       const payload = buildPayload(overrides);
       const data = await previewMutation.mutateAsync(payload);
+      if (seq !== previewSeqRef.current) return; // 已有更新的预览请求或已换文件
+      const changedSince = revisionRef.current !== startRevision;
       setPreview(data);
       setAppliedSymbolMap(payload.symbolMap || {});
       setKnownMatchGroups(current => ({
@@ -237,14 +249,17 @@ export default function ImportTransactions() {
       }));
       setMapping(data.mapping);
       setAccountSelector(data.accountSelector || '');
-      // 已保存的标的已由本次预览按当前目录重新判定：「待重新预览」标记随之清除
-      setSavedInstruments({});
-      setAddNotice(null);
-      setStale(false);
+      // 发起本次预览前保存的标的已由本次预览按当前目录重新判定：其「待重新预览」标记随之清除；
+      // 预览进行中才到达的保存通知（或期间改了输入 / 选择）不在本次结果内，标记与失效状态保留
+      setSavedInstruments(current => Object.fromEntries(
+        Object.entries(current).filter(([, saved]) => saved.revision > startRevision)));
+      if (!changedSince) setAddNotice(null);
+      setStale(changedSince);
     } catch (err) {
+      if (seq !== previewSeqRef.current) return;
       setError(`${getApiErrorMessage(err, '预览失败')}。原文件、设置和已选匹配均已保留，可点击「${preview ? '重新预览' : '生成预览'}」重试。`);
     } finally {
-      setLoading(false);
+      if (seq === previewSeqRef.current) setLoading(false);
     }
   };
 
