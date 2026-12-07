@@ -7,8 +7,8 @@ import { colors, radii } from '../../constants/design-tokens';
 import { ASSET_CURRENCIES, TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { getApiErrorMessage } from '../../services/api.client';
 import { useCashReconciliation } from '../../hooks/useTransactionImport';
-
-const inputStyle = { border: `1px solid ${colors.border}`, borderRadius: radii.md, padding: '4px 8px', fontSize: 13 };
+import { DataTable } from '../DataTable';
+import { Banner, Button, Card, Input, Select } from '../ui';
 
 function money(value) {
   return value === null || value === undefined
@@ -21,23 +21,30 @@ function toNumberOrNull(text) {
   return trimmed === '' ? null : Number(trimmed);
 }
 
-function ItemRows({ items }) {
-  return items.map(item => (
-    <tr key={item.id} style={{ borderTop: `1px solid ${colors.border}` }}>
-      <td className="px-2 py-1">
+// 明细列：已计入 / 结算日未知 / 缺现金金额三段共用
+const ITEM_COLUMNS = [
+  {
+    key: 'cashDate', title: '现金日期', nowrap: true,
+    render: item => (
+      <>
         {item.cashDate ?? '—'}
         {item.cashDateBasis === 'activity' && <span style={{ color: colors.textMuted }}>（活动日）</span>}
-      </td>
-      <td className="px-2 py-1">{item.tradeDate ?? '—'}</td>
-      <td className="px-2 py-1">{item.portfolioName ?? item.portfolioId}</td>
-      <td className="px-2 py-1">{TRANSACTION_ACTION_LABELS[item.action] ?? item.action}{item.symbol ? ` · ${item.symbol}` : ''}</td>
-      <td className="px-2 py-1 text-right">{money(item.cashAmount)}</td>
-      <td className="px-2 py-1" style={{ color: colors.textMuted }}>
+      </>
+    ),
+  },
+  { key: 'tradeDate', title: '成交 / 活动日', nowrap: true },
+  { key: 'portfolio', title: '组合', render: item => item.portfolioName ?? item.portfolioId },
+  { key: 'action', title: '类型', render: item => `${TRANSACTION_ACTION_LABELS[item.action] ?? item.action}${item.symbol ? ` · ${item.symbol}` : ''}` },
+  { key: 'cashAmount', title: '金额', align: 'right', render: item => money(item.cashAmount) },
+  {
+    key: 'note', title: '备注',
+    render: item => (
+      <span style={{ color: colors.textMuted }}>
         {item.pair ? `换汇对端 ${item.pair.counterpart ? `${item.pair.counterpart.currency} ${money(item.pair.counterpart.cashAmount)}` : '缺失'}` : ''}
-      </td>
-    </tr>
-  ));
-}
+      </span>
+    ),
+  },
+];
 
 function CurrencyResult({ entry }) {
   const ok = entry.status === 'reconciled';
@@ -70,31 +77,19 @@ function CurrencyResult({ entry }) {
         </div>
       )}
       {(entry.items.length > 0 || entry.unknownSettlement.length > 0 || entry.incomplete.length > 0) && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr style={{ color: colors.textMuted }}>
-                <th className="px-2 py-1 text-left">现金日期</th>
-                <th className="px-2 py-1 text-left">成交 / 活动日</th>
-                <th className="px-2 py-1 text-left">组合</th>
-                <th className="px-2 py-1 text-left">类型</th>
-                <th className="px-2 py-1 text-right">金额</th>
-                <th className="px-2 py-1 text-left">备注</th>
-              </tr>
-            </thead>
-            <tbody>
-              <ItemRows items={entry.items} />
-              {entry.unknownSettlement.length > 0 && (
-                <tr><td colSpan={6} className="px-2 pt-2 font-medium" style={{ color: colors.warn }}>结算日未知（未计入变动）</td></tr>
-              )}
-              <ItemRows items={entry.unknownSettlement} />
-              {entry.incomplete.length > 0 && (
-                <tr><td colSpan={6} className="px-2 pt-2 font-medium" style={{ color: colors.warn }}>缺现金金额（未计入变动）</td></tr>
-              )}
-              <ItemRows items={entry.incomplete} />
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          variant="plain"
+          density="compact"
+          label={`${entry.currency} 现金明细`}
+          columns={ITEM_COLUMNS}
+          rowKey="id"
+          empty={null}
+          sections={[
+            { key: 'items', rows: entry.items },
+            { key: 'unknown', label: '结算日未知（未计入变动）', rows: entry.unknownSettlement },
+            { key: 'incomplete', label: '缺现金金额（未计入变动）', rows: entry.incomplete },
+          ]}
+        />
       )}
     </div>
   );
@@ -132,7 +127,7 @@ export default function CashReconciliation({ portfolioId, sourceAccounts }) {
   };
 
   return (
-    <section className="space-y-3 p-4" style={{ backgroundColor: colors.bgCard, border: `1px solid ${colors.border}`, borderRadius: radii.lg }}>
+    <Card bodyClassName="space-y-3">
       <div>
         <h3 style={{ fontSize: 15, fontWeight: 600, color: colors.textPrimary, margin: 0 }}>来源账户现金核对</h3>
         <p style={{ fontSize: 12, color: colors.textMuted, margin: '4px 0 0' }}>
@@ -141,42 +136,38 @@ export default function CashReconciliation({ portfolioId, sourceAccounts }) {
       </div>
       <form onSubmit={submit} className="space-y-2 text-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <select value={selectedId} onChange={event => setAccountId(event.target.value)} style={inputStyle} aria-label="来源账户">
+          <Select size="sm" value={selectedId} onChange={event => setAccountId(event.target.value)} aria-label="来源账户">
             {candidates.map(account => (
               <option key={account.id} value={account.id}>
                 {account.alias}{account.accountKeyLast4 ? ` ·${account.accountKeyLast4}` : ''}
               </option>
             ))}
-          </select>
-          <input type="date" value={from} onChange={event => setFrom(event.target.value)} style={inputStyle} aria-label="期间开始" required />
+          </Select>
+          <Input size="sm" type="date" value={from} onChange={event => setFrom(event.target.value)} aria-label="期间开始" required />
           <span>至</span>
-          <input type="date" value={to} onChange={event => setTo(event.target.value)} style={inputStyle} aria-label="期间结束" required />
+          <Input size="sm" type="date" value={to} onChange={event => setTo(event.target.value)} aria-label="期间结束" required />
         </div>
         <div className="flex flex-wrap gap-3">
           {ASSET_CURRENCIES.map(({ value, label }) => (
             <div key={value} className="flex items-center gap-1">
               <span style={{ width: 64 }}>{label}</span>
-              <input
-                type="number" step="any" placeholder="期初余额" style={{ ...inputStyle, width: 110 }}
+              <Input
+                size="sm" type="number" step="any" placeholder="期初余额" style={{ width: 110 }}
                 value={balances[value]?.opening ?? ''} onChange={event => setBalance(value, 'opening', event.target.value)}
               />
-              <input
-                type="number" step="any" placeholder="券商期末余额" style={{ ...inputStyle, width: 120 }}
+              <Input
+                size="sm" type="number" step="any" placeholder="券商期末余额" style={{ width: 120 }}
                 value={balances[value]?.closing ?? ''} onChange={event => setBalance(value, 'closing', event.target.value)}
               />
             </div>
           ))}
         </div>
-        <button
-          type="submit" disabled={loading}
-          className="px-3 py-1.5 text-sm font-medium disabled:opacity-50"
-          style={{ backgroundColor: colors.brand, color: colors.textInverse, border: 'none', borderRadius: radii.md, cursor: 'pointer' }}
-        >
+        <Button type="submit" size="sm" variant="primary" disabled={loading}>
           {loading ? '核对中…' : '核对'}
-        </button>
+        </Button>
       </form>
 
-      {error && <div className="rounded bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+      {error && <Banner tone="danger">{error}</Banner>}
       {result && (
         <div className="space-y-2">
           {result.cashDateRules?.length > 0 && (
@@ -191,6 +182,6 @@ export default function CashReconciliation({ portfolioId, sourceAccounts }) {
           )}
         </div>
       )}
-    </section>
+    </Card>
   );
 }

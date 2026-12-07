@@ -8,8 +8,9 @@
 //     承接成本、配对与跨币种依据均由服务端核对，页面只展示并收集决议；
 //   - 任何输入变化都使预览失效，必须重新预览后才能确认；服务端检测到账本变化时同样要求重新预览。
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
-import { Upload, ArrowLeft, Download, RefreshCw } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router';
+import { Upload, Download, RefreshCw } from 'lucide-react';
+import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
 import { usePortfolio } from '../../hooks/usePortfolio';
 import { SOURCE_BROKERS, TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { ROUTES } from '../../constants/routes';
@@ -24,8 +25,10 @@ import {
   useStagedTransfers,
 } from '../../hooks/useTransactionImport';
 import ImportMatchResolution from './ImportMatchResolution';
+import { DataTable } from '../../components/DataTable';
 import { formatShareChange, formatSplitRatio } from '../../utils/splitDisplay';
 import ImportTransferResolution from './ImportTransferResolution';
+import { Banner, Button, Card, Input, Select } from '../../components/ui';
 
 const DISPOSITION_LABELS = {
   add: '新增', update: '更新', skip: '跳过', review: '待核对', error: '错误', deferred: '下一批',
@@ -94,6 +97,7 @@ export default function ImportTransactions() {
   const { id: portfolioId } = useParams();
   const navigate = useNavigate();
   const { data: portfolio } = usePortfolio(portfolioId);
+  useBreadcrumbLabel(portfolio?.name);
 
   const { data: format = null } = useImportFormat();
   const [importFormat, setImportFormat] = useState('standard');
@@ -266,18 +270,194 @@ export default function ImportTransactions() {
   const columnOptions = format?.columns || [];
   const canCommit = preview && !stale && !preview.blocking && !loading;
 
+  // 预览表列定义（TASK-093 导入预览；DataTable 统一表格样式）
+  const previewColumns = [
+    {
+      key: 'rowNumber',
+      title: '行号',
+      nowrap: true,
+      cellTitle: ({ row }) => row.rowNumberKind === 'original' ? '原报表行号' : '上传文件行号',
+      render: ({ row }) => (
+        <>
+          {row.rowNumber}{row.rowNumberKind === 'file' ? '（文件）' : ''}
+        </>
+      ),
+    },
+    {
+      key: 'disposition',
+      title: '处置',
+      nowrap: true,
+      render: ({ disposition }) => <span className={DISPOSITION_STYLES[disposition] || ''}>{DISPOSITION_LABELS[disposition] || disposition}</span>,
+    },
+    {
+      key: 'action',
+      title: '类型',
+      render: ({ c }) => (c ? (TRANSACTION_ACTION_LABELS[c.action] || c.activityType) : '—'),
+    },
+    {
+      key: 'symbol',
+      title: '代码',
+      render: ({ c }) => (
+        <>
+          {c?.symbol || '—'}
+          {c?.mappedFrom ? <div className="text-xs text-gray-500">报表代码 {c.mappedFrom}</div> : null}
+        </>
+      ),
+    },
+    {
+      key: 'tradeTime',
+      title: '成交时间',
+      nowrap: true,
+      render: ({ c }) => (formatTradeTime(c)),
+    },
+    {
+      key: 'settlement',
+      title: '结算日',
+      nowrap: true,
+      render: ({ c }) => (
+        <>
+          {c ? (c.settlementStatus === 'known' ? formatDate(c.settlementDate, 'date') : '未知') : '—'}
+        </>
+      ),
+    },
+    {
+      key: 'quantity',
+      title: '数量',
+      align: 'right',
+      render: ({ c }) => (c?.action === 'split' ? formatShareChange(c.quantity) : (c?.quantity ?? '—')),
+    },
+    {
+      key: 'price',
+      title: '单价',
+      align: 'right',
+      nowrap: true,
+      cellTitle: ({ c }) => c?.cashFxRate ? `报表单价为现金币种，已按报表汇率 ${c.cashFxRate} 换算为资产币种` : undefined,
+      render: ({ c }) => (
+        <>
+          {c?.action === 'split' ? formatSplitRatio(c.splitRatio) : (c?.price ?? '—')}
+          {c?.cashFxRate ? <div className="text-xs text-gray-500">汇率 {c.cashFxRate}</div> : null}
+        </>
+      ),
+    },
+    {
+      key: 'fee',
+      title: '佣金',
+      align: 'right',
+      nowrap: true,
+      render: ({ c }) => (
+        <>
+          {c?.kind === 'cash' ? '—' : (c?.fee ?? '—')}
+          {c?.kind !== 'cash' && c?.feeSource && FEE_SOURCE_LABELS[c.feeSource] ? <span className="ml-1 text-xs text-gray-500">({FEE_SOURCE_LABELS[c.feeSource]})</span> : null}
+        </>
+      ),
+    },
+    {
+      key: 'cashAmount',
+      title: '现金净额',
+      align: 'right',
+      nowrap: true,
+      render: ({ c }) => (
+        <>
+          {c?.cashAmount ?? '—'}
+          {c?.cashAmountSource === 'derived' ? <span className="ml-1 text-xs text-gray-500">(推算)</span> : null}
+          {c?.cashDifference != null ? <div className="text-xs text-amber-700" title="券商净额与 数量×单价±佣金 的差异（保留券商净额）">差 {c.cashDifference}</div> : null}
+        </>
+      ),
+    },
+    {
+      key: 'cashCurrency',
+      title: '现金币种',
+      render: ({ c }) => (c?.cashCurrency || '—'),
+    },
+    {
+      key: 'externalId',
+      title: '原成交编号',
+      render: ({ c }) => (c?.externalId || '—'),
+    },
+    {
+      key: 'reason',
+      title: '原因 / 决议',
+      className: 'text-xs',
+      render: ({ row, resolution }) => (
+        <>
+          {row.reason && <div className="text-gray-700">{row.reason}</div>}
+          {row.splitEffect && (
+            <div className="text-gray-600">
+              拆股前 {formatAmount(row.splitEffect.quantityBefore)} 股 @ {formatAmount(row.splitEffect.avgCostBefore)}
+              {' → '}拆股后 {formatAmount(row.splitEffect.quantityAfter)} 股 @ {formatAmount(row.splitEffect.avgCostAfter)}
+              （总成本 {formatAmount(row.splitEffect.remainingCost)} 不变）
+            </div>
+          )}
+          {row.options.includes('confirmZeroFee') && (
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <Input size="sm" type="number" min="0" step="any" placeholder="补填佣金"
+                value={resolution.fee ?? ''} className="w-24"
+                onChange={e => setResolution(row.rowKey, e.target.value === '' ? null : { fee: Number(e.target.value) })} />
+              <label className="flex items-center gap-1">
+                <input type="checkbox" checked={resolution.confirmZeroFee === true}
+                  onChange={e => setResolution(row.rowKey, e.target.checked ? { confirmZeroFee: true } : null)} />
+                确认按 0
+              </label>
+            </div>
+          )}
+          {row.options.includes('order') && row.orderConflict && (
+            <div className="mt-1 flex flex-wrap items-center gap-3">
+              {['before', 'after'].map(order => (
+                <label key={order} className="flex items-center gap-1">
+                  <input type="radio" name={`order-${row.rowKey}`} checked={resolution.order === order}
+                    onChange={() => setOrderResolution(row.orderConflict.rowKeys, order)} />
+                  {ORDER_LABELS[row.orderConflict.kind]?.[order] || order}
+                </label>
+              ))}
+            </div>
+          )}
+          {row.orderResolved && !row.options.includes('order') && (
+            <div className="text-gray-500">已确认顺序：{row.orderResolved === 'before' ? '之前' : '之后'}</div>
+          )}
+          {/* TASK-102：报表代码无法对应资产（内部代码 / 跨币种划转转入端）→ 由用户指定资产代码，同键的行共用 */}
+          {row.symbolMapKey && (
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <span className="text-gray-600">{row.symbolMapKey} →</span>
+              <Input size="sm" value={symbolMap[row.symbolMapKey] || ''} aria-label="资产代码映射"
+                placeholder="资产代码，如 VTI.US" className="w-32"
+                onChange={e => setSymbolMapEntry(row.symbolMapKey, e.target.value)} />
+            </div>
+          )}
+          {/* TASK-101：换汇两端配对。配对与候选全部由服务端给出，页面只展示并回传用户指定的另一端 */}
+          {row.pair && (
+            <div className="text-gray-500">
+              {PAIR_SOURCE_LABELS[row.pair.source] || '已配对'}：与第 {row.pair.partnerRowNumber} 行共同入账
+            </div>
+          )}
+          {!row.transfer && row.options.includes('pairWith') && (
+            <Select size="sm" value={resolution.pairWith || ''} aria-label="指定换汇另一端"
+              onChange={e => setResolution(row.rowKey, e.target.value ? { pairWith: e.target.value } : null)}
+              className="mt-1">
+              <option value="">指定另一端…</option>
+              {(row.pairCandidates || []).map(item => (
+                <option key={item.rowKey} value={item.rowKey}>
+                  第 {item.rowNumber} 行 · {item.date || '—'} · {item.cashAmount ?? '—'} {item.cashCurrency || ''}
+                </option>
+              ))}
+            </Select>
+          )}
+          {/* TASK-099：证券划转的配对对端、承接成本与决议 */}
+          {row.transfer ? (
+            <ImportTransferResolution row={row} resolution={resolution}
+              onChange={value => setResolution(row.rowKey, value)} />
+          ) : (
+            <ImportMatchResolution row={row} resolution={resolution}
+              onChange={value => setResolution(row.rowKey, value)} />
+          )}
+        </>
+      ),
+    },
+  ];
+
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex items-center gap-3">
-        <Link to={ROUTES.PORTFOLIO_TX_TAB(portfolioId)}
-          className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800">
-          <ArrowLeft className="w-4 h-4" /> 返回
-        </Link>
-        <h1 className="text-2xl font-bold text-gray-800">导入流水</h1>
-      </div>
-
       {/* 目标组合（锁定）、来源账户、文件 */}
-      <div className="rounded-xl bg-white p-6 shadow space-y-4">
+      <Card bodyClassName="space-y-4">
         <div className="grid gap-4 md:grid-cols-2">
           <div>
             <label className="mb-1 block text-sm text-gray-700">目标组合</label>
@@ -288,10 +468,10 @@ export default function ImportTransactions() {
               报表无时区时按此解读成交时间
               {preview?.requiresTimeZone && <span className="ml-2 text-amber-700">（需确认）</span>}
             </label>
-            <select value={timeZone} onChange={e => { setTimeZone(e.target.value); invalidate(); }}
-              className="w-full rounded border bg-white px-3 py-2 text-sm">
+            <Select block value={timeZone} onChange={e => { setTimeZone(e.target.value); invalidate(); }}
+             >
               {timeZoneOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
+            </Select>
           </div>
         </div>
 
@@ -309,28 +489,28 @@ export default function ImportTransactions() {
           </div>
           {sourceMode === 'existing' ? (
             <div className="grid gap-3 md:grid-cols-2">
-              <select value={sourceId} onChange={e => { setSourceId(e.target.value); invalidate(); }}
-                className="rounded border bg-white px-3 py-2 text-sm" aria-label="来源账户">
+              <Select value={sourceId} onChange={e => { setSourceId(e.target.value); invalidate(); }}
+                aria-label="来源账户">
                 {accounts.map(account => (
                   <option key={account.id} value={account.id}>
                     {account.alias}（{SOURCE_BROKERS.find(b => b.value === account.broker)?.label || account.broker}
                     {account.accountKeyLast4 ? ` …${account.accountKeyLast4}` : ''}）
                   </option>
                 ))}
-              </select>
-              <input value={alias} onChange={e => { setAlias(e.target.value); invalidate(); }} maxLength={60}
-                placeholder="修改别名（可选，不影响账户身份）" className="rounded border px-3 py-2 text-sm" />
+              </Select>
+              <Input value={alias} onChange={e => { setAlias(e.target.value); invalidate(); }} maxLength={60}
+                placeholder="修改别名（可选，不影响账户身份）" />
             </div>
           ) : (
             <div className="grid gap-3 md:grid-cols-3">
-              <select value={broker} onChange={e => { setBroker(e.target.value); invalidate(); }}
-                className="rounded border bg-white px-3 py-2 text-sm" aria-label="券商">
+              <Select value={broker} onChange={e => { setBroker(e.target.value); invalidate(); }}
+                aria-label="券商">
                 {SOURCE_BROKERS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
-              <input value={alias} onChange={e => { setAlias(e.target.value); invalidate(); }} maxLength={60}
-                placeholder="账户别名（必填）" className="rounded border px-3 py-2 text-sm" />
-              <input value={accountNumber} onChange={e => { setAccountNumber(e.target.value); invalidate(); }}
-                placeholder="账号（可选，仅保存哈希与末 4 位）" className="rounded border px-3 py-2 text-sm" />
+              </Select>
+              <Input value={alias} onChange={e => { setAlias(e.target.value); invalidate(); }} maxLength={60}
+                placeholder="账户别名（必填）" />
+              <Input value={accountNumber} onChange={e => { setAccountNumber(e.target.value); invalidate(); }}
+                placeholder="账号（可选，仅保存哈希与末 4 位）" />
             </div>
           )}
         </fieldset>
@@ -338,7 +518,7 @@ export default function ImportTransactions() {
         <div className="flex flex-wrap items-end gap-3">
           <div>
             <label className="mb-1 block text-sm text-gray-700">报表格式</label>
-            <select value={importFormat} aria-label="报表格式"
+            <Select value={importFormat} aria-label="报表格式"
               onChange={e => {
                 setImportFormat(e.target.value);
                 const option = formatOptions.find(item => item.value === e.target.value);
@@ -348,33 +528,33 @@ export default function ImportTransactions() {
                 setResolutions({});
                 invalidate();
               }}
-              className="rounded border bg-white px-3 py-2 text-sm">
+             >
               {formatOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
+            </Select>
           </div>
           <div className="grow">
             <label className="mb-1 block text-sm text-gray-700">报表文件（标准模板格式可上传后手动列映射；Wealthsimple CSV / Questrade XLSX 原格式直接上传）</label>
             <input type="file" accept={isBinaryFormat ? '.xlsx' : '.csv,text/csv'} onChange={handleFile} className="w-full rounded border px-3 py-2 text-sm" />
           </div>
-          <button type="button"
+          <Button
             onClick={async () => {
               try { saveText('portomind-transactions-template.csv', await downloadImportTemplate()); }
               catch (err) { setError(getApiErrorMessage(err, '模板下载失败')); }
             }}
-            className="flex items-center gap-1 rounded border px-3 py-2 text-sm text-gray-700">
+           >
             <Download className="w-4 h-4" /> 下载标准模板
-          </button>
-          <button type="button" onClick={() => runPreview()} disabled={loading || !file}
-            className="flex items-center gap-1 rounded bg-gray-800 px-4 py-2 text-sm text-white disabled:opacity-50">
+          </Button>
+          <Button variant="primary" onClick={() => runPreview()} disabled={loading || !file}
+           >
             <RefreshCw className="w-4 h-4" /> {preview ? '重新预览' : '生成预览'}
-          </button>
+          </Button>
         </div>
         {file && <p className="text-xs text-gray-500">已读取：{file.name}</p>}
-        {error && <div className="rounded bg-red-50 p-3 text-sm text-red-700">{error}</div>}
-      </div>
+        {error && <Banner tone="danger">{error}</Banner>}
+      </Card>
 
       {stagedTransfers.length > 0 && (
-        <div className="rounded-xl bg-white p-6 shadow space-y-2 text-sm">
+        <Card bodyClassName="space-y-2 text-sm">
           <p className="font-semibold text-gray-800">暂存待配对的证券划转（{stagedTransfers.length}）</p>
           <p className="text-gray-500">先到的一端不进账本；导入另一端的报表时自动配对并共同确认。放弃后需重新提供该端的报表行。</p>
           <ul className="divide-y">
@@ -385,25 +565,25 @@ export default function ImportTransactions() {
                   {' · '}{leg.portfolioName || leg.portfolioId}
                   {leg.rowNumber ? ` · ${leg.fileName || ''} 第 ${leg.rowNumber} 行` : ''}
                 </span>
-                <button type="button" className="text-red-600 hover:underline"
+                <Button variant="danger-link"
                   onClick={async () => {
                     try { await discardStaged.mutateAsync(leg.id); invalidate(); }
                     catch (err) { setError(getApiErrorMessage(err, '放弃暂存失败')); }
                   }}>
                   放弃暂存
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
-        </div>
+        </Card>
       )}
 
       {preview && (
-        <div className="rounded-xl bg-white p-6 shadow space-y-5">
+        <Card bodyClassName="space-y-5">
           {stale && (
-            <div className="rounded bg-amber-50 p-3 text-sm text-amber-800">
+            <Banner tone="warning">
               输入已变化或账本已更新：当前预览已失效，请点击「重新预览」后再确认。
-            </div>
+            </Banner>
           )}
 
           <div className="grid gap-2 text-sm md:grid-cols-3">
@@ -419,14 +599,14 @@ export default function ImportTransactions() {
           {preview.accounts.length > 1 && (
             <div className="space-y-1 text-sm">
               <label className="block text-gray-700">报表包含多个账户，请选择本次导入的账户（其余账户请另行导入）</label>
-              <select value={accountSelector}
+              <Select value={accountSelector}
                 onChange={e => { setAccountSelector(e.target.value); invalidate(); }}
-                className="rounded border bg-white px-3 py-2">
+               >
                 <option value="">请选择</option>
                 {preview.accounts.map(item => (
                   <option key={item.selector} value={item.selector}>…{item.accountKeyLast4}（{item.rowCount} 行）</option>
                 ))}
-              </select>
+              </Select>
             </div>
           )}
 
@@ -437,13 +617,13 @@ export default function ImportTransactions() {
               {preview.headers.map((header, index) => (
                 <div key={`${header}-${index}`}>
                   <label className="mb-1 block truncate text-xs text-gray-500">{header || `列 ${index + 1}`}</label>
-                  <select value={mapping?.[index] || ''} onChange={e => changeMapping(index, e.target.value)}
-                    className="w-full rounded border bg-white px-2 py-1.5 text-sm">
+                  <Select block value={mapping?.[index] || ''} onChange={e => changeMapping(index, e.target.value)}
+                   >
                     <option value="">忽略</option>
                     {columnOptions.map(column => (
                       <option key={column.key} value={column.key}>{column.key}（{column.label}）</option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
               ))}
             </div>
@@ -461,183 +641,58 @@ export default function ImportTransactions() {
             </ul>
           )}
           {preview.requiresSplit && (
-            <p className="rounded bg-blue-50 p-3 text-sm text-blue-800">
+            <Banner tone="info">
               共 {preview.writeCount} 条待写入，超过每次 {preview.commitLimit} 条上限：
               本次确认提交第 1 批（{preview.batches[0].count} 条，成对流水不拆开），完成后重新预览同一文件即继续下一批（已入账的行自动跳过）。
-            </p>
+            </Banner>
           )}
 
-          <div className="max-h-[32rem] overflow-auto">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-white">
-                <tr className="border-b text-left text-gray-500">
-                  <th className="px-2 py-2">行号</th>
-                  <th className="px-2 py-2">处置</th>
-                  <th className="px-2 py-2">类型</th>
-                  <th className="px-2 py-2">代码</th>
-                  <th className="px-2 py-2">成交时间</th>
-                  <th className="px-2 py-2">结算日</th>
-                  <th className="px-2 py-2 text-right">数量</th>
-                  <th className="px-2 py-2 text-right">单价</th>
-                  <th className="px-2 py-2 text-right">佣金</th>
-                  <th className="px-2 py-2 text-right">现金净额</th>
-                  <th className="px-2 py-2">现金币种</th>
-                  <th className="px-2 py-2">原成交编号</th>
-                  <th className="px-2 py-2">原因 / 决议</th>
-                </tr>
-              </thead>
-              <tbody>
-                {preview.rows.map(row => {
-                  const c = row.candidate;
-                  const committed = resultRowsByKey.get(row.rowKey);
-                  const disposition = committed?.disposition || row.disposition;
-                  const resolution = resolutions[row.rowKey] || {};
-                  return (
-                    <tr key={row.rowKey} className={`border-b ${row.disposition === 'error' ? 'bg-red-50' : row.disposition === 'review' ? 'bg-amber-50' : ''}`}>
-                      <td className="px-2 py-2 whitespace-nowrap" title={row.rowNumberKind === 'original' ? '原报表行号' : '上传文件行号'}>
-                        {row.rowNumber}{row.rowNumberKind === 'file' ? '（文件）' : ''}
-                      </td>
-                      <td className={`px-2 py-2 whitespace-nowrap ${DISPOSITION_STYLES[disposition] || ''}`}>
-                        {DISPOSITION_LABELS[disposition] || disposition}
-                      </td>
-                      <td className="px-2 py-2">{c ? (TRANSACTION_ACTION_LABELS[c.action] || c.activityType) : '—'}</td>
-                      <td className="px-2 py-2">
-                        {c?.symbol || '—'}
-                        {c?.mappedFrom ? <div className="text-xs text-gray-500">报表代码 {c.mappedFrom}</div> : null}
-                      </td>
-                      <td className="px-2 py-2 whitespace-nowrap">{formatTradeTime(c)}</td>
-                      <td className="px-2 py-2 whitespace-nowrap">
-                        {c ? (c.settlementStatus === 'known' ? formatDate(c.settlementDate, 'date') : '未知') : '—'}
-                      </td>
-                      <td className="px-2 py-2 text-right">{c?.action === 'split' ? formatShareChange(c.quantity) : (c?.quantity ?? '—')}</td>
-                      <td className="px-2 py-2 text-right whitespace-nowrap" title={c?.cashFxRate ? `报表单价为现金币种，已按报表汇率 ${c.cashFxRate} 换算为资产币种` : undefined}>
-                        {c?.action === 'split' ? formatSplitRatio(c.splitRatio) : (c?.price ?? '—')}
-                        {c?.cashFxRate ? <div className="text-xs text-gray-500">汇率 {c.cashFxRate}</div> : null}
-                      </td>
-                      <td className="px-2 py-2 text-right whitespace-nowrap">
-                        {c?.kind === 'cash' ? '—' : (c?.fee ?? '—')}
-                        {c?.kind !== 'cash' && c?.feeSource && FEE_SOURCE_LABELS[c.feeSource] ? <span className="ml-1 text-xs text-gray-500">({FEE_SOURCE_LABELS[c.feeSource]})</span> : null}
-                      </td>
-                      <td className="px-2 py-2 text-right whitespace-nowrap">
-                        {c?.cashAmount ?? '—'}
-                        {c?.cashAmountSource === 'derived' ? <span className="ml-1 text-xs text-gray-500">(推算)</span> : null}
-                        {c?.cashDifference != null ? <div className="text-xs text-amber-700" title="券商净额与 数量×单价±佣金 的差异（保留券商净额）">差 {c.cashDifference}</div> : null}
-                      </td>
-                      <td className="px-2 py-2">{c?.cashCurrency || '—'}</td>
-                      <td className="px-2 py-2">{c?.externalId || '—'}</td>
-                      <td className="px-2 py-2 text-xs">
-                        {row.reason && <div className="text-gray-700">{row.reason}</div>}
-                        {row.splitEffect && (
-                          <div className="text-gray-600">
-                            拆股前 {formatAmount(row.splitEffect.quantityBefore)} 股 @ {formatAmount(row.splitEffect.avgCostBefore)}
-                            {' → '}拆股后 {formatAmount(row.splitEffect.quantityAfter)} 股 @ {formatAmount(row.splitEffect.avgCostAfter)}
-                            （总成本 {formatAmount(row.splitEffect.remainingCost)} 不变）
-                          </div>
-                        )}
-                        {row.options.includes('confirmZeroFee') && (
-                          <div className="mt-1 flex flex-wrap items-center gap-2">
-                            <input type="number" min="0" step="any" placeholder="补填佣金"
-                              value={resolution.fee ?? ''} className="w-24 rounded border px-1 py-0.5"
-                              onChange={e => setResolution(row.rowKey, e.target.value === '' ? null : { fee: Number(e.target.value) })} />
-                            <label className="flex items-center gap-1">
-                              <input type="checkbox" checked={resolution.confirmZeroFee === true}
-                                onChange={e => setResolution(row.rowKey, e.target.checked ? { confirmZeroFee: true } : null)} />
-                              确认按 0
-                            </label>
-                          </div>
-                        )}
-                        {row.options.includes('order') && row.orderConflict && (
-                          <div className="mt-1 flex flex-wrap items-center gap-3">
-                            {['before', 'after'].map(order => (
-                              <label key={order} className="flex items-center gap-1">
-                                <input type="radio" name={`order-${row.rowKey}`} checked={resolution.order === order}
-                                  onChange={() => setOrderResolution(row.orderConflict.rowKeys, order)} />
-                                {ORDER_LABELS[row.orderConflict.kind]?.[order] || order}
-                              </label>
-                            ))}
-                          </div>
-                        )}
-                        {row.orderResolved && !row.options.includes('order') && (
-                          <div className="text-gray-500">已确认顺序：{row.orderResolved === 'before' ? '之前' : '之后'}</div>
-                        )}
-                        {/* TASK-102：报表代码无法对应资产（内部代码 / 跨币种划转转入端）→ 由用户指定资产代码，同键的行共用 */}
-                        {row.symbolMapKey && (
-                          <div className="mt-1 flex flex-wrap items-center gap-2">
-                            <span className="text-gray-600">{row.symbolMapKey} →</span>
-                            <input value={symbolMap[row.symbolMapKey] || ''} aria-label="资产代码映射"
-                              placeholder="资产代码，如 VTI.US" className="w-32 rounded border px-1 py-0.5"
-                              onChange={e => setSymbolMapEntry(row.symbolMapKey, e.target.value)} />
-                          </div>
-                        )}
-                        {/* TASK-101：换汇两端配对。配对与候选全部由服务端给出，页面只展示并回传用户指定的另一端 */}
-                        {row.pair && (
-                          <div className="text-gray-500">
-                            {PAIR_SOURCE_LABELS[row.pair.source] || '已配对'}：与第 {row.pair.partnerRowNumber} 行共同入账
-                          </div>
-                        )}
-                        {!row.transfer && row.options.includes('pairWith') && (
-                          <select value={resolution.pairWith || ''} aria-label="指定换汇另一端"
-                            onChange={e => setResolution(row.rowKey, e.target.value ? { pairWith: e.target.value } : null)}
-                            className="mt-1 rounded border bg-white px-1 py-0.5">
-                            <option value="">指定另一端…</option>
-                            {(row.pairCandidates || []).map(item => (
-                              <option key={item.rowKey} value={item.rowKey}>
-                                第 {item.rowNumber} 行 · {item.date || '—'} · {item.cashAmount ?? '—'} {item.cashCurrency || ''}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                        {/* TASK-099：证券划转的配对对端、承接成本与决议 */}
-                        {row.transfer ? (
-                          <ImportTransferResolution row={row} resolution={resolution}
-                            onChange={value => setResolution(row.rowKey, value)} />
-                        ) : (
-                          <ImportMatchResolution row={row} resolution={resolution}
-                            onChange={value => setResolution(row.rowKey, value)} />
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            variant="plain"
+            density="compact"
+            maxHeight="32rem"
+            label="导入预览"
+            rows={preview.rows.map(row => {
+              const committed = resultRowsByKey.get(row.rowKey);
+              return {
+                row,
+                c: row.candidate,
+                disposition: committed?.disposition || row.disposition,
+                resolution: resolutions[row.rowKey] || {},
+              };
+            })}
+            rowKey={item => item.row.rowKey}
+            rowTone={item => (item.row.disposition === 'error' ? 'danger' : item.row.disposition === 'review' ? 'warn' : null)}
+            columns={previewColumns}
+            empty={null}
+          />
 
           {preview.positionsAfter?.length > 0 && (
             <div className="space-y-1 text-sm">
               <p className="font-medium text-gray-800">确认后持仓（本次涉及的标的，按原币种）</p>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b text-left text-gray-500">
-                    <th className="px-2 py-1">代码</th>
-                    <th className="px-2 py-1 text-right">份额</th>
-                    <th className="px-2 py-1 text-right">总成本</th>
-                    <th className="px-2 py-1 text-right">单位成本</th>
-                    <th className="px-2 py-1 text-right">已实现盈亏</th>
-                    <th className="px-2 py-1">币种</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {preview.positionsAfter.map(item => (
-                    <tr key={item.symbol} className="border-b">
-                      <td className="px-2 py-1">{item.symbol}</td>
-                      <td className="px-2 py-1 text-right">{formatAmount(item.quantity)}</td>
-                      <td className="px-2 py-1 text-right">{formatAmount(item.remainingCost)}</td>
-                      <td className="px-2 py-1 text-right">{formatAmount(item.avgCost)}</td>
-                      <td className="px-2 py-1 text-right">{formatAmount(item.realizedPnl)}</td>
-                      <td className="px-2 py-1">{item.currency || '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <DataTable
+                variant="plain"
+                density="compact"
+                label="确认后持仓"
+                rows={preview.positionsAfter}
+                rowKey="symbol"
+                columns={[
+                  { key: 'symbol', title: '代码' },
+                  { key: 'quantity', title: '份额', align: 'right', render: item => formatAmount(item.quantity) },
+                  { key: 'remainingCost', title: '总成本', align: 'right', render: item => formatAmount(item.remainingCost) },
+                  { key: 'avgCost', title: '单位成本', align: 'right', render: item => formatAmount(item.avgCost) },
+                  { key: 'realizedPnl', title: '已实现盈亏', align: 'right', render: item => formatAmount(item.realizedPnl) },
+                  { key: 'currency', title: '币种', render: item => item.currency || '—' },
+                ]}
+              />
             </div>
           )}
 
           <div className="flex items-center gap-3">
-            <button type="button" onClick={handleCommit} disabled={!canCommit}
-              className="flex items-center gap-1 rounded bg-blue-600 px-4 py-2 text-sm text-white disabled:opacity-50">
+            <Button variant="primary" onClick={handleCommit} disabled={!canCommit}
+             >
               <Upload className="w-4 h-4" /> {loading ? '处理中…' : '确认导入'}
-            </button>
+            </Button>
             {preview.blocking && !stale && <span className="text-sm text-red-700">存在阻塞项，整批不可提交</span>}
           </div>
 
@@ -651,11 +706,11 @@ export default function ImportTransactions() {
                 </p>
               )}
               {result.deferred > 0 && <p className="text-blue-800">尚有 {result.deferred} 条留待下一批：请点击「重新预览」继续。</p>}
-              <button type="button" onClick={() => navigate(ROUTES.PORTFOLIO_TX_TAB(portfolioId))}
-                className="mt-2 text-blue-600 hover:underline">查看本组合交易记录 →</button>
+              <Button variant="link" onClick={() => navigate(ROUTES.PORTFOLIO_TX_TAB(portfolioId))}
+                className="mt-2">查看本组合交易记录 →</Button>
             </div>
           )}
-        </div>
+        </Card>
       )}
     </div>
   );

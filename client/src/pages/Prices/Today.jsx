@@ -15,6 +15,7 @@ import { getAssets } from '../../services/asset.service';
 import { getApiErrorMessage } from '../../services/api.client';
 import { ASSET_CLASSES } from '../../constants/enums';
 import { colors, radii } from '../../constants/design-tokens';
+import { DataTable } from '../../components/DataTable';
 import {
   CHANGE_LOOKBACK_DAYS,
   annotateGapFields,
@@ -24,7 +25,9 @@ import {
   fmtChange,
   fmtPrice,
   localDateStr,
+  GAP_THRESHOLD_DAYS,
 } from '../../utils/priceDisplay';
+import { Banner, Button, Chip, Input, Select } from '../../components/ui';
 
 const PAGE_SIZE = 200;
 
@@ -166,49 +169,47 @@ export default function Today() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 style={{ fontSize: 21, fontWeight: 700, color: colors.textPrimary, margin: 0 }}>今日行情</h1>
-        <p style={{ color: colors.textSecondary, fontSize: 13, marginTop: 4 }}>
+        <p style={{ color: colors.textSecondary, fontSize: 13, margin: 0 }}>
           跨资产每日监控 · 只读快视图。一眼扫完全部持仓的最新价与涨跌幅，点击任一行下钻到「标的详情」。
+          {/* 原顶栏「标红阈值」pill（3.0 顶栏改为面包屑后移到本页说明） */}
+          <span title={`价格缺口告警：某标的落后同市场其他标的工作日 ${GAP_THRESHOLD_DAYS} 天以上即标红（同组一致停更不计为缺口）`}>
+            {' '}落后同市场 {GAP_THRESHOLD_DAYS} 个工作日即标红。
+          </span>
         </p>
       </div>
 
       {/* 工具栏 */}
       <div className="flex flex-wrap items-center gap-3">
-        <div
-          className="flex items-center gap-2"
-          style={{ flex: 1, minWidth: 220, backgroundColor: colors.bgCard, border: `1px solid ${colors.border}`, borderRadius: radii.md, padding: '9px 12px' }}
-        >
-          <Search size={15} color={colors.textMuted} />
-          <input
+        <div className="relative" style={{ flex: 1, minWidth: 220 }}>
+          <Search
+            size={15}
+            color={colors.textMuted}
+            style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
+          />
+          <Input
+            block
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="按名称 / 代码搜索…"
-            style={{ border: 'none', outline: 'none', flex: 1, fontSize: 13, background: 'transparent', color: colors.textPrimary }}
+            aria-label="按名称或代码搜索"
+            style={{ paddingLeft: 34 }}
           />
         </div>
-        <select
-          value={watchFilter}
-          onChange={e => setWatchFilter(e.target.value)}
-          style={{ border: `1px solid ${colors.border}`, background: colors.bgCard, borderRadius: radii.md, padding: '9px 12px', fontSize: 13, color: colors.textSecondary }}
-        >
+        <Select value={watchFilter} onChange={e => setWatchFilter(e.target.value)} aria-label="关注筛选">
           <option value="">全部标的</option>
           <option value="watch">仅关注</option>
-        </select>
-        <select
-          value={classFilter}
-          onChange={e => setClassFilter(e.target.value)}
-          style={{ border: `1px solid ${colors.border}`, background: colors.bgCard, borderRadius: radii.md, padding: '9px 12px', fontSize: 13, color: colors.textSecondary }}
-        >
+        </Select>
+        <Select value={classFilter} onChange={e => setClassFilter(e.target.value)} aria-label="大类筛选">
           <option value="">全部大类</option>
           {ASSET_CLASSES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
+        </Select>
         <span style={{ fontSize: 12, color: colors.textMuted }}>
           共 {filtered.length} 个标的
           {assetTotal > items.length && `（服务端共 ${assetTotal} 个，当前仅加载前 ${items.length} 个）`}
         </span>
       </div>
 
-      {error && <div className="rounded bg-red-50 p-3 text-red-700">{error}</div>}
+      {error && <Banner tone="danger">{error}</Banner>}
 
       {partialFailure && (
         <div
@@ -232,37 +233,53 @@ export default function Today() {
           <div style={{ fontSize: 30, marginBottom: 8, opacity: 0.5 }}>📭</div>
           还没有任何标的
           <div style={{ marginTop: 10 }}>
-            <button
-              onClick={() => navigate('/instruments/new')}
-              className="px-3 py-1.5 text-sm rounded text-white"
-              style={{ backgroundColor: colors.brand }}
-            >
+            <Button size="sm" variant="primary" onClick={() => navigate('/instruments/new')}>
               去添加标的
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="min-w-full border bg-white" style={{ borderRadius: radii.lg, overflow: 'hidden' }}>
-            <thead style={{ backgroundColor: '#FBFBFD', color: colors.textMuted }}>
-              <tr>
-                <th className="px-4 py-3 text-left text-xs font-semibold">名称 / 代码</th>
-                <th className="px-4 py-3 text-right text-xs font-semibold">最新价</th>
-                <th className="px-4 py-3 text-right text-xs font-semibold">涨跌幅</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold">大类</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold">最近更新</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody className="text-sm divide-y" style={{ color: colors.textPrimary }}>
-              {filtered.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center" style={{ color: colors.textMuted }}>
-                    没有匹配的标的
-                  </td>
-                </tr>
-              )}
-              {filtered.map(item => {
+        <DataTable
+          label="今日行情"
+          rows={filtered}
+          rowKey="key"
+          empty="没有匹配的标的"
+          onRowClick={item => navigate(`/instruments/${item.assetId}`)}
+          rowProps={item => (item.active ? undefined : { style: { opacity: 0.55 } })}
+          columns={[
+            {
+              key: 'name', title: '名称 / 代码',
+              render: item => (
+                <>
+                  <div className="font-semibold">
+                    {item.name}
+                    {!item.active && (
+                      <span style={{ marginLeft: 8, fontSize: 11, color: colors.textMuted }}>· 已停用</span>
+                    )}
+                  </div>
+                  <div style={{ color: colors.textSecondary, fontSize: 12 }}>{item.symbol} · {item.market}</div>
+                </>
+              ),
+            },
+            { key: 'price', title: '最新价', align: 'right', nowrap: true, render: item => fmtPrice(item.price, item.currency) },
+            {
+              key: 'change', title: '涨跌幅', align: 'right', nowrap: true,
+              render: item => {
+                const change = fmtChange(item.change);
+                return <span className="font-semibold" style={{ color: change.color }}>{change.text}</span>;
+              },
+            },
+            {
+              key: 'assetClass', title: '大类',
+              render: item => (
+                <Chip tone={item.assetClass ? 'neutral' : 'gray'}>
+                  {item.assetClass ? (assetClassLabels[item.assetClass] || item.assetClass) : '未分类'}
+                </Chip>
+              ),
+            },
+            {
+              key: 'gap', title: '最近更新',
+              render: item => {
                 const gap = describeGap({
                   days: item.gapDays,
                   behindTradingDays: item.behindTradingDays,
@@ -275,69 +292,30 @@ export default function Today() {
                   // 窗口内完全无记录时，明确告知「至少 N 天无数据」并标红，而不是退化为灰色「无数据」
                   beyondWindowDays: item.price == null ? CHANGE_LOOKBACK_DAYS : null,
                 });
-                const change = fmtChange(item.change);
-                return (
-                  <tr
-                    key={item.key}
-                    onClick={() => navigate(`/instruments/${item.assetId}`)}
-                    style={{ cursor: 'pointer', opacity: item.active ? 1 : 0.55 }}
-                    className="hover:bg-gray-50"
-                  >
-                    <td className="px-4 py-3">
-                      <div className="font-semibold" style={{ color: colors.textPrimary }}>
-                        {item.name}
-                        {!item.active && (
-                          <span style={{ marginLeft: 8, fontSize: 11, color: colors.textMuted }}>· 已停用</span>
-                        )}
-                      </div>
-                      <div style={{ color: colors.textSecondary, fontSize: 12 }}>{item.symbol} · {item.market}</div>
-                    </td>
-                    <td className="px-4 py-3 text-right">{fmtPrice(item.price, item.currency)}</td>
-                    <td className="px-4 py-3 text-right font-semibold" style={{ color: change.color }}>
-                      {change.text}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        style={{
-                          display: 'inline-block',
-                          fontSize: 11,
-                          padding: '2px 9px',
-                          borderRadius: 20,
-                          background: colors.bgPage,
-                          color: colors.textSecondary,
-                          border: `1px solid ${colors.border}`,
-                        }}
-                      >
-                        {item.assetClass ? (assetClassLabels[item.assetClass] || item.assetClass) : '未分类'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-xs font-semibold" style={{ color: gap.color }}>{gap.text}</td>
-                    <td className="px-4 py-3 text-right">
-                      {/* 用真实 Link 保证键盘可达（审查 N-8），并阻止冒泡避免二次跳转 */}
-                      <Link
-                        to={`/instruments/${item.assetId}`}
-                        onClick={e => e.stopPropagation()}
-                        style={{ fontSize: 12, color: colors.brand }}
-                      >
-                        详情 →
-                      </Link>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                return <span className="text-xs font-semibold" style={{ color: gap.color }}>{gap.text}</span>;
+              },
+            },
+            {
+              key: 'link', title: '', align: 'right',
+              // 用真实 Link 保证键盘可达（审查 N-8），并阻止冒泡避免二次跳转
+              render: item => (
+                <Link
+                  to={`/instruments/${item.assetId}`}
+                  onClick={e => e.stopPropagation()}
+                  style={{ fontSize: 12, color: colors.brand }}
+                >
+                  详情 →
+                </Link>
+              ),
+            },
+          ]}
+        />
       )}
 
       <div className="flex justify-end">
-        <button
-          onClick={() => navigate('/instruments')}
-          className="px-3 py-2 text-sm rounded"
-          style={{ border: `1px solid ${colors.border}`, backgroundColor: colors.bgCard, color: colors.textPrimary }}
-        >
+        <Button onClick={() => navigate('/instruments')}>
           查看所有标的 →
-        </button>
+        </Button>
       </div>
     </div>
   );

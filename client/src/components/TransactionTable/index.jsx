@@ -3,12 +3,15 @@ import { ASSET_TYPES, MANUAL_TRANSACTION_ACTIONS, TRANSACTION_ACTION_LABELS } fr
 import { ROUTES } from '../../constants/routes';
 import { fmtPrice } from '../../utils/priceDisplay';
 import { formatShareChange, formatSplitRatio } from '../../utils/splitDisplay';
+import { DataTable } from '../DataTable';
+import { Button } from '../ui';
 import './TransactionTable.css';
 
 // TASK-044 R6：交易表格**唯一实现**，两处使用点共用：
 //   ① 组合详情「交易记录」Tab（showPortfolio=false + onEdit/onDelete）
 //   ② 「全部交易」聚合页（showPortfolio=true + onViewPortfolio，只读）
 // 本组件只负责展示，不承载任何写校验——写路径始终经 transaction.service → 服务端（AC10）。
+// 3.0：外观交给通用 DataTable；保留 table.transaction-table 类名与列顺序（e2e-task-044 按列序号定位）。
 
 const ASSET_TYPE_LABELS = Object.fromEntries(ASSET_TYPES.map(o => [o.value, o.label]));
 
@@ -38,6 +41,7 @@ const COLUMN_LABELS = {
  * @param {(tx:Object)=>void} [props.onDelete]    提供则渲染「删除」（组合内）
  * @param {(tx:Object)=>void} [props.onViewPortfolio] 提供则把组合名渲染成跳回组合交易 Tab 的链接
  * @param {string} [props.className]              额外 className
+ * @param {import('react').ReactNode} [props.footer] 表格底栏（通常是 TablePager）
  */
 export function TransactionTable({
   transactions = [],
@@ -49,6 +53,7 @@ export function TransactionTable({
   onDelete,
   onViewPortfolio,
   className = '',
+  footer,
 }) {
   const hasActions = Boolean(onEdit || onDelete);
 
@@ -105,14 +110,10 @@ export function TransactionTable({
           <span className="transaction-table__actions">
             {/* 决定 10：只有手动录入开放的动作可编辑；导入专有动作（现金类、换汇、划转、拆股）可删除后重新导入 */}
             {onEdit && MANUAL_TRANSACTION_ACTIONS.includes(tx.action) && (
-              <button type="button" className="transaction-table__action" onClick={() => onEdit(tx)}>
-                编辑
-              </button>
+              <Button variant="link" onClick={() => onEdit(tx)}>编辑</Button>
             )}
             {onDelete && (
-              <button type="button" className="transaction-table__action" onClick={() => onDelete(tx)}>
-                删除
-              </button>
+              <Button variant="danger-link" onClick={() => onDelete(tx)}>删除</Button>
             )}
           </span>
         );
@@ -121,24 +122,24 @@ export function TransactionTable({
     }
   };
 
+  const RIGHT_ALIGNED = new Set(['quantity', 'price']);
+  const tableColumns = visibleColumns.map(col => ({
+    key: col,
+    title: COLUMN_LABELS[col] || col,
+    align: RIGHT_ALIGNED.has(col) ? 'right' : undefined,
+    nowrap: col === 'date' || col === 'operations',
+    render: tx => renderCell(tx, col),
+  }));
+
   return (
-    <table className={`transaction-table ${className}`}>
-      <thead>
-        <tr>
-          {visibleColumns.map(col => (
-            <th key={col}>{COLUMN_LABELS[col] || col}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {transactions.map((tx, index) => (
-          <tr key={tx._id || `row-${index}`}>
-            {visibleColumns.map(col => (
-              <td key={col}>{renderCell(tx, col)}</td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <DataTable
+      label="交易记录"
+      className={['transaction-table', className].filter(Boolean).join(' ')}
+      columns={tableColumns}
+      rows={transactions}
+      rowKey={(tx, index) => tx._id || `row-${index}`}
+      empty={null}
+      footer={footer}
+    />
   );
 }

@@ -1,0 +1,158 @@
+/* 通用表格样式：对齐 docs/prototypes/3.0/portomind-prototype.html 的 table.tb / .tbl-wrap / .tbl-foot。
+   颜色全部取 src/index.css 的 CSS 变量，不在这里写死色值。 */
+.dt-wrap {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--panel-shadow);
+  overflow: hidden;
+}
+.dt-scroll {
+  overflow-x: auto;
+}
+.dt-scroll.dt-sticky {
+  overflow-y: auto;
+}
+
+.dt {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: var(--ink);
+}
+.dt th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink2);
+  padding: 10px 14px;
+  background: var(--thead-bg);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.dt-sticky .dt th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.dt td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--row-line);
+  vertical-align: middle;
+}
+.dt tbody tr:last-child td {
+  border-bottom: none;
+}
+.dt .dt-r {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.dt .dt-c {
+  text-align: center;
+}
+.dt .dt-nowrap {
+  white-space: nowrap;
+}
+
+/* 可排序表头 */
+.dt th .dt-sort {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dt th .dt-sort:hover {
+  color: var(--brand);
+}
+
+/* 紧凑密度：导入预览、现金核对等信息密集的表 */
+.dt-compact {
+  font-size: 12px;
+}
+.dt-compact th,
+.dt-compact td {
+  padding: 6px 8px;
+}
+
+/* 整行可点 */
+.dt tbody tr.dt-rowlink {
+  cursor: pointer;
+  transition: background-color .12s;
+}
+.dt tbody tr.dt-rowlink:hover,
+.dt tbody tr.dt-rowlink:focus-visible {
+  background: var(--bg);
+  outline: none;
+}
+
+/* 行底色：错误 / 待复核 / 命中高亮 */
+.dt tbody tr.dt-tone-danger td { background: #fdecef; }
+.dt tbody tr.dt-tone-warn td { background: var(--warn-bg); }
+.dt tbody tr.dt-tone-highlight td { background: var(--brand-surf); }
+
+/* 分组小标题行 */
+.dt tbody tr.dt-section td {
+  padding-top: 12px;
+  font-weight: 600;
+  color: var(--warn-t);
+  border-bottom: none;
+}
+
+/* 展开明细行 */
+.dt tbody tr.dt-detail > td {
+  padding: 12px 18px;
+  background: var(--thead-bg);
+  border-top: 1px dashed var(--border);
+}
+
+/* 空态行 */
+.dt td.dt-empty {
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* 底栏：说明文字 + 分页 */
+.dt-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  background: var(--thead-bg);
+}
+.dt-pager {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dt-pager button {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--ink2);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.dt-pager button:hover:not(:disabled) {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.dt-pager button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.dt-pager-text {
+  color: var(--ink2);
+  white-space: nowrap;
+}

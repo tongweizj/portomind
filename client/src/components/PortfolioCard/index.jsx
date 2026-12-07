@@ -2,6 +2,7 @@ import { ChevronRight } from 'lucide-react';
 import { PORTFOLIO_ACCOUNT_TYPES } from '../../constants/enums';
 import { PENDING_LABELS, LAST_REBALANCE_LABELS } from '../../constants/driftLabels';
 import { lastRebalanceDateStr } from '../../utils/priceDisplay';
+import { Chip } from '../ui';
 
 // D-02（2026-11-06 Human）：共享文案常量由 TASK-066 的 driftLabels.js 拥有，
 // 本卡（067）只消费；「待办 / 上次再平衡」与健康表逐字一致。
@@ -28,8 +29,8 @@ function DriftBadge({ drift }) {
     return <span className="text-xs text-gray-400">漂移：—</span>;
   }
   return drift.needsRebalance
-    ? <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-700">偏离阈值</span>
-    : <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">配置正常</span>;
+    ? <Chip tone="warning">偏离阈值</Chip>
+    : <Chip tone="success">配置正常</Chip>;
 }
 
 // 四格：总市值 / 持仓资产 / 待办 / 上次再平衡（B15）。

@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ChevronDown } from 'lucide-react';
 import { useAuth } from '../auth/authContext';
-import { colors, radii, fontStack } from '../../constants/design-tokens';
+import { colors, radii, fontStack, shadows } from '../../constants/design-tokens';
 import { USER_ROLE_LABELS } from '../../constants/enums';
 
 const menuItemStyle = {
@@ -91,8 +91,8 @@ export default function UserMenu() {
             width: 32,
             height: 32,
             borderRadius: '50%',
-            backgroundColor: colors.brand,
-            color: colors.textInverse,
+            backgroundColor: colors.brandSurface,
+            color: colors.brandHover,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -114,12 +114,12 @@ export default function UserMenu() {
           style={{
             position: 'absolute',
             right: 0,
-            top: 'calc(100% + 8px)',
+            top: 'calc(100% + 14px)',
             width: 200,
             backgroundColor: colors.bgCard,
             border: `1px solid ${colors.border}`,
             borderRadius: radii.lg,
-            boxShadow: '0 12px 32px rgba(10, 37, 64, 0.14)',
+            boxShadow: shadows.popover,
             padding: 6,
             zIndex: 50,
             fontFamily: fontStack.sans,

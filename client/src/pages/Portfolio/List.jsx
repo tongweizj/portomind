@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { usePortfolios } from '../../hooks/usePortfolios';
 import { useFamilySummary } from '../../hooks/useFamily';
 import { PortfolioCard } from '../../components/PortfolioCard';
-import { ButtonGroup } from '../../components/ButtonGroup';
+import { Button } from '../../components/ui';
 import { ErrorState, LoadingState } from '../../components/DataState';
 import CurrencyBuckets from '../../components/Household/CurrencyBuckets';
 import ContributionBar from '../../components/Household/ContributionBar';
@@ -24,15 +24,11 @@ export default function List() {
   const { data: family, isLoading: familyLoading, isError: familyError } = useFamilySummary();
 
   const portfolioList = portfolios || [];
-  const buttons = [
-    { label: '新建', onClick: () => navigate('/portfolios/new'), type: 'primary' },
-  ];
   const archivedCount = portfolioList.filter(pf => pf.archived).length;
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold text-gray-800">投资组合</h1>
+      <div className="flex justify-end items-center">
         <div className="flex items-center gap-4">
           <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
             <input
@@ -43,7 +39,7 @@ export default function List() {
             />
             显示已归档{showArchived && archivedCount > 0 ? `（${archivedCount}）` : ''}
           </label>
-          <ButtonGroup buttons={buttons} className="my-4" />
+          <Button variant="primary" onClick={() => navigate('/portfolios/new')}>新建</Button>
         </div>
       </div>
 

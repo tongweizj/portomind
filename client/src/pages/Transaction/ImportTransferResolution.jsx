@@ -1,3 +1,4 @@
+import { Input } from '../../components/ui';
 // src/pages/Transaction/ImportTransferResolution.jsx
 // TASK-099：证券划转行的配对与承接成本展示 / 决议。
 //   - 只展示服务端给出的配对对端、转出成本与承接成本（含来源），不自行计算成本或换算币种；
@@ -54,13 +55,13 @@ export default function ImportTransferResolution({ row, resolution, onChange }) 
       )}
       {needsCost && (
         <div className="flex flex-wrap items-center gap-2">
-          <input type="number" min="0" step="any" placeholder={`转入成本（${transfer.carryCostCurrency}）`}
-            value={resolution.transferCost ?? ''} className="w-36 rounded border px-1 py-0.5"
+          <Input size="sm" type="number" min="0" step="any" placeholder={`转入成本（${transfer.carryCostCurrency}）`}
+            value={resolution.transferCost ?? ''} className="w-36"
             onChange={e => onChange(e.target.value === '' ? null : { transferCost: Number(e.target.value) })} />
           <span className="text-gray-500">或</span>
-          <input type="number" min="0" step="any"
+          <Input size="sm" type="number" min="0" step="any"
             placeholder={`1 ${transfer.removedCostCurrency} = ? ${transfer.carryCostCurrency}`}
-            value={resolution.fxRate ?? ''} className="w-36 rounded border px-1 py-0.5"
+            value={resolution.fxRate ?? ''} className="w-36"
             onChange={e => onChange(e.target.value === '' ? null : { fxRate: Number(e.target.value) })} />
         </div>
       )}

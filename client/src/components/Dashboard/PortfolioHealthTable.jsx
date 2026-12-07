@@ -21,6 +21,8 @@
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { LoadingState, ErrorState } from '../DataState';
+import { DataTable } from '../DataTable';
+import { colors } from '../../constants/design-tokens';
 import {
   DRIFT_STATE_LABELS,
   PENDING_LABELS,
@@ -28,6 +30,7 @@ import {
   HEALTH_TABLE_COLUMNS
 } from '../../constants/driftLabels';
 import { formatMoney, householdCurrencySymbol, daysSince, lastRebalanceDateStr } from '../../utils/priceDisplay';
+import { Button, Card, Chip } from '../ui';
 
 /** 币种展示顺序：CNY → USD → CAD → HKD，其余字母序（与 AC-07 一致）。 */
 const CURRENCY_ORDER = ['CNY', 'USD', 'CAD', 'HKD'];
@@ -108,105 +111,88 @@ export default function PortfolioHealthTable({ portfolios = [], isLoading, isErr
   const navigate = useNavigate();
   const sorted = useMemo(() => [...portfolios].sort(comparePortfolios), [portfolios]);
 
-  return (
-    <div className="bg-white rounded-xl shadow-sm border">
-      {/* 标题栏 + 「组合管理 →」链接（FS §4.3 线框） */}
-      <div className="flex items-center justify-between px-4 py-3 border-b">
-        <h2 className="text-lg font-semibold text-gray-800">组合健康</h2>
-        <button
-          type="button"
-          onClick={() => navigate('/portfolios')}
-          className="text-sm text-blue-600 hover:underline"
-        >
-          组合管理 →
-        </button>
-      </div>
+  const HEALTH_COLUMN_DEFS = [
+    { key: 'name', render: portfolio => <span className="font-medium">{portfolio.name}</span> },
+    { key: 'marketValue', nowrap: true, render: portfolio => formatMarketValue(portfolio.stats?.marketValueByCurrency) },
+    {
+      key: 'drift',
+      render: portfolio => {
+        const drift = getDriftDisplay(portfolio);
+        return <span className={`font-medium ${drift.cls}`}>{drift.text}</span>;
+      },
+    },
+    {
+      key: 'todo',
+      render: portfolio => {
+        const stats = portfolio.stats || {};
+        const pending = stats.pendingRebalanceCount ?? 0;
+        const unread = stats.unreadAlertCount ?? 0;
+        return (
+          <>
+            {pending > 0 && (
+              <Chip
+                tone="brand"
+                className="mr-1"
+                onClick={e => {
+                  e.stopPropagation();
+                  navigate(`/portfolios/view/${portfolio._id}/rebalance?sub=suggestions`);
+                }}
+              >
+                {PENDING_LABELS.pendingRebalance(pending)}
+              </Chip>
+            )}
+            {unread > 0 && (
+              <Chip
+                tone="danger"
+                onClick={e => {
+                  e.stopPropagation();
+                  onPortfolioFilter?.(portfolio._id);
+                }}
+              >
+                {PENDING_LABELS.unreadAlert(unread)}
+              </Chip>
+            )}
+            {pending === 0 && unread === 0 && (
+              <span className="text-gray-400">{PENDING_LABELS.none}</span>
+            )}
+          </>
+        );
+      },
+    },
+    { key: 'lastRebalance', nowrap: true, render: portfolio => <span className="text-gray-600">{formatLastRebalance(portfolio.stats || {})}</span> },
+  ];
 
-      <div className="p-4">
-        {isLoading ? (
-          <LoadingState />
-        ) : isError ? (
-          <ErrorState />
-        ) : sorted.length === 0 ? (
-          <div className="text-center py-8">
-            <p className="text-gray-500 mb-3">暂无组合，先创建一个</p>
-            <button
-              type="button"
-              onClick={() => navigate('/portfolios/new')}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
-            >
-              新建组合
-            </button>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full">
-              <thead>
-                <tr className="border-b">
-                  {HEALTH_TABLE_COLUMNS.map(col => (
-                    <th key={col} className="px-3 py-2 text-left text-xs font-medium text-gray-500">
-                      {col}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {sorted.map(portfolio => {
-                  const drift = getDriftDisplay(portfolio);
-                  const stats = portfolio.stats || {};
-                  const pending = stats.pendingRebalanceCount ?? 0;
-                  const unread = stats.unreadAlertCount ?? 0;
-                  return (
-                    <tr
-                      key={portfolio._id}
-                      className="border-b hover:bg-gray-50 cursor-pointer"
-                      onClick={() => navigate(`/portfolios/view/${portfolio._id}/overview`)}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter') navigate(`/portfolios/view/${portfolio._id}/overview`);
-                      }}
-                      tabIndex={0}
-                    >
-                      <td className="px-3 py-2 font-medium text-gray-800">{portfolio.name}</td>
-                      <td className="px-3 py-2 text-sm">{formatMarketValue(stats.marketValueByCurrency)}</td>
-                      <td className={`px-3 py-2 text-sm font-medium ${drift.cls}`}>{drift.text}</td>
-                      <td className="px-3 py-2">
-                        {pending > 0 && (
-                          <button
-                            type="button"
-                            onClick={e => {
-                              e.stopPropagation();
-                              navigate(`/portfolios/view/${portfolio._id}/rebalance?sub=suggestions`);
-                            }}
-                            className="mr-1 px-2 py-0.5 text-xs bg-blue-50 text-blue-700 rounded-full hover:bg-blue-100"
-                          >
-                            {PENDING_LABELS.pendingRebalance(pending)}
-                          </button>
-                        )}
-                        {unread > 0 && (
-                          <button
-                            type="button"
-                            onClick={e => {
-                              e.stopPropagation();
-                              onPortfolioFilter?.(portfolio._id);
-                            }}
-                            className="px-2 py-0.5 text-xs bg-red-50 text-red-700 rounded-full hover:bg-red-100"
-                          >
-                            {PENDING_LABELS.unreadAlert(unread)}
-                          </button>
-                        )}
-                        {pending === 0 && unread === 0 && (
-                          <span className="text-gray-400">{PENDING_LABELS.none}</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-sm text-gray-600">{formatLastRebalance(stats)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </div>
+  return (
+    // 标题栏 + 「组合管理 →」链接（FS §4.3 线框；样式对齐原型 .card-h）
+    <Card
+      title="组合健康"
+      bodyPadding={false}
+      extra={<Button variant="link" onClick={() => navigate('/portfolios')}>组合管理 →</Button>}
+    >
+
+      {isLoading ? (
+        <div className="p-4"><LoadingState /></div>
+      ) : isError ? (
+        <div className="p-4"><ErrorState /></div>
+      ) : sorted.length === 0 ? (
+        <div className="text-center py-8">
+          <p className="mb-3" style={{ color: colors.textMuted }}>暂无组合，先创建一个</p>
+          <Button variant="primary"
+            onClick={() => navigate('/portfolios/new')}
+          >
+            新建组合
+          </Button>
+        </div>
+      ) : (
+        <DataTable
+          variant="plain"
+          label="组合健康"
+          rows={sorted}
+          rowKey="_id"
+          onRowClick={portfolio => navigate(`/portfolios/view/${portfolio._id}/overview`)}
+          columns={HEALTH_TABLE_COLUMNS.map((title, index) => ({ ...HEALTH_COLUMN_DEFS[index], title }))}
+        />
+      )}
+    </Card>
   );
 }

@@ -10,6 +10,9 @@ import {
   getSuggestions
 } from '../../services/rebalance.service';
 import { RebalanceTabContext } from './rebalanceTabContext';
+import { DataTable } from '../DataTable';
+import { TRANSACTION_ACTION_LABELS } from '../../constants/enums';
+import { Banner, Button, Card, Input } from '../ui';
 
 export default function RebalanceSuggester() {
   const { id } = useParams();
@@ -103,91 +106,81 @@ export default function RebalanceSuggester() {
         <span className="text-sm text-gray-600">
           最近执行：{lastRun ? `${lastRun.timestamp} (${lastRun.mode})` : '暂无记录'}
         </span>
-        <button onClick={handleCheck} disabled={Boolean(action)} className="rounded bg-blue-600 px-3 py-2 text-sm text-white disabled:opacity-50">
+        <Button variant="primary" onClick={handleCheck} disabled={Boolean(action)}>
           {action === 'check' ? '检查中…' : '检查再平衡'}
-        </button>
-        <button onClick={handleSuggest} disabled={Boolean(action)} className="rounded bg-green-600 px-3 py-2 text-sm text-white disabled:opacity-50">
+        </Button>
+        <Button variant="primary" onClick={handleSuggest} disabled={Boolean(action)}>
           {action === 'suggest' ? '生成中…' : '生成建议'}
-        </button>
-        <button onClick={handleExecute} disabled={Boolean(action) || suggestions.length === 0 || !recordId}
-          className="rounded bg-red-600 px-3 py-2 text-sm text-white disabled:opacity-50">
+        </Button>
+        <Button variant="primary" onClick={handleExecute} disabled={Boolean(action) || suggestions.length === 0 || !recordId}
+         >
           {action === 'execute' ? '执行中…' : '执行建议'}
-        </button>
+        </Button>
       </div>
-      <div className="grid gap-3 rounded bg-white p-4 shadow-sm sm:grid-cols-4">
+      <Card bodyClassName="grid gap-3 sm:grid-cols-4">
         <label className="text-sm">可投入现金
-          <input type="number" min="0" step="any" value={cashBudget}
-            onChange={event => setCashBudget(event.target.value)} className="mt-1 w-full rounded border px-2 py-1" />
+          <Input block type="number" min="0" step="any" value={cashBudget}
+            onChange={event => setCashBudget(event.target.value)} className="mt-1" />
         </label>
         <label className="text-sm">固定手续费
-          <input type="number" min="0" step="any" value={feeModel.fixedFee}
+          <Input block type="number" min="0" step="any" value={feeModel.fixedFee}
             onChange={event => setFeeModel(value => ({ ...value, fixedFee: Number(event.target.value) }))}
-            className="mt-1 w-full rounded border px-2 py-1" />
+            className="mt-1" />
         </label>
         <label className="text-sm">比例手续费（小数）
-          <input type="number" min="0" max="1" step="any" value={feeModel.ratioFee}
+          <Input block type="number" min="0" max="1" step="any" value={feeModel.ratioFee}
             onChange={event => setFeeModel(value => ({ ...value, ratioFee: Number(event.target.value) }))}
-            className="mt-1 w-full rounded border px-2 py-1" />
+            className="mt-1" />
         </label>
         <label className="text-sm">卖出税率（小数）
-          <input type="number" min="0" max="1" step="any" value={feeModel.taxRate}
+          <Input block type="number" min="0" max="1" step="any" value={feeModel.taxRate}
             onChange={event => setFeeModel(value => ({ ...value, taxRate: Number(event.target.value) }))}
-            className="mt-1 w-full rounded border px-2 py-1" />
+            className="mt-1" />
         </label>
-      </div>
-      {checkMessage && <div className="rounded bg-blue-50 p-3 text-blue-800">{checkMessage}</div>}
-      {actionError && <div className="rounded bg-red-50 p-3 text-red-700">{actionError}</div>}
+      </Card>
+      {checkMessage && <Banner tone="info">{checkMessage}</Banner>}
+      {actionError && <Banner tone="danger">{actionError}</Banner>}
       {recordId && <div className="text-sm text-gray-600">待确认记录：{recordId}</div>}
-      {warnings.length > 0 && <div className="rounded bg-yellow-50 p-3 text-yellow-800">{warnings.join('；')}</div>}
+      {warnings.length > 0 && <Banner tone="warning">{warnings.join('；')}</Banner>}
       {funding && <div className="text-sm text-gray-600">
         卖出净所得 {Number(funding.saleProceeds || 0).toFixed(2)}；买入可用资金 {Number(funding.availableForBuys || 0).toFixed(2)}；剩余现金 {Number(funding.remainingCash || 0).toFixed(2)}
       </div>}
       {thresholdDetails.length > 0 && (
-        <div className="overflow-x-auto rounded bg-white shadow-sm">
-          <table className="min-w-full text-sm">
-            <thead className="bg-gray-100"><tr>
-              <th className="px-3 py-2 text-left">资产</th><th className="px-3 py-2 text-right">目标比例</th>
-              <th className="px-3 py-2 text-right">当前比例</th><th className="px-3 py-2 text-right">绝对偏离</th>
-              <th className="px-3 py-2 text-right">相对偏离</th><th className="px-3 py-2 text-left">触发项</th>
-            </tr></thead>
-            <tbody>{thresholdDetails.map(detail => (
-              <tr key={detail.symbol} className="border-t">
-                <td className="px-3 py-2">{detail.symbol}</td>
-                <td className="px-3 py-2 text-right">{Number(detail.targetRatio).toFixed(2)}%</td>
-                <td className="px-3 py-2 text-right">{Number(detail.currentRatio).toFixed(2)}%</td>
-                <td className="px-3 py-2 text-right">{detail.absoluteDeviation == null ? '-' : `${Number(detail.absoluteDeviation).toFixed(2)}%`}</td>
-                <td className="px-3 py-2 text-right">{detail.relativeDeviation == null ? '-' : `${Number(detail.relativeDeviation).toFixed(2)}%`}</td>
-                <td className="px-3 py-2">{detail.triggeredThresholds?.join('、') || '-'}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
+        <DataTable
+          label="偏离明细"
+          rows={thresholdDetails}
+          rowKey="symbol"
+          columns={[
+            { key: 'symbol', title: '资产' },
+            { key: 'targetRatio', title: '目标比例', align: 'right', render: d => `${Number(d.targetRatio).toFixed(2)}%` },
+            { key: 'currentRatio', title: '当前比例', align: 'right', render: d => `${Number(d.currentRatio).toFixed(2)}%` },
+            { key: 'absoluteDeviation', title: '绝对偏离', align: 'right', render: d => (d.absoluteDeviation == null ? '-' : `${Number(d.absoluteDeviation).toFixed(2)}%`) },
+            { key: 'relativeDeviation', title: '相对偏离', align: 'right', render: d => (d.relativeDeviation == null ? '-' : `${Number(d.relativeDeviation).toFixed(2)}%`) },
+            { key: 'triggered', title: '触发项', render: d => d.triggeredThresholds?.join('、') || '-' },
+          ]}
+        />
       )}
 
       <div className="grid gap-5 lg:grid-cols-3">
-        <div className="overflow-x-auto rounded bg-white shadow-sm lg:col-span-2">
+        <div className="lg:col-span-2">
           {suggestions.length === 0 ? <EmptyState /> : (
-            <table className="min-w-full text-sm">
-              <thead className="bg-gray-100"><tr>
-                <th className="px-3 py-2 text-left">Symbol</th><th className="px-3 py-2 text-left">方向</th>
-                <th className="px-3 py-2 text-right">数量</th><th className="px-3 py-2 text-right">成交额</th>
-                <th className="px-3 py-2 text-right">手续费</th><th className="px-3 py-2 text-right">税费</th>
-                <th className="px-3 py-2 text-right">调整后比例</th>
-              </tr></thead>
-              <tbody>{suggestions.map(item => (
-                <tr key={item.symbol} className="border-t">
-                  <td className="px-3 py-2">{item.symbol}</td><td className="px-3 py-2">{item.action}</td>
-                  <td className="px-3 py-2 text-right">{item.quantity}</td>
-                  <td className="px-3 py-2 text-right">{Number(item.grossValue).toFixed(2)}</td>
-                  <td className="px-3 py-2 text-right">{Number(item.estimatedFee).toFixed(2)}</td>
-                  <td className="px-3 py-2 text-right">{Number(item.estimatedTax).toFixed(2)}</td>
-                  <td className="px-3 py-2 text-right">{Number(item.postRebalanceRatio).toFixed(2)}%</td>
-                </tr>
-              ))}</tbody>
-            </table>
+            <DataTable
+              label="再平衡建议"
+              rows={suggestions}
+              rowKey="symbol"
+              columns={[
+                { key: 'symbol', title: '资产' },
+                { key: 'action', title: '方向', render: item => TRANSACTION_ACTION_LABELS[item.action] || item.action },
+                { key: 'quantity', title: '数量', align: 'right' },
+                { key: 'grossValue', title: '成交额', align: 'right', render: item => Number(item.grossValue).toFixed(2) },
+                { key: 'estimatedFee', title: '手续费', align: 'right', render: item => Number(item.estimatedFee).toFixed(2) },
+                { key: 'estimatedTax', title: '税费', align: 'right', render: item => Number(item.estimatedTax).toFixed(2) },
+                { key: 'postRebalanceRatio', title: '调整后比例', align: 'right', render: item => `${Number(item.postRebalanceRatio).toFixed(2)}%` },
+              ]}
+            />
           )}
         </div>
-        <div className="rounded bg-white p-4 shadow-sm">
+        <Card>
           <ResponsiveContainer width="100%" height={260}>
             <PieChart>
               <Pie data={chartCurrent} dataKey="value" nameKey="name" innerRadius={35} outerRadius={55}>
@@ -199,7 +192,7 @@ export default function RebalanceSuggester() {
               <Tooltip /><Legend />
             </PieChart>
           </ResponsiveContainer>
-        </div>
+        </Card>
       </div>
     </section>
   );

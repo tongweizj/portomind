@@ -12,14 +12,15 @@
 //   - 异常清单展开 → TASK-055
 // 本文件只声明插槽（props）与位置，不计算任何东西。
 import { formatNumber, formatTimestamp, isUnknown, UNKNOWN_TEXT } from './unknownValue';
+import { colors, radii, shadows } from '../../constants/design-tokens';
 
 const C = {
-  card: '#FFFFFF',
-  border: '#E3E8EE',
-  bg: '#F6F8FA',
-  ink: '#0A2540',
-  ink2: '#5E6B7E',
-  muted: '#8A95A5',
+  card: colors.bgCard,
+  border: colors.border,
+  bg: colors.bgPage,
+  ink: colors.textPrimary,
+  ink2: colors.textSecondary,
+  muted: colors.textMuted,
 };
 
 /**
@@ -54,7 +55,8 @@ export default function TaskCardShell({
       style={{
         backgroundColor: C.card,
         border: `1px solid ${C.border}`,
-        borderRadius: 10,
+        borderRadius: radii.lg,
+        boxShadow: shadows.panel,
         padding: '14px 16px',
         display: 'flex',
         flexDirection: 'column',

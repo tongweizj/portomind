@@ -6,6 +6,7 @@ import { ErrorState, LoadingState } from '../DataState';
 import { useFxRates, useSyncFxRates, useUpsertFxRate } from '../../hooks/useFamily';
 import { getApiErrorMessage } from '../../services/api.client';
 import { CURRENCY_LABELS } from '../../constants/enums';
+import { Button, Card, Input, Select } from '../ui';
 
 // 手动录入只开放外币（人民币是折算基准，不需要汇率）。
 const MANUAL_CURRENCIES = ['USD', 'CAD', 'HKD'];
@@ -51,15 +52,13 @@ function FxPanelBody() {
     <div className="space-y-4 border-t pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm text-gray-500">汇率为「1 外币 = ¥人民币」</span>
-        <button
-          type="button"
+        <Button
           onClick={handleSync}
           disabled={sync.isPending}
-          className="flex items-center gap-1 text-sm text-blue-600 border border-blue-200 rounded px-3 py-1.5 hover:bg-blue-50 disabled:opacity-50"
         >
           <RefreshCw className={`w-4 h-4 ${sync.isPending ? 'animate-spin' : ''}`} />
           同步汇率
-        </button>
+        </Button>
       </div>
       {syncError && <p className="text-sm text-red-700">{syncError}</p>}
 
@@ -90,37 +89,35 @@ function FxPanelBody() {
       <form onSubmit={handleSave} className="flex flex-wrap items-end gap-2 border-t pt-4">
         <div>
           <label className="mb-1 block text-xs text-gray-500">币种</label>
-          <select
+          <Select
             value={currency}
             onChange={event => setCurrency(event.target.value)}
-            className="rounded border px-3 py-2 text-sm bg-white"
           >
             {MANUAL_CURRENCIES.map(code => (
               <option key={code} value={code}>
                 {CURRENCY_LABELS[code] || code}（{code}）
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <div>
           <label className="mb-1 block text-xs text-gray-500">对人民币汇率</label>
-          <input
+          <Input
             type="number"
             step="any"
             min="0"
             value={rate}
             placeholder="如 7.20"
             onChange={event => setRate(event.target.value)}
-            className="w-36 rounded border px-3 py-2 text-sm"
+            className="w-36"
           />
         </div>
-        <button
+        <Button variant="primary"
           type="submit"
           disabled={upsert.isPending}
-          className="rounded bg-blue-600 px-4 py-2 text-sm text-white disabled:opacity-50"
         >
           {upsert.isPending ? '保存中…' : '录入'}
-        </button>
+        </Button>
         {error && <p className="text-sm text-red-700 w-full">{error}</p>}
       </form>
     </div>
@@ -132,7 +129,7 @@ export default function FxPanel() {
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <div className="rounded-xl bg-white p-6 shadow space-y-4">
+    <Card bodyClassName="space-y-4">
       <button
         type="button"
         onClick={() => setExpanded(value => !value)}
@@ -151,6 +148,6 @@ export default function FxPanel() {
       </button>
 
       {expanded && <FxPanelBody />}
-    </div>
+    </Card>
   );
 }

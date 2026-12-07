@@ -5,11 +5,13 @@
 //   分页：「显示 X-Y / 共 N 项」+ 页码按钮
 import { useCallback, useState, useEffect } from 'react';
 import { useParams } from 'react-router';
-import { Search, ChevronDown, RefreshCw } from 'lucide-react';
+import { Search, RefreshCw } from 'lucide-react';
 import { getPositions } from '../../services/portfolio.service';
 import { EmptyState, ErrorState, LoadingState } from '../../components/DataState';
-import { colors, radii, fontStack } from '../../constants/design-tokens';
+import { colors, fontStack } from '../../constants/design-tokens';
+import { DataTable, TablePager } from '../DataTable';
 import KpiCards from './KpiCards';
+import { Button, Card, Input, Select } from '../ui';
 
 const TYPE_COLORS = {
   ETF: colors.brand,
@@ -34,6 +36,31 @@ function signedPct(value) {
   const n = Number(value);
   return `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
 }
+
+const POSITION_COLUMNS = [
+  {
+    key: 'asset', title: '资产',
+    render: pos => (
+      <>
+        <div style={{ fontWeight: 600, color: colors.textPrimary }}>{pos.symbol}</div>
+        <div style={{ fontSize: 11, color: colors.textMuted }}>
+          {pos.market ? `${pos.market} · ` : ''}{pos.assetType || ''}
+        </div>
+      </>
+    ),
+  },
+  { key: 'symbol', title: '代码', render: pos => <span style={{ color: colors.brand, fontWeight: 600 }}>{pos.symbol}</span> },
+  { key: 'assetType', title: '类型', render: pos => <span style={{ color: typeColor(pos.assetType), fontWeight: 600 }}>{pos.assetType || '-'}</span> },
+  { key: 'quantity', title: '数量', align: 'right', render: pos => formatNum(pos.quantity, 0) },
+  { key: 'avgCost', title: '平均成本', align: 'right', render: pos => (pos.avgCost != null ? pos.avgCost.toFixed(2) : '-') },
+  { key: 'latestPrice', title: '现价', align: 'right', render: pos => formatNum(pos.latestPrice, 2) },
+  { key: 'marketValue', title: '市值', align: 'right', sortKey: 'marketValue', render: pos => <b>{formatNum(pos.marketValue, 2)}</b> },
+  { key: 'dayPnl', title: '日收益', align: 'right', render: () => <span style={{ color: colors.textMuted }}>-</span> },
+  {
+    key: 'pnlPct', title: '持有收益', align: 'right', sortKey: 'pnlPct',
+    render: pos => <b style={{ color: pos.pnlPct >= 0 ? colors.up : colors.down }}>{signedPct(pos.pnlPct)}</b>,
+  },
+];
 
 export default function PositionOverview() {
   const { id: portfolioId } = useParams();
@@ -98,217 +125,57 @@ export default function PositionOverview() {
             size={16}
             style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: colors.textMuted }}
           />
-          <input
+          <Input
             type="text"
+            block
             value={symbolFilter}
             onChange={(e) => { setSymbolFilter(e.target.value); setPage(1); }}
             placeholder="搜索资产代码或名称…"
-            style={{
-              width: '100%',
-              padding: '9px 14px 9px 40px',
-              fontSize: 13,
-              color: colors.textPrimary,
-              backgroundColor: colors.bgPage,
-              border: `1px solid ${colors.border}`,
-              borderRadius: radii.md,
-              outline: 'none',
-            }}
+            aria-label="搜索资产代码或名称"
+            style={{ paddingLeft: 40 }}
           />
         </div>
 
         <div style={{ position: 'relative' }}>
-          <select
+          <Select
             value={sortBy}
+            aria-label="排序方式"
             onChange={(e) => { setSortBy(e.target.value); setPage(1); }}
-            style={{
-              appearance: 'none',
-              padding: '9px 36px 9px 12px',
-              fontSize: 13,
-              fontWeight: 500,
-              color: colors.textPrimary,
-              backgroundColor: colors.bgCard,
-              border: `1px solid ${colors.border}`,
-              borderRadius: radii.md,
-              cursor: 'pointer',
-              outline: 'none',
-            }}
           >
             <option value="">按市值排序</option>
             <option value="marketValue">按市值排序</option>
             <option value="pnlPct">按持有收益排序</option>
             <option value="symbol">按代码排序</option>
             <option value="avgCost">按平均成本排序</option>
-          </select>
-          <ChevronDown
-            size={14}
-            style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', color: colors.textMuted, pointerEvents: 'none' }}
-          />
+          </Select>
         </div>
 
-        <button
-          type="button"
-          onClick={fetchData}
-          title="刷新"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: 38,
-            height: 38,
-            backgroundColor: colors.bgCard,
-            border: `1px solid ${colors.border}`,
-            borderRadius: radii.md,
-            cursor: 'pointer',
-          }}
-        >
-          <RefreshCw size={16} color={colors.textSecondary} />
-        </button>
+        <Button onClick={fetchData} title="刷新" aria-label="刷新" icon={<RefreshCw size={16} />}>
+        </Button>
       </div>
 
-      {/* 表格卡片 */}
-      <div
-        style={{
-          backgroundColor: colors.bgCard,
-          border: `1px solid ${colors.border}`,
-          borderRadius: radii.lg,
-          overflow: 'hidden',
-        }}
-      >
-        {error ? <ErrorState /> : loading ? <LoadingState /> : positions.length === 0 ? <EmptyState /> : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead>
-                <tr style={{ backgroundColor: colors.bgPage }}>
-                  {['资产', '代码', '类型', '数量', '平均成本', '现价', '市值', '日收益', '持有收益'].map((h, i) => (
-                    <th
-                      key={h}
-                      onClick={
-                        ['marketValue', 'pnlPct'].includes(h)
-                          ? undefined
-                          : (i === 6 ? () => handleSort('marketValue') : i === 8 ? () => handleSort('pnlPct') : undefined)
-                      }
-                      style={{
-                        padding: '14px 16px',
-                        fontSize: 12,
-                        fontWeight: 500,
-                        color: colors.textSecondary,
-                        textAlign: i === 0 || i === 1 || i === 2 ? 'left' : 'right',
-                        whiteSpace: 'nowrap',
-                        cursor: i === 6 || i === 8 ? 'pointer' : 'default',
-                      }}
-                    >
-                      {h}
-                      {i === 6 && sortBy === 'marketValue' && (sortOrder === 'asc' ? ' ↑' : ' ↓')}
-                      {i === 8 && sortBy === 'pnlPct' && (sortOrder === 'asc' ? ' ↑' : ' ↓')}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {positions.map((pos, idx) => (
-                  <tr
-                    key={`${pos.symbol}-${idx}`}
-                    style={{ borderTop: `1px solid ${colors.border}` }}
-                  >
-                    {/* 资产 */}
-                    <td style={{ padding: '14px 16px', textAlign: 'left' }}>
-                      <div style={{ fontWeight: 600, color: colors.textPrimary }}>{pos.symbol}</div>
-                      <div style={{ fontSize: 11, color: colors.textMuted }}>
-                        {pos.market ? `${pos.market} · ` : ''}{pos.assetType || ''}
-                      </div>
-                    </td>
-                    {/* 代码 */}
-                    <td style={{ padding: '14px 16px', textAlign: 'left', color: colors.brand, fontWeight: 600 }}>
-                      {pos.symbol}
-                    </td>
-                    {/* 类型 */}
-                    <td style={{ padding: '14px 16px', textAlign: 'left', color: typeColor(pos.assetType), fontWeight: 600 }}>
-                      {pos.assetType || '-'}
-                    </td>
-                    {/* 数量 */}
-                    <td style={{ padding: '14px 16px', textAlign: 'right', color: colors.textPrimary }}>
-                      {formatNum(pos.quantity, 0)}
-                    </td>
-                    {/* 平均成本 */}
-                    <td style={{ padding: '14px 16px', textAlign: 'right', color: colors.textPrimary }}>
-                      {pos.avgCost != null ? pos.avgCost.toFixed(2) : '-'}
-                    </td>
-                    {/* 现价 */}
-                    <td style={{ padding: '14px 16px', textAlign: 'right', color: colors.textPrimary }}>
-                      {formatNum(pos.latestPrice, 2)}
-                    </td>
-                    {/* 市值 */}
-                    <td style={{ padding: '14px 16px', textAlign: 'right', fontWeight: 600, color: colors.textPrimary }}>
-                      {formatNum(pos.marketValue, 2)}
-                    </td>
-                    {/* 日收益 */}
-                    <td style={{ padding: '14px 16px', textAlign: 'right', color: colors.textMuted }}>
-                      -
-                    </td>
-                    {/* 持有收益 */}
-                    <td style={{ padding: '14px 16px', textAlign: 'right', fontWeight: 600, color: pos.pnlPct >= 0 ? colors.up : colors.down }}>
-                      {signedPct(pos.pnlPct)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* 分页 */}
-      {!loading && !error && total > 0 && (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 16 }}>
-          <span style={{ fontSize: 13, color: colors.textSecondary }}>
-            显示 {startItem}-{endItem} / 共 {total} 项
-          </span>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-              style={{
-                width: 36, height: 36,
-                backgroundColor: colors.bgCard,
-                border: `1px solid ${colors.border}`,
-                borderRadius: radii.md,
-                cursor: page <= 1 ? 'not-allowed' : 'pointer',
-                opacity: page <= 1 ? 0.4 : 1,
-                color: colors.textSecondary,
-              }}
-            >
-              ‹
-            </button>
-            <button
-              style={{
-                width: 36, height: 36,
-                backgroundColor: colors.brand,
-                border: 'none',
-                borderRadius: radii.md,
-                color: colors.textInverse,
-                cursor: 'default',
-                fontWeight: 600,
-              }}
-            >
-              {page}
-            </button>
-            <button
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-              style={{
-                width: 36, height: 36,
-                backgroundColor: colors.bgCard,
-                border: `1px solid ${colors.border}`,
-                borderRadius: radii.md,
-                cursor: page >= totalPages ? 'not-allowed' : 'pointer',
-                opacity: page >= totalPages ? 0.4 : 1,
-                color: colors.textSecondary,
-              }}
-            >
-              ›
-            </button>
-          </div>
-        </div>
+      {/* 表格：加载 / 出错 / 空态时用同尺寸卡片占位 */}
+      {error || loading || positions.length === 0 ? (
+        <Card bodyPadding={false}>
+          {error ? <ErrorState /> : loading ? <LoadingState /> : <EmptyState />}
+        </Card>
+      ) : (
+        <DataTable
+          label="持仓概览"
+          rows={positions}
+          rowKey={(pos, idx) => `${pos.symbol}-${idx}`}
+          sort={sortBy ? { key: sortBy, order: sortOrder } : undefined}
+          onSortChange={handleSort}
+          columns={POSITION_COLUMNS}
+          footer={(
+            <TablePager
+              page={page}
+              totalPages={totalPages}
+              onPageChange={setPage}
+              summary={`显示 ${startItem}-${endItem} / 共 ${total} 项`}
+            />
+          )}
+        />
       )}
     </div>
   );
