@@ -1,0 +1,69 @@
+// 顶栏面包屑的唯一生成处（对齐 3.0 原型的 finish(fn, title, parents)）：
+// 页面里不再放大标题，当前页名称与上级路径都从这里按 pathname 推出。
+// entityLabel 由页面经 useBreadcrumbLabel 上报（组合名、标的名），未上报时用占位文案。
+import { ROUTES } from './routes';
+
+const HOME = ['/', '家庭总览'];
+const PORTFOLIO_CHANNEL = [ROUTES.PORTFOLIO_LIST, '组合管理'];
+const PORTFOLIO_LIST = [ROUTES.PORTFOLIO_LIST, '组合列表'];
+const PRICES_CHANNEL = ['/prices', '行情数据'];
+const PRICES_TODAY = ['/prices', '今日行情'];
+const INSTRUMENT_LIST = ['/instruments', '标的列表'];
+
+const TX_PAGE_TITLES = { new: '添加交易', edit: '编辑交易', import: '导入流水' };
+
+/**
+ * @param {string} pathname
+ * @param {string|null} entityLabel
+ * @returns {{ title: string, parents: Array<[string, string]> } | null}
+ */
+export function resolveBreadcrumb(pathname, entityLabel) {
+  const parts = pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  const [section, second, third, fourth] = parts;
+  const crumb = (title, parents = []) => ({ title, parents });
+
+  if (!section) return crumb('家庭总览');
+
+  if (section === 'alerts') return crumb('提醒规则', [HOME]);
+
+  if (section === 'account') {
+    return second === 'users'
+      ? crumb('系统设置', [[ROUTES.ACCOUNT, '账户设置']])
+      : crumb('账户设置');
+  }
+
+  if (section === 'logs') return crumb('运维中心');
+
+  if (section === 'portfolios') {
+    if (!second) return crumb('组合列表', [PORTFOLIO_CHANNEL]);
+    if (second === 'transactions') return crumb('全部交易', [PORTFOLIO_CHANNEL]);
+    if (second === 'new') return crumb('新建组合', [PORTFOLIO_CHANNEL, PORTFOLIO_LIST]);
+    if (second === 'view') return crumb(entityLabel || '组合详情', [PORTFOLIO_CHANNEL, PORTFOLIO_LIST]);
+    if (second === 'edit') {
+      return crumb('编辑组合', [
+        PORTFOLIO_CHANNEL, PORTFOLIO_LIST, [ROUTES.PORTFOLIO_TAB(third, 'positions'), entityLabel || '组合详情'],
+      ]);
+    }
+    // /portfolios/:id/transactions/{new,edit/:txId,import}
+    if (third === 'transactions' && TX_PAGE_TITLES[fourth]) {
+      return crumb(TX_PAGE_TITLES[fourth], [
+        PORTFOLIO_CHANNEL, PORTFOLIO_LIST, [ROUTES.PORTFOLIO_TX_TAB(second), entityLabel || '组合详情'],
+      ]);
+    }
+    return crumb('组合列表', [PORTFOLIO_CHANNEL]);
+  }
+
+  if (section === 'prices') {
+    if (second && third === 'history') return crumb(`价格历史 · ${second}`, [PRICES_CHANNEL, PRICES_TODAY]);
+    return crumb('今日行情', [PRICES_CHANNEL]);
+  }
+
+  if (section === 'instruments') {
+    if (!second) return crumb('标的列表', [PRICES_CHANNEL]);
+    if (second === 'new') return crumb('添加标的', [PRICES_CHANNEL, INSTRUMENT_LIST]);
+    if (second === 'edit') return crumb('编辑标的', [PRICES_CHANNEL, INSTRUMENT_LIST]);
+    return crumb(entityLabel || '标的详情', [PRICES_CHANNEL, INSTRUMENT_LIST]);
+  }
+
+  return null;
+}
