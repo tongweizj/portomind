@@ -1,0 +1,100 @@
+// 标的问题分组（#110，Spec #109）：把预览中因标的缺失 / 无法识别而未通过的行按报表标的归组，
+// 页面按组添加标的（missing）或选择已有标的（match），一次处理影响整组流水。只读，不改行的处置。
+//
+// 分组键 = symbolMap 键（input.symbolMapKeyOf）：报表代码 + 报表给出的市场（有才带）+ 证券交易币种。
+// 只有报表信息相同的行才合组；市场未知的行与已知市场的行键不同，天然分开。
+// 候选（match 组）= 同一代码在各市场已有的资产 ∪ 本组合已持有、币种一致的资产；候选之外的标的由页面搜索资产库。
+
+const Asset = require('../../models/asset');
+const Transaction = require('../../models/transaction');
+const { visibleQuery } = require('../transaction/visibility');
+const { ASSET_MARKETS } = require('../../constants/asset.constants');
+const { toStorageSymbol, marketFromSuffix, normalizeSymbol, baseSymbol } = require('../../utils/symbol');
+const { symbolMapKeyOf } = require('./input');
+
+// 报表标的本身的问题；ASSET_INACTIVE / CURRENCY_MISMATCH 只在用户选择的标的不符时归组（请用户改选）
+const INSTRUMENT_CODES = new Set(['ASSET_NOT_FOUND', 'MARKET_REQUIRED', 'MARKET_AMBIGUOUS', 'SYMBOL_UNMAPPED']);
+const SELECTION_CODES = new Set(['ASSET_NOT_FOUND', 'ASSET_INACTIVE', 'CURRENCY_MISMATCH']);
+const CANDIDATE_LIMIT = 20;
+
+function isInstrumentIssue(row) {
+  if (!['error', 'review'].includes(row.disposition) || !row.candidate) return false;
+  if (row.candidate.mappedFrom) return SELECTION_CODES.has(row.code);
+  return Boolean(row.candidate.rawSymbol) && INSTRUMENT_CODES.has(row.code);
+}
+
+function groupOf(row) {
+  const c = row.candidate;
+  const mapped = Boolean(c.mappedFrom);
+  const rawSymbol = normalizeSymbol(mapped ? c.mappedFrom : c.rawSymbol);
+  const market = (mapped ? c.reportMarket : c.market) || marketFromSuffix(rawSymbol) || null;
+  const currency = c.listingCurrency || c.cashCurrency || null;
+  const kind = !mapped && row.code === 'ASSET_NOT_FOUND' ? 'missing' : 'match';
+  return {
+    key: row.symbolMapKey || symbolMapKeyOf(c),
+    kind,
+    rawSymbol,
+    market,
+    currency,
+    code: row.code,
+    reason: mapped ? `已选择 ${c.rawSymbol}，但${row.reason}：请核对代码、市场和币种` : row.reason,
+    selectedSymbol: mapped ? c.rawSymbol : null,
+    createDraft: kind === 'missing' ? { symbol: baseSymbol(rawSymbol), market, currency } : null,
+    rowKeys: [],
+    rowNumbers: [],
+    rowCount: 0,
+    candidates: [],
+    sameCodeOptions: c.symbolOptionsFound || ASSET_MARKETS.map(item => toStorageSymbol(baseSymbol(rawSymbol), item))
+  };
+}
+
+async function heldSymbolsOf(portfolioId) {
+  const held = await Transaction.find(visibleQuery({ portfolioId })).select('symbol').lean();
+  return [...new Set(held.map(tx => tx.symbol).filter(Boolean))];
+}
+
+/**
+ * 生成 instrumentIssues 并在每个相关行上标注 instrumentKey。
+ * 返回 [{ key, kind:'missing'|'match', rawSymbol, market, currency, code, reason, rowKeys, rowNumbers, rowCount,
+ *         candidates:[{symbol,name,market,currency}], selectedSymbol, createDraft }]，按最小报表行号排序。
+ */
+async function buildInstrumentIssues(rows, { portfolioId }) {
+  const groups = new Map();
+  for (const row of rows) {
+    if (!isInstrumentIssue(row)) continue;
+    const group = groupOf(row);
+    if (!groups.has(group.key)) groups.set(group.key, group);
+    const target = groups.get(group.key);
+    target.rowKeys.push(row.rowKey);
+    target.rowNumbers.push(row.rowNumber);
+    target.rowCount += 1;
+    row.instrumentKey = group.key;
+  }
+  const issues = [...groups.values()];
+  const matchGroups = issues.filter(group => group.kind === 'match');
+  if (matchGroups.length) {
+    const held = await heldSymbolsOf(portfolioId);
+    const wanted = new Set([...held, ...matchGroups.flatMap(group => group.sameCodeOptions)]);
+    const assets = await Asset.find({ symbol: { $in: [...wanted] }, active: true }).lean();
+    const bySymbol = new Map(assets.map(asset => [asset.symbol, asset]));
+    const heldSet = new Set(held);
+    for (const group of matchGroups) {
+      const sameCode = group.sameCodeOptions.filter(symbol => bySymbol.has(symbol));
+      const heldSameCurrency = [...heldSet]
+        .filter(symbol => bySymbol.has(symbol) && !sameCode.includes(symbol) &&
+          (!group.currency || bySymbol.get(symbol).currency === group.currency))
+        .sort();
+      group.candidates = [...sameCode, ...heldSameCurrency].slice(0, CANDIDATE_LIMIT).map(symbol => {
+        const asset = bySymbol.get(symbol);
+        return { symbol: asset.symbol, name: asset.name || null, market: asset.market, currency: asset.currency };
+      });
+    }
+  }
+  for (const group of issues) {
+    group.rowNumbers.sort((left, right) => left - right);
+    delete group.sameCodeOptions;
+  }
+  return issues.sort((left, right) => left.rowNumbers[0] - right.rowNumbers[0]);
+}
+
+module.exports = { buildInstrumentIssues };

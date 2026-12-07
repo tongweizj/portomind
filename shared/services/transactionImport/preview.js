@@ -13,6 +13,7 @@ const { businessError, sha256, markError, markReview, markSkip } = require('./co
 const { PARSERS, decodeFile, applySymbolMap, validateInput } = require('./input');
 const { resolveAssets, rawHashOf, applyCashDerivation, applyFeeResolution } = require('./candidates');
 const { probeOf, validateLedger } = require('./ledger');
+const { buildInstrumentIssues } = require('./instrumentIssues');
 const { assignChronologicalSequence, planBatches, firstBatchProblem } = require('./batching');
 
 function ledgerFingerprintOf({ portfolioId, sourceAccountId, ledger, matchedIds }) {
@@ -28,6 +29,8 @@ function publicCandidate(row) {
     action: c.action,
     kind: c.kind,
     symbol: c.symbol || c.rawSymbol || null,
+    // #110：报表原代码（代码映射前）
+    reportSymbol: c.mappedFrom || c.rawSymbol || null,
     // TASK-102：经代码映射替换前的报表代码
     mappedFrom: c.mappedFrom || null,
     date: c.date,
@@ -231,9 +234,13 @@ async function computePreview(input) {
     portfolioId, sourceAccountId, ledger, matchedIds: [...committedKeys, ...matchedIds, ...transferPlan.fingerprintKeys]
   });
 
+  // #110：标的缺失 / 无法识别的行按报表标的分组（不改处置）
+  const instrumentIssues = await buildInstrumentIssues(rows, { portfolioId });
+
   return {
     format,
     file,
+    instrumentIssues,
     portfolio,
     sourceKey,
     resolvedSource,
@@ -274,6 +281,7 @@ function toPreviewResponse(preview) {
     requiresTimeZone: preview.requiresTimeZone,
     timeZoneOptions: [...IMPORT_TIME_ZONE_CHOICES],
     fileName: preview.file.name,
+    format: preview.format,
     headers: preview.headers,
     mapping: preview.mapping,
     rows: preview.rows.map(row => ({
@@ -298,8 +306,12 @@ function toPreviewResponse(preview) {
       pairCandidates: row.pairCandidates || [],
       // TASK-102：待提供（SYMBOL_UNMAPPED）或已采用代码映射的行对应的 symbolMap 键
       symbolMapKey: row.symbolMapKey || null,
+      // #110：所属标的问题组（instrumentIssues[].key）；不属于任何组为 null
+      instrumentKey: row.instrumentKey || null,
       candidate: publicCandidate(row)
     })),
+    // #110：待添加标的（missing）/ 待匹配已有标的（match）分组
+    instrumentIssues: preview.instrumentIssues,
     positionsAfter: preview.positionsAfter,
     counts: preview.counts,
     blocking: preview.blocking,

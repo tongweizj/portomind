@@ -262,7 +262,7 @@ test('跨币种成交的分币差异按报表原始现金币种金额核对：�
   assert.deepEqual(data.rows.map(row => row.candidate.cashDifference), [0.001782, null]);
 });
 
-test('裸代码在 US / CA 都有资产时报 MARKET_AMBIGUOUS，都没有时报 ASSET_NOT_FOUND', async (t) => {
+test('裸代码在 US / CA 都有资产时待核对 MARKET_AMBIGUOUS（#110：分组给出两个市场候选），都没有时报 ASSET_NOT_FOUND', async (t) => {
   freshWorld(t, {
     assets: [
       { _id: '64b000000000000000000e43', symbol: 'SYNDU.TO', type: 'etf', market: 'CA', currency: 'CAD', active: true },
@@ -270,7 +270,17 @@ test('裸代码在 US / CA 都有资产时报 MARKET_AMBIGUOUS，都没有时报
     ]
   });
   const data = await preview(body(wsCsv([{ symbol: 'SYNDU' }, { symbol: 'NOPE' }])));
-  assert.deepEqual(data.rows.map(row => [row.disposition, row.code]), [['error', 'MARKET_AMBIGUOUS'], ['error', 'ASSET_NOT_FOUND']]);
+  assert.deepEqual(data.rows.map(row => [row.disposition, row.code]), [['review', 'MARKET_AMBIGUOUS'], ['error', 'ASSET_NOT_FOUND']]);
+  assert.deepEqual(data.rows[0].options, ['symbolMap', 'skip']);
+  assert.deepEqual(data.instrumentIssues.map(issue => [issue.kind, issue.rawSymbol, issue.market, issue.candidates.map(c => c.symbol)]), [
+    ['match', 'SYNDU', null, ['SYNDU.US', 'SYNDU.TO']],
+    ['missing', 'NOPE', null, []]
+  ]);
+
+  // 选择其一后重新预览：该行按所选标的解析
+  const chosen = await preview(body(wsCsv([{ symbol: 'SYNDU' }, { symbol: 'NOPE' }]), { symbolMap: { [data.rows[0].symbolMapKey]: 'SYNDU.US' } }));
+  assert.equal(chosen.rows[0].candidate.symbol, 'SYNDU.US');
+  assert.notEqual(chosen.rows[0].disposition, 'review');
 });
 
 test('原格式不接受手动列映射；缺少原报表必需列时阻塞并列出列名', async (t) => {
