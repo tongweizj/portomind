@@ -261,6 +261,26 @@ test('保存的标的市场与报表不符：重新预览后第 2、3 行仍待�
   assert.equal(data.blocking, true);
 });
 
+// 回归（#109 代码审查）：保存的标的代码正确（NOVA.TO）但币种填错（USD，报表为 CAD）。
+// 修复前该组从「待添加」消失，第 2、3 行只剩逐行 CURRENCY_MISMATCH，没有核对提示。
+test('保存的标的代码正确但币种与报表不符：第 2、3 行仍归入 NOVA 组，提示核对代码、市场和币种，不再提供添加草稿', async (t) => {
+  const { world, sourceAccount } = await freshWorld(t);
+  await saveInstrument('NOVA', 'CA', 'USD');
+  assert.ok(world.assets.some(asset => asset.symbol === 'NOVA.TO' && asset.currency === 'USD'));
+
+  const data = await preview(body({ sourceAccount }));
+  const byId = rowsByExternalId(data);
+  assert.deepEqual(['N01', 'N02'].map(id => byId[id].disposition), ['error', 'error']);
+  const nova = data.instrumentIssues.find(issue => issue.rawSymbol === 'NOVA');
+  assert.ok(nova, 'NOVA 组仍列出');
+  assert.deepEqual([nova.kind, nova.market, nova.currency, nova.rowNumbers], ['missing', 'CA', 'CAD', [2, 3]]);
+  assert.equal(byId.N01.instrumentKey, nova.key);
+  assert.match(nova.reason, /NOVA\.TO（CA · USD）/);
+  assert.match(nova.reason, /核对代码、市场和币种/);
+  assert.equal(nova.createDraft, null, '同一存储代码已存在，再添加会重复：应修正已保存的标的');
+  assert.equal(data.blocking, true);
+});
+
 /** U01 单价更正走现有决议流程：指定更新旧流水（唯一候选）。rowKey 在重新预览间稳定。 */
 function updateU01(data) {
   return { [rowsByExternalId(data).U01.rowKey]: { action: 'update' } };
@@ -284,8 +304,16 @@ test('共用数据：分步解决标的后逐次重新预览；改选 B 后旧�
   const u01Before = world.transactions.find(tx => tx.source?.externalId === 'U01');
   const s01Before = structuredClone(world.transactions.find(tx => tx.source?.externalId === 'S01'));
 
-  // 首次预览：标的缺失 3 行、标的待核对 1 行、更新 1 行（U01 按现有决议更新）、跳过 1 行
-  const first = await preview(body({ sourceAccount, resolutions: updateU01(await preview(body({ sourceAccount }))) }));
+  // 首次预览（无任何决议）：U01 同一原成交编号已入账但单价不同，按现有匹配规则进入待核对
+  // （EXTERNAL_ID_CHANGED，本 Spec 有意不改）。因此此时 review 为 2（Z000014 + U01）、update 为 0。
+  const initial = await preview(body({ sourceAccount }));
+  assert.deepEqual([rowsByExternalId(initial).U01.disposition, rowsByExternalId(initial).U01.code], ['review', 'EXTERNAL_ID_CHANGED']);
+  assert.deepEqual([initial.counts.error, initial.counts.review, initial.counts.update, initial.counts.skip, initial.counts.add], [3, 2, 0, 1, 0]);
+
+  // #112 的「首次预览计数」（标的缺失 3、标的待核对 1、更新 1、跳过 1）已包含用户对 U01 选择「更新旧流水」：
+  // 带上该决议重新预览后计数与 #112 一致。
+  const first = await preview(body({ sourceAccount, resolutions: updateU01(initial) }));
+  assert.equal(rowsByExternalId(first).U01.disposition, 'update');
   assert.deepEqual([first.counts.error, first.counts.review, first.counts.update, first.counts.skip, first.counts.add], [3, 1, 1, 1, 0]);
   assert.equal(first.blocking, true);
   const internalKey = first.instrumentIssues.find(issue => issue.rawSymbol === 'Z000014').key;
