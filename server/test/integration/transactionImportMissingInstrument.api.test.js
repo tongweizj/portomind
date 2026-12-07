@@ -304,8 +304,16 @@ test('共用数据：分步解决标的后逐次重新预览；改选 B 后旧�
   const u01Before = world.transactions.find(tx => tx.source?.externalId === 'U01');
   const s01Before = structuredClone(world.transactions.find(tx => tx.source?.externalId === 'S01'));
 
-  // 首次预览：标的缺失 3 行、标的待核对 1 行、更新 1 行（U01 按现有决议更新）、跳过 1 行
-  const first = await preview(body({ sourceAccount, resolutions: updateU01(await preview(body({ sourceAccount }))) }));
+  // 首次预览（无任何决议）：U01 同一原成交编号已入账但单价不同，按现有匹配规则进入待核对
+  // （EXTERNAL_ID_CHANGED，本 Spec 有意不改）。因此此时 review 为 2（Z000014 + U01）、update 为 0。
+  const initial = await preview(body({ sourceAccount }));
+  assert.deepEqual([rowsByExternalId(initial).U01.disposition, rowsByExternalId(initial).U01.code], ['review', 'EXTERNAL_ID_CHANGED']);
+  assert.deepEqual([initial.counts.error, initial.counts.review, initial.counts.update, initial.counts.skip, initial.counts.add], [3, 2, 0, 1, 0]);
+
+  // #112 的「首次预览计数」（标的缺失 3、标的待核对 1、更新 1、跳过 1）已包含用户对 U01 选择「更新旧流水」：
+  // 带上该决议重新预览后计数与 #112 一致。
+  const first = await preview(body({ sourceAccount, resolutions: updateU01(initial) }));
+  assert.equal(rowsByExternalId(first).U01.disposition, 'update');
   assert.deepEqual([first.counts.error, first.counts.review, first.counts.update, first.counts.skip, first.counts.add], [3, 1, 1, 1, 0]);
   assert.equal(first.blocking, true);
   const internalKey = first.instrumentIssues.find(issue => issue.rawSymbol === 'Z000014').key;
