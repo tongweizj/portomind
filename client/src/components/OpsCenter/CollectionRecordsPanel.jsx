@@ -9,6 +9,7 @@
 import { useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '../DataState';
 import { colors } from '../../constants/design-tokens';
+import { DataTable, TablePager } from '../DataTable';
 import {
   OPS_PRICE_SYNC_TASK_NAME,
   OPS_RECORD_TYPES,
@@ -18,6 +19,7 @@ import { useTaskRecords } from '../../hooks/useTaskRecords';
 import { useOpsTaskRun } from '../../hooks/useOpsTaskRun';
 import { useOpsCenterAssets } from '../../hooks/useOpsCenterAssets';
 import { getApiErrorMessage } from '../../services/api.client';
+import { Button, Input, Select } from '../ui';
 
 const UNKNOWN_TEXT = '—';
 
@@ -134,64 +136,57 @@ function RecordDetail({ runId }) {
       ) : rows.length === 0 ? (
         <div data-testid="ops-record-detail-empty" style={{ color: colors.textMuted }}>本次运行未涉及资产</div>
       ) : (
-        <table data-testid="ops-record-asset-table" className="min-w-full border bg-white rounded">
-          <thead style={{ backgroundColor: '#FBFBFD', color: colors.textMuted }}>
-            <tr>
-              <th className="px-3 py-1 text-left">资产</th>
-              <th className="px-3 py-1 text-left">结果</th>
-              <th className="px-3 py-1 text-left">原因</th>
-              <th className="px-3 py-1 text-left">区间 / 价格日</th>
-              <th className="px-3 py-1 text-left">剩余缺失</th>
-              <th className="px-3 py-1 text-left">缺失区间</th>
-              <th className="px-3 py-1 text-left">子任务</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y" style={{ color: colors.textPrimary }}>
-            {rows.map((row, index) => {
-              const reason = [reasonText(row.reason), row.message].filter(Boolean).join('：');
-              const childOpen = row.childRunId && row.childRunId === openChildId;
-              return [
-                <tr key={`${row.assetId || 'asset'}-${index}`} data-testid="ops-record-asset-row">
-                  <td className="px-3 py-1 whitespace-nowrap">
-                    <span className="font-semibold">{row.symbol || row.assetId || UNKNOWN_TEXT}</span>
-                    {row.market && <span style={{ color: colors.textMuted }}> · {row.market}</span>}
-                  </td>
-                  <td className="px-3 py-1 whitespace-nowrap">
-                    <StatusBadge view={ASSET_STATUS_VIEW[row.status]} status={row.status} testid="ops-record-asset-status" />
-                  </td>
-                  <td className="px-3 py-1" data-testid="ops-record-asset-reason">{reason || UNKNOWN_TEXT}</td>
-                  <td className="px-3 py-1 whitespace-nowrap">
-                    {rangeText(row.from, row.to) || row.priceDate || UNKNOWN_TEXT}
-                  </td>
-                  <td className="px-3 py-1">{Number.isFinite(row.missingCount) ? `${row.missingCount} 天` : UNKNOWN_TEXT}</td>
-                  <td className="px-3 py-1" data-testid="ops-record-asset-missing-ranges">
-                    {missingRangesText(row) || UNKNOWN_TEXT}
-                  </td>
-                  <td className="px-3 py-1 whitespace-nowrap">
-                    {row.childRunId ? (
-                      <button
-                        type="button"
-                        data-testid="ops-record-child-toggle"
-                        onClick={() => setOpenChildId(childOpen ? null : row.childRunId)}
-                        style={{ color: colors.brand }}
-                        className="hover:underline"
-                      >
-                        {childOpen ? '收起' : '缺失区间'}
-                      </button>
-                    ) : UNKNOWN_TEXT}
-                  </td>
-                </tr>,
-                childOpen && (
-                  <tr key={`${row.childRunId}-child`}>
-                    <td colSpan={7} className="px-3 py-1" data-testid="ops-record-child-detail">
-                      <RecordDetail runId={row.childRunId} />
-                    </td>
-                  </tr>
-                )
-              ];
-            })}
-          </tbody>
-        </table>
+        <DataTable
+          variant="plain"
+          density="compact"
+          testId="ops-record-asset-table"
+          rows={rows}
+          rowKey={(row, index) => `${row.assetId || 'asset'}-${index}`}
+          rowProps={() => ({ 'data-testid': 'ops-record-asset-row' })}
+          renderExpanded={row => (row.childRunId && row.childRunId === openChildId
+            ? <RecordDetail runId={row.childRunId} />
+            : null)}
+          expandedProps={() => ({ 'data-testid': 'ops-record-child-detail' })}
+          columns={[
+            {
+              key: 'asset', title: '资产', nowrap: true,
+              render: row => (
+                <>
+                  <span className="font-semibold">{row.symbol || row.assetId || UNKNOWN_TEXT}</span>
+                  {row.market && <span style={{ color: colors.textMuted }}> · {row.market}</span>}
+                </>
+              ),
+            },
+            {
+              key: 'status', title: '结果', nowrap: true,
+              render: row => <StatusBadge view={ASSET_STATUS_VIEW[row.status]} status={row.status} testid="ops-record-asset-status" />,
+            },
+            {
+              key: 'reason', title: '原因',
+              cellProps: () => ({ 'data-testid': 'ops-record-asset-reason' }),
+              render: row => [reasonText(row.reason), row.message].filter(Boolean).join('：') || UNKNOWN_TEXT,
+            },
+            { key: 'range', title: '区间 / 价格日', nowrap: true, render: row => rangeText(row.from, row.to) || row.priceDate || UNKNOWN_TEXT },
+            { key: 'missingCount', title: '剩余缺失', render: row => (Number.isFinite(row.missingCount) ? `${row.missingCount} 天` : UNKNOWN_TEXT) },
+            {
+              key: 'missingRanges', title: '缺失区间',
+              cellProps: () => ({ 'data-testid': 'ops-record-asset-missing-ranges' }),
+              render: row => missingRangesText(row) || UNKNOWN_TEXT,
+            },
+            {
+              key: 'child', title: '子任务', nowrap: true,
+              render: row => {
+                if (!row.childRunId) return UNKNOWN_TEXT;
+                const childOpen = row.childRunId === openChildId;
+                return (
+                  <Button variant="link" data-testid="ops-record-child-toggle" onClick={() => setOpenChildId(childOpen ? null : row.childRunId)}>
+                    {childOpen ? '收起' : '缺失区间'}
+                  </Button>
+                );
+              },
+            },
+          ]}
+        />
       )}
       {runFailures.length > 0 && !Array.isArray(rows) && (
         <div data-testid="ops-record-run-failures" role="alert" style={{ color: colors.statusBad }}>
@@ -227,59 +222,57 @@ export default function CollectionRecordsPanel() {
       <div className="flex flex-wrap items-center gap-3 text-sm" style={{ color: colors.textSecondary }}>
         <label>
           操作类型
-          <select
+          <Select
             data-testid="ops-records-type"
             value={filters.taskName}
             onChange={(event) => updateFilter({ taskName: event.target.value })}
-            className="ml-2 border rounded px-2 py-1"
+            className="ml-2"
           >
             <option value="">全部</option>
             {OPS_RECORD_TYPES.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
-          </select>
+          </Select>
         </label>
         <label>
           资产
-          <select
+          <Select
             data-testid="ops-records-asset"
             value={filters.assetId}
             onChange={(event) => updateFilter({ assetId: event.target.value })}
-            className="ml-2 border rounded px-2 py-1"
+            className="ml-2"
           >
             <option value="">全部资产</option>
             {assetOptions.assets.map((asset) => (
               <option key={asset.assetId} value={asset.assetId}>{asset.symbol || asset.assetId}</option>
             ))}
-          </select>
+          </Select>
         </label>
         <label>
           从
-          <input
+          <Input
             type="date"
             data-testid="ops-records-from"
             value={filters.from}
             onChange={(event) => updateFilter({ from: event.target.value })}
-            className="ml-2 border rounded px-2 py-1"
+            className="ml-2"
           />
         </label>
         <label>
           到
-          <input
+          <Input
             type="date"
             data-testid="ops-records-to"
             value={filters.to}
             onChange={(event) => updateFilter({ to: event.target.value })}
-            className="ml-2 border rounded px-2 py-1"
+            className="ml-2"
           />
         </label>
         {hasFilters && (
-          <button
-            type="button"
+          <Button
             data-testid="ops-records-reset"
             onClick={() => updateFilter(EMPTY_FILTERS)}
-            className="px-3 py-1 bg-gray-200 rounded"
           >
             清除筛选
-          </button>
+          </Button>
         )}
       </div>
 
@@ -301,94 +294,61 @@ export default function CollectionRecordsPanel() {
           <EmptyState>{hasFilters ? '没有匹配的采集记录' : '暂无采集记录'}</EmptyState>
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table data-testid="ops-records-table" className="min-w-full border bg-white shadow-sm rounded text-sm">
-            <thead style={{ backgroundColor: '#FBFBFD', color: colors.textMuted }}>
-              <tr>
-                <th className="px-4 py-2 text-left">时间</th>
-                <th className="px-4 py-2 text-left">操作类型</th>
-                <th className="px-4 py-2 text-left">范围</th>
-                <th className="px-4 py-2 text-left">状态</th>
-                <th className="px-4 py-2 text-right">总数</th>
-                <th className="px-4 py-2 text-right">成功</th>
-                <th className="px-4 py-2 text-right">失败</th>
-                <th className="px-4 py-2 text-left">耗时</th>
-                <th className="px-4 py-2 text-left">明细</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y" style={{ color: colors.textPrimary }}>
-              {records.map((record) => {
-                const key = record.runId || record.skipId;
-                const open = record.runId && record.runId === openRunId;
-                return [
-                  <tr key={key} data-testid="ops-record-row" data-kind={record.kind} className="hover:bg-gray-50">
-                    <td className="px-4 py-2 whitespace-nowrap">{formatTime(record.startedAt)}</td>
-                    <td className="px-4 py-2 whitespace-nowrap" data-testid="ops-record-type">
-                      {TYPE_LABELS[record.taskName] || record.taskName || UNKNOWN_TEXT}
-                      {record.trigger === 'SCHEDULED' && (
-                        <span style={{ color: colors.textMuted, fontSize: 11 }}> · 定时</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2" data-testid="ops-record-scope">{scopeText(record)}</td>
-                    <td className="px-4 py-2 whitespace-nowrap">
-                      <StatusBadge view={RUN_STATUS_VIEW[record.status]} status={record.status} testid="ops-record-status" />
-                    </td>
-                    <td className="px-4 py-2 text-right" data-testid="ops-record-total">{countText(record, 'totalCount')}</td>
-                    <td className="px-4 py-2 text-right" data-testid="ops-record-success">{countText(record, 'successCount')}</td>
-                    <td className="px-4 py-2 text-right" data-testid="ops-record-failure">{countText(record, 'failureCount')}</td>
-                    <td className="px-4 py-2 whitespace-nowrap">{formatDuration(record.durationMs)}</td>
-                    <td className="px-4 py-2 whitespace-nowrap">
-                      {record.runId ? (
-                        <button
-                          type="button"
-                          data-testid="ops-record-detail-toggle"
-                          onClick={() => setOpenRunId(open ? null : record.runId)}
-                          style={{ color: colors.brand }}
-                          className="hover:underline"
-                        >
-                          {open ? '收起' : '查看'}
-                        </button>
-                      ) : UNKNOWN_TEXT}
-                    </td>
-                  </tr>,
-                  open && (
-                    <tr key={`${key}-detail`}>
-                      <td colSpan={9} className="px-4 py-2" style={{ backgroundColor: '#FBFBFD' }}>
-                        <RecordDetail runId={record.runId} />
-                      </td>
-                    </tr>
-                  )
-                ];
-              })}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          testId="ops-records-table"
+          rows={records}
+          rowKey={record => record.runId || record.skipId}
+          rowProps={record => ({ 'data-testid': 'ops-record-row', 'data-kind': record.kind })}
+          renderExpanded={record => (record.runId && record.runId === openRunId
+            ? <RecordDetail runId={record.runId} />
+            : null)}
+          columns={[
+            { key: 'startedAt', title: '时间', nowrap: true, render: record => formatTime(record.startedAt) },
+            {
+              key: 'type', title: '操作类型', nowrap: true,
+              cellProps: () => ({ 'data-testid': 'ops-record-type' }),
+              render: record => (
+                <>
+                  {TYPE_LABELS[record.taskName] || record.taskName || UNKNOWN_TEXT}
+                  {record.trigger === 'SCHEDULED' && (
+                    <span style={{ color: colors.textMuted, fontSize: 11 }}> · 定时</span>
+                  )}
+                </>
+              ),
+            },
+            { key: 'scope', title: '范围', cellProps: () => ({ 'data-testid': 'ops-record-scope' }), render: scopeText },
+            {
+              key: 'status', title: '状态', nowrap: true,
+              render: record => <StatusBadge view={RUN_STATUS_VIEW[record.status]} status={record.status} testid="ops-record-status" />,
+            },
+            { key: 'total', title: '总数', align: 'right', cellProps: () => ({ 'data-testid': 'ops-record-total' }), render: record => countText(record, 'totalCount') },
+            { key: 'success', title: '成功', align: 'right', cellProps: () => ({ 'data-testid': 'ops-record-success' }), render: record => countText(record, 'successCount') },
+            { key: 'failure', title: '失败', align: 'right', cellProps: () => ({ 'data-testid': 'ops-record-failure' }), render: record => countText(record, 'failureCount') },
+            { key: 'duration', title: '耗时', nowrap: true, render: record => formatDuration(record.durationMs) },
+            {
+              key: 'detail', title: '明细', nowrap: true,
+              render: record => {
+                if (!record.runId) return UNKNOWN_TEXT;
+                const open = record.runId === openRunId;
+                return (
+                  <Button variant="link" data-testid="ops-record-detail-toggle" onClick={() => setOpenRunId(open ? null : record.runId)}>
+                    {open ? '收起' : '查看'}
+                  </Button>
+                );
+              },
+            },
+          ]}
+          footer={(
+            <TablePager
+              page={page}
+              totalPages={totalPages}
+              onPageChange={value => { setPage(Math.min(Math.max(1, value), totalPages)); setOpenRunId(null); }}
+              summary={`共 ${total} 条记录${isFetching && !isLoading ? ' · 更新中…' : ''}`}
+              testIds={{ prev: 'ops-records-prev', next: 'ops-records-next', info: 'ops-records-page', summary: 'ops-records-total' }}
+            />
+          )}
+        />
       )}
-
-      <div className="flex flex-wrap items-center justify-between gap-3 text-sm" style={{ color: colors.textSecondary }}>
-        <span data-testid="ops-records-total">共 {total} 条记录{isFetching && !isLoading ? ' · 更新中…' : ''}</span>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            data-testid="ops-records-prev"
-            disabled={page <= 1}
-            onClick={() => { setPage((value) => Math.max(1, value - 1)); setOpenRunId(null); }}
-            className="px-3 py-1 bg-gray-200 rounded disabled:opacity-50"
-          >
-            上一页
-          </button>
-          <span data-testid="ops-records-page">第 {page} / {totalPages} 页</span>
-          <button
-            type="button"
-            data-testid="ops-records-next"
-            disabled={page >= totalPages}
-            onClick={() => { setPage((value) => Math.min(totalPages, value + 1)); setOpenRunId(null); }}
-            className="px-3 py-1 bg-gray-200 rounded disabled:opacity-50"
-          >
-            下一页
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

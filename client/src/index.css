@@ -1,7 +1,74 @@
 @import "tailwindcss";
 
-/* 可选：自定义全局样式 */
+/* 3.0 视觉 token 的 CSS 变量版本；JS 版在 src/constants/design-tokens.js，两处同步维护。 */
+:root {
+  --brand: #0a6ce0;
+  --brand-hov: #085bbf;
+  --brand-surf: #e4edfc;
+  --bg: #f5f5f7;
+  --card: #fff;
+  --border: #e4e4e7;
+  --ink: #1d1d1f;
+  --ink2: #464649;
+  --muted: #636366;
+  --hover-bg: #efeff1;
+  --row-line: #f1f1f3;
+  --thead-bg: #f8f8fa;
+  --warn-t: #b26a00;
+  --warn-bg: #fef6e7;
+  --danger: #e0254b;
+  --danger-bg: #fdecef;
+  --up: #df1b41;
+  --down: #0e9f6e;
+  --success-bg: #e8f7f0;
+  --control-bg: #e8e8e9;
+  --r-sm: 6px;
+  --r-md: 9px;
+  --r-lg: 14px;
+  --panel-shadow: 0 2px 4px rgba(29, 29, 31, .025), 0 8px 18px rgba(29, 29, 31, .04);
+  --chart-blue: #3378f6;
+  --chart-gray: #8e8e93;
+  --chart-green: #34a86b;
+  --chart-purple: #9a5ce0;
+  --chart-teal: #22a2b6;
+  --chart-pink: #ed4c6b;
+  --chart-orange: #ea9638;
+  --chart-slate: #58749e;
+}
+
+/* Tailwind v4 把未指定颜色的 border 默认成 currentColor（近黑色）；
+   恢复 v3 / 原型的口径：默认边框统一用 --border。 */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--border, #e4e4e7);
+  }
+}
+
+/* 存量页面里的 Tailwind 主色（blue-*）与卡片阴影（shadow / shadow-sm）统一映射到 3.0 token，
+   避免逐个页面替换类名。 */
+@theme {
+  --color-blue-50: #e4edfc;
+  --color-blue-100: #d8e6fc;
+  --color-blue-500: #0a6ce0;
+  --color-blue-600: #0a6ce0;
+  --color-blue-700: #085bbf;
+  --shadow-sm: 0 2px 4px rgba(29, 29, 31, .025), 0 8px 18px rgba(29, 29, 31, .04);
+  --shadow: 0 2px 4px rgba(29, 29, 31, .025), 0 8px 18px rgba(29, 29, 31, .04);
+}
+
 body {
-  @apply bg-gray-50 text-gray-800;
-  font-family: 'Inter', sans-serif;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: "Inter", "Microsoft YaHei", "DengXian", "Noto Sans SC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }

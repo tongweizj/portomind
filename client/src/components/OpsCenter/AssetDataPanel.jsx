@@ -18,6 +18,7 @@ import {
   OPS_CENTER_DEFAULT_PAGE_SIZE
 } from '../../constants/opsCenter';
 import { colors } from '../../constants/design-tokens';
+import { DataTable, TablePager } from '../DataTable';
 import { useOpsCenterAssets } from '../../hooks/useOpsCenterAssets';
 import { useIntegrityRefresh } from '../../hooks/useIntegrityRefresh';
 import { usePriceSync } from '../../hooks/usePriceSync';
@@ -25,6 +26,7 @@ import { getAllFilteredAssetIds } from '../../services/ops-center.service';
 import AssetBackfillControl from './AssetBackfillControl';
 import BatchBackfillControl from './BatchBackfillControl';
 import { getApiErrorMessage } from '../../services/api.client';
+import { Button, Card, Input, Select } from '../ui';
 
 const TODAY_PRICE_VIEW = Object.freeze({
   priced: { label: '有价', color: colors.statusOk },
@@ -289,9 +291,9 @@ export default function AssetDataPanel() {
         <ErrorState>
           资产数据加载失败：{getApiErrorMessage(error, '请稍后重试')}
         </ErrorState>
-        <button type="button" className="mt-2 underline" onClick={() => refetch()}>
+        <Button variant="link" className="mt-2" onClick={() => refetch()}>
           重试
-        </button>
+        </Button>
       </div>
     );
   }
@@ -308,117 +310,113 @@ export default function AssetDataPanel() {
 
   return (
     <div className="space-y-3">
-      <form
-        className="flex flex-wrap items-end gap-3 rounded border bg-white p-3"
+      <Card as="form" bodyClassName="flex flex-wrap items-end gap-3"
         onSubmit={submitSearch}
       >
         <label className="text-sm" style={{ color: colors.textSecondary }}>
           市场
-          <select
+          <Select
             data-testid="ops-filter-market"
             value={filters.market}
             onChange={(event) => updateFilter({ market: event.target.value })}
-            className="ml-2 border rounded px-2 py-1"
+            className="ml-2"
           >
             <option value="">全部市场</option>
             {ASSET_MARKETS.map((market) => (
               <option key={market.value} value={market.value}>{market.label}</option>
             ))}
-          </select>
+          </Select>
         </label>
 
         <label className="text-sm" style={{ color: colors.textSecondary }}>
           启用状态
-          <select
+          <Select
             data-testid="ops-filter-active"
             value={filters.active}
             onChange={(event) => updateFilter({ active: event.target.value })}
-            className="ml-2 border rounded px-2 py-1"
+            className="ml-2"
           >
             {ACTIVE_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
-          </select>
+          </Select>
         </label>
 
         <label className="text-sm" style={{ color: colors.textSecondary }}>
           缺失类型
-          <select
+          <Select
             data-testid="ops-filter-missing-type"
             value={filters.missingType}
             onChange={(event) => updateFilter({ missingType: event.target.value })}
-            className="ml-2 border rounded px-2 py-1"
+            className="ml-2"
           >
             {MISSING_TYPE_OPTIONS.map((option) => (
               <option key={option.value || 'all'} value={option.value}>{option.label}</option>
             ))}
-          </select>
+          </Select>
         </label>
 
         <label className="text-sm" style={{ color: colors.textSecondary }}>
           搜索
-          <input
+          <Input
             data-testid="ops-search-input"
             value={searchDraft}
             onChange={(event) => setSearchDraft(event.target.value)}
             placeholder="代码或名称"
             maxLength={100}
-            className="ml-2 border rounded px-2 py-1"
+            className="ml-2"
           />
         </label>
-        <button type="submit" data-testid="ops-search-submit" className="px-3 py-1 bg-gray-200 rounded">
+        <Button type="submit" data-testid="ops-search-submit">
           搜索
-        </button>
+        </Button>
 
         <label className="text-sm" style={{ color: colors.textSecondary }}>
           排序
-          <select
+          <Select
             data-testid="ops-sort-by"
             value={filters.sortBy}
             onChange={(event) => updateFilter({ sortBy: event.target.value })}
-            className="ml-2 border rounded px-2 py-1"
+            className="ml-2"
           >
             {SORT_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
-          </select>
+          </Select>
         </label>
-        <select
+        <Select
           data-testid="ops-sort-order"
           aria-label="排序方向"
           value={filters.sortOrder}
           onChange={(event) => updateFilter({ sortOrder: event.target.value })}
-          className="border rounded px-2 py-1"
         >
           <option value="asc">升序</option>
           <option value="desc">降序</option>
-        </select>
-      </form>
+        </Select>
+      </Card>
 
       {isAdmin && (
         <div className="flex flex-wrap items-center gap-3 text-sm" data-testid="ops-price-sync-control">
           <label style={{ color: colors.textSecondary }}>
             今日价格同步
-            <select
+            <Select
               data-testid="ops-price-sync-group"
               value={syncGroup}
               onChange={(event) => setSyncGroup(event.target.value)}
-              className="ml-2 border rounded px-2 py-1"
+              className="ml-2"
             >
               {PRICE_SYNC_GROUP_OPTIONS.map((option) => (
                 <option key={option.value || 'all'} value={option.value}>{option.label}</option>
               ))}
-            </select>
+            </Select>
           </label>
-          <button
-            type="button"
+          <Button
             data-testid="ops-price-sync"
             onClick={() => priceSync.start({ marketGroup: syncGroup || undefined })}
             disabled={priceSync.isStarting || priceSync.isRunning || priceSync.isLoadingRun}
-            className="px-3 py-1 bg-gray-200 rounded disabled:opacity-50"
           >
             {priceSync.isStarting || priceSync.isRunning ? '同步中…' : '同步今日价格'}
-          </button>
+          </Button>
           {priceSync.run?.progress && (
             <span data-testid="ops-price-sync-progress" style={{ color: colors.textSecondary }}>
               已完成 {priceSync.run.progress.completed ?? 0} / {priceSync.run.progress.total ?? UNKNOWN_TEXT}
@@ -439,15 +437,13 @@ export default function AssetDataPanel() {
 
       {isAdmin && (
         <div className="flex flex-wrap items-center gap-3 text-sm" data-testid="ops-integrity-refresh-control">
-          <button
-            type="button"
+          <Button
             data-testid="ops-integrity-refresh"
             onClick={() => refresh.start()}
             disabled={refresh.isStarting || refresh.isRunning || refresh.isLoadingRun}
-            className="px-3 py-1 bg-gray-200 rounded disabled:opacity-50"
           >
             {refresh.isStarting || refresh.isRunning ? '检查中…' : '刷新历史完整度'}
-          </button>
+          </Button>
           {refresh.run?.progress && (
             <span data-testid="ops-integrity-progress" style={{ color: colors.textSecondary }}>
               已完成 {refresh.run.progress.completed ?? 0} / {refresh.run.progress.total ?? UNKNOWN_TEXT}
@@ -494,14 +490,14 @@ export default function AssetDataPanel() {
         </span>
         <label>
           每页
-          <select
+          <Select
             data-testid="ops-page-size"
             value={pageSize}
             onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }}
-            className="mx-2 border rounded px-2 py-1"
+            className="mx-2"
           >
             {[10, 20, 50].map((size) => <option key={size} value={size}>{size}</option>)}
-          </select>
+          </Select>
           条
         </label>
       </div>
@@ -511,94 +507,69 @@ export default function AssetDataPanel() {
           <EmptyState>{hasFilters ? '没有匹配的资产' : '暂无 active 资产'}</EmptyState>
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table
-            data-testid="ops-asset-table"
-            className="min-w-full border bg-white shadow-sm rounded text-sm"
-          >
-            <thead style={{ backgroundColor: '#FBFBFD', color: colors.textMuted }}>
-              <tr>
-                <th className="px-4 py-2 text-left">资产</th>
-                <th className="px-4 py-2 text-left">今日价格</th>
-                <th className="px-4 py-2 text-left">历史完整度</th>
-                <th className="px-4 py-2 text-left">基础信息</th>
-                <th className="px-4 py-2 text-left">有效性</th>
-                <th className="px-4 py-2 text-left">操作</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y" style={{ color: colors.textPrimary }}>
-              {assets.map((asset) => (
-                <tr key={asset.assetId} data-testid="ops-asset-row" className="hover:bg-gray-50">
-                  <td className="px-4 py-2">
-                    <div className="flex items-start gap-2">
-                      {isAdmin && (
-                        <input
-                          type="checkbox"
-                          data-testid={`ops-select-${asset.assetId}`}
-                          checked={selectAllFiltered || selectedIds.has(asset.assetId)}
-                          disabled={selectAllFiltered}
-                          onChange={(event) => toggleSelected(asset.assetId, event.target.checked)}
-                          className="mt-1"
-                        />
-                      )}
-                      <div>
-                        <div className="font-semibold" data-testid="ops-asset-symbol">{asset.symbol || UNKNOWN_TEXT}</div>
-                        <div style={{ color: colors.textSecondary }}>{asset.name || UNKNOWN_TEXT}</div>
-                        <div style={{ color: colors.textMuted, fontSize: 11 }}>
-                          {asset.market || UNKNOWN_TEXT} · {asset.currency || UNKNOWN_TEXT}
-                        </div>
-                      </div>
+        <DataTable
+          testId="ops-asset-table"
+          rows={assets}
+          rowKey="assetId"
+          rowProps={() => ({ 'data-testid': 'ops-asset-row' })}
+          columns={[
+            {
+              key: 'asset', title: '资产',
+              render: asset => (
+                <div className="flex items-start gap-2">
+                  {isAdmin && (
+                    <input
+                      type="checkbox"
+                      data-testid={`ops-select-${asset.assetId}`}
+                      checked={selectAllFiltered || selectedIds.has(asset.assetId)}
+                      disabled={selectAllFiltered}
+                      onChange={(event) => toggleSelected(asset.assetId, event.target.checked)}
+                      className="mt-1"
+                    />
+                  )}
+                  <div>
+                    <div className="font-semibold" data-testid="ops-asset-symbol">{asset.symbol || UNKNOWN_TEXT}</div>
+                    <div style={{ color: colors.textSecondary }}>{asset.name || UNKNOWN_TEXT}</div>
+                    <div style={{ color: colors.textMuted, fontSize: 11 }}>
+                      {asset.market || UNKNOWN_TEXT} · {asset.currency || UNKNOWN_TEXT}
                     </div>
-                  </td>
-                  <td className="px-4 py-2 whitespace-nowrap">{todayPriceCell(asset.todayPrice)}</td>
-                  <td className="px-4 py-2 whitespace-nowrap">{historyCell(asset.history)}</td>
-                  <td className="px-4 py-2">{basicInfoCell(asset.basicInfo)}</td>
-                  <td className="px-4 py-2 whitespace-nowrap">{validityCell(asset.validity)}</td>
-                  <td className="px-4 py-2 whitespace-nowrap">
-                    {isAdmin ? (
-                      <div className="flex flex-col gap-1">
-                        <Link
-                          data-testid="ops-asset-edit"
-                          to={`/instruments/edit/${asset.assetId}`}
-                          style={{ color: colors.brand }}
-                          className="hover:underline"
-                        >
-                          编辑
-                        </Link>
-                        <AssetBackfillControl asset={asset} />
-                      </div>
-                    ) : (
-                      <span style={{ color: colors.textMuted }}>—</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </div>
+                </div>
+              ),
+            },
+            { key: 'todayPrice', title: '今日价格', nowrap: true, render: asset => todayPriceCell(asset.todayPrice) },
+            { key: 'history', title: '历史完整度', nowrap: true, render: asset => historyCell(asset.history) },
+            { key: 'basicInfo', title: '基础信息', render: asset => basicInfoCell(asset.basicInfo) },
+            { key: 'validity', title: '有效性', nowrap: true, render: asset => validityCell(asset.validity) },
+            {
+              key: 'actions', title: '操作', nowrap: true,
+              render: asset => (isAdmin ? (
+                <div className="flex flex-col gap-1">
+                  <Link
+                    data-testid="ops-asset-edit"
+                    to={`/instruments/edit/${asset.assetId}`}
+                    style={{ color: colors.brand }}
+                    className="hover:underline"
+                  >
+                    编辑
+                  </Link>
+                  <AssetBackfillControl asset={asset} />
+                </div>
+              ) : (
+                <span style={{ color: colors.textMuted }}>—</span>
+              )),
+            },
+          ]}
+          footer={(
+            <TablePager
+              page={page}
+              totalPages={totalPages}
+              onPageChange={value => setPage(Math.min(Math.max(1, value), totalPages))}
+              testIds={{ prev: 'ops-pagination-prev', next: 'ops-pagination-next', info: 'ops-pagination-info' }}
+            />
+          )}
+        />
       )}
-
-      <div className="flex flex-wrap items-center justify-end gap-3 text-sm" style={{ color: colors.textSecondary }}>
-        <button
-          type="button"
-          data-testid="ops-pagination-prev"
-          disabled={page <= 1}
-          onClick={() => setPage((value) => Math.max(1, value - 1))}
-          className="px-3 py-1 bg-gray-200 rounded disabled:opacity-50"
-        >
-          上一页
-        </button>
-        <span data-testid="ops-pagination-info">第 {page} / {totalPages} 页</span>
-        <button
-          type="button"
-          data-testid="ops-pagination-next"
-          disabled={page >= totalPages}
-          onClick={() => setPage((value) => Math.min(totalPages, value + 1))}
-          className="px-3 py-1 bg-gray-200 rounded disabled:opacity-50"
-        >
-          下一页
-        </button>
-      </div>
     </div>
   );
 }

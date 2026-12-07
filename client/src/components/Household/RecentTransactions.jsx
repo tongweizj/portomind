@@ -5,6 +5,7 @@ import { ROUTES } from '../../constants/routes';
 import { TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { colors } from '../../constants/design-tokens';
 import { formatShareChange, formatSplitRatio } from '../../utils/splitDisplay';
+import { Card } from '../ui';
 
 // 接口 `GET /api/family/summary` 的 RECENT_LIMIT = 10（交易与再平衡同限），本页截到 5 条。
 const PREVIEW_LIMIT = 5;
@@ -41,7 +42,7 @@ export default function RecentTransactions({ transactions }) {
       {list.length === 0 ? (
         <EmptyState />
       ) : (
-        <div className="rounded-xl bg-white p-4 shadow space-y-2">
+        <Card bodyClassName="space-y-2">
           {list.map(tx => (
             <div key={tx._id} className="flex items-center justify-between text-sm border-b last:border-0 pb-2 last:pb-0">
               <div>
@@ -61,7 +62,7 @@ export default function RecentTransactions({ transactions }) {
               </div>
             </div>
           ))}
-        </div>
+        </Card>
       )}
     </div>
   );

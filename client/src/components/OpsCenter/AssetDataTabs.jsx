@@ -5,7 +5,7 @@
 // 采集记录的请求只在该子视图激活时发出。
 
 import { useSearchParams } from 'react-router';
-import { colors } from '../../constants/design-tokens';
+import { Segmented } from '../ui';
 import { ASSET_VIEW_PARAM, ASSET_VIEW_RECORDS, ASSET_VIEWS, normalizeAssetView } from '../../constants/logTabs';
 import AssetDataPanel from './AssetDataPanel';
 import CollectionRecordsPanel from './CollectionRecordsPanel';
@@ -23,29 +23,12 @@ export default function AssetDataTabs() {
 
   return (
     <div className="space-y-3">
-      <div role="tablist" aria-label="资产数据视图" className="flex items-center gap-2 text-sm">
-        {ASSET_VIEWS.map((view) => {
-          const selected = view.key === activeView;
-          return (
-            <button
-              key={view.key}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              data-testid={`ops-asset-view-${view.key}`}
-              onClick={() => selectView(view.key)}
-              className="px-3 py-1 rounded"
-              style={{
-                backgroundColor: selected ? colors.brand : 'transparent',
-                color: selected ? '#fff' : colors.textSecondary,
-                border: `1px solid ${selected ? colors.brand : '#E5E7EB'}`
-              }}
-            >
-              {view.label}
-            </button>
-          );
-        })}
-      </div>
+      <Segmented
+        label="资产数据视图"
+        value={activeView}
+        onChange={selectView}
+        items={ASSET_VIEWS.map((view) => ({ key: view.key, label: view.label, attrs: { 'data-testid': `ops-asset-view-${view.key}` } }))}
+      />
       {activeView === ASSET_VIEW_RECORDS ? <CollectionRecordsPanel /> : <AssetDataPanel />}
     </div>
   );

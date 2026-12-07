@@ -8,18 +8,7 @@ import { useAuth } from '../components/auth/authContext';
 import { getApiErrorMessage } from '../services/api.client';
 import { safeNext } from '../utils/safeNext';
 import { colors, radii, fontStack } from '../constants/design-tokens';
-
-const inputStyle = {
-  width: '100%',
-  padding: '9px 12px',
-  borderRadius: radii.md,
-  border: `1px solid ${colors.border}`,
-  backgroundColor: colors.bgCard,
-  color: colors.textPrimary,
-  fontSize: 14,
-  outline: 'none',
-  boxSizing: 'border-box',
-};
+import { Banner, Button, Input } from '../components/ui';
 
 export default function Login() {
   const { login, isAuthenticated, isLoading } = useAuth();
@@ -117,16 +106,16 @@ export default function Login() {
             >
               用户名
             </label>
-            <input
+            <Input
               id="login-username"
               name="username"
               type="text"
               autoComplete="username"
               autoFocus
+              block
               value={username}
               onChange={(event) => setUsername(event.target.value)}
               placeholder="用户名"
-              style={inputStyle}
             />
           </div>
 
@@ -137,54 +126,23 @@ export default function Login() {
             >
               密码
             </label>
-            <input
+            <Input
               id="login-password"
               name="password"
               type="password"
               autoComplete="current-password"
+              block
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               placeholder="密码"
-              style={inputStyle}
             />
           </div>
 
-          {error && (
-            <div
-              role="alert"
-              style={{
-                marginBottom: 14,
-                padding: '9px 12px',
-                borderRadius: radii.md,
-                border: `1px solid ${colors.danger}`,
-                backgroundColor: colors.bgCard,
-                color: colors.danger,
-                fontSize: 13,
-                lineHeight: 1.5,
-              }}
-            >
-              {error}
-            </div>
-          )}
+          {error && <Banner tone="danger" className="mb-3.5">{error}</Banner>}
 
-          <button
-            type="submit"
-            disabled={submitting}
-            style={{
-              width: '100%',
-              padding: '10px 14px',
-              borderRadius: radii.md,
-              border: `1px solid ${colors.brand}`,
-              backgroundColor: colors.brand,
-              color: colors.textInverse,
-              fontSize: 14,
-              fontWeight: 600,
-              cursor: submitting ? 'not-allowed' : 'pointer',
-              opacity: submitting ? 0.6 : 1,
-            }}
-          >
+          <Button type="submit" variant="primary" block disabled={submitting}>
             {submitting ? '登录中…' : '登录'}
-          </button>
+          </Button>
 
           <div style={{ marginTop: 16, fontSize: 12, color: colors.textMuted, lineHeight: 1.6 }}>
             账号由管理员创建。忘记密码请联系管理员重置。

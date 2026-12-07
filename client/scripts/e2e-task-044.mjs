@@ -71,7 +71,7 @@ async function main() {
   // ───────── S1 侧边栏：顶层 4 项 + 二级导航 + 展开态不持久化（AC1 / AC11）─────────
   // TASK-047 返修（F-047-1）：原断言写死 6 项，但「家庭视图」「提醒规则」已在 TASK-058 U2
   // 移出侧栏（提醒规则进顶栏头像下拉），当前 navItems 只有 4 个 depth-1 项
-  // （Dashboard / 组合管理 / 今日行情 / 日志），每项渲染 1 个 <nav> 直接子节点 → navCount 恒为 4。
+  // （家庭总览 / 组合管理 / 行情数据 / 运维中心），每项渲染 1 个 <nav> 直接子节点 → navCount 恒为 4。
   // 原断言因此必然 FAIL，改为与当前侧栏一致。
   await page.goto(`${BASE}/portfolios`, { waitUntil: 'networkidle' });
   const nav = page.locator('aside nav');

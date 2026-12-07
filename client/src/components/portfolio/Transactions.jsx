@@ -5,13 +5,15 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { TransactionTable } from '../../components/TransactionTable';
+import { TablePager } from '../../components/DataTable';
 import { ROUTES } from '../../constants/routes';
 import { PAIRED_LEG_ACTIONS, TRANSACTION_ACTION_LABELS } from '../../constants/enums';
-import { colors, radii } from '../../constants/design-tokens';
+import { colors } from '../../constants/design-tokens';
 import { getApiErrorMessage } from '../../services/api.client';
 import { useDeleteTransaction, usePortfolioTransactions } from '../../hooks/usePortfolioTransactions';
 import { useSourceAccounts } from '../../hooks/useTransactionImport';
 import CashReconciliation from './CashReconciliation';
+import { Banner, Button } from '../ui';
 
 const TABLE_COLUMNS = ['date', 'symbol', 'action', 'assetType', 'quantity', 'price', 'source'];
 
@@ -62,27 +64,17 @@ export default function Transactions() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => navigate(ROUTES.PORTFOLIO_TX_IMPORT(id))}
-            className="px-3 py-2 text-sm"
-            style={{ backgroundColor: colors.bgCard, color: colors.textPrimary, border: `1px solid ${colors.border}`, borderRadius: radii.md, cursor: 'pointer' }}
-          >
+          <Button onClick={() => navigate(ROUTES.PORTFOLIO_TX_IMPORT(id))}>
             导入 CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate(ROUTES.PORTFOLIO_TX_NEW(id))}
-            className="px-3 py-2 text-sm font-medium"
-            style={{ backgroundColor: colors.brand, color: colors.textInverse, border: 'none', borderRadius: radii.md, cursor: 'pointer' }}
-          >
+          </Button>
+          <Button variant="primary" onClick={() => navigate(ROUTES.PORTFOLIO_TX_NEW(id))}>
             新建交易
-          </button>
+          </Button>
         </div>
       </div>
 
-      {error && <div className="rounded bg-red-50 p-3 text-sm text-red-700">{error}</div>}
-      {actionError && <div className="rounded bg-red-50 p-3 text-sm text-red-700">{actionError}</div>}
+      {error && <Banner tone="danger">{error}</Banner>}
+      {actionError && <Banner tone="danger">{actionError}</Banner>}
 
       {loading ? (
         <div className="rounded p-6 text-center text-sm" style={{ backgroundColor: colors.bgCard, color: colors.textMuted }}>
@@ -93,25 +85,17 @@ export default function Transactions() {
           本组合暂无交易记录，可点击「新建交易」或「导入 CSV」。
         </div>
       ) : (
-        <div className="overflow-x-auto" style={{ backgroundColor: colors.bgCard, border: `1px solid ${colors.border}`, borderRadius: radii.lg }}>
-          <TransactionTable
-            transactions={result.data}
-            columns={TABLE_COLUMNS}
-            sourceAccounts={sourceAccounts}
-            showPortfolio={false}
-            onEdit={tx => navigate(ROUTES.PORTFOLIO_TX_EDIT(id, tx._id))}
-            onDelete={handleDelete}
-          />
-        </div>
+        <TransactionTable
+          transactions={result.data}
+          columns={TABLE_COLUMNS}
+          sourceAccounts={sourceAccounts}
+          showPortfolio={false}
+          onEdit={tx => navigate(ROUTES.PORTFOLIO_TX_EDIT(id, tx._id))}
+          onDelete={handleDelete}
+          footer={totalPages > 1 ? <TablePager page={page} totalPages={totalPages} onPageChange={setPage} /> : null}
+        />
       )}
 
-      {totalPages > 1 && (
-        <div className="flex items-center justify-end gap-3 text-sm">
-          <button disabled={page <= 1} onClick={() => setPage(value => value - 1)} className="disabled:opacity-40">上一页</button>
-          <span>第 {page} / {totalPages} 页</span>
-          <button disabled={page >= totalPages} onClick={() => setPage(value => value + 1)} className="disabled:opacity-40">下一页</button>
-        </div>
-      )}
 
       <CashReconciliation portfolioId={id} sourceAccounts={sourceAccounts} />
     </section>
