@@ -5,6 +5,13 @@ const Asset = require('../../models/asset');
 const { toStorageSymbol, marketFromSuffix, normalizeSymbol } = require('../../utils/symbol');
 const standardCsv = require('./standardCsv');
 const { sha256, markError, markReview } = require('./common');
+const { symbolMapKeyOf } = require('./input');
+
+// #110：市场未知（无后缀无市场 / 多市场都有资产）不猜，进入待核对，由用户为整组选择已有标的（symbolMap）或跳过
+function markMarketUnknown(row, code, reason) {
+  markReview(row, code, reason, ['symbolMap', 'skip']);
+  row.symbolMapKey = symbolMapKeyOf(row.candidate);
+}
 
 async function resolveAssets(rows) {
   const storageSymbols = new Set();
@@ -26,7 +33,7 @@ async function resolveAssets(rows) {
     }
     const effectiveMarket = market || marketFromSuffix(rawSymbol);
     if (!effectiveMarket) {
-      markError(row, 'MARKET_REQUIRED', `标的 ${rawSymbol} 无市场后缀，需填写 market`);
+      markMarketUnknown(row, 'MARKET_REQUIRED', `标的 ${rawSymbol} 无市场后缀且报表未提供市场，无法自动识别：请选择已有标的或跳过`);
       continue;
     }
     if (market && marketFromSuffix(rawSymbol) && marketFromSuffix(rawSymbol) !== market) {
@@ -48,7 +55,8 @@ async function resolveAssets(rows) {
       (!listingCurrency || bySymbol.get(symbol).currency === listingCurrency));
     if (found.length === 1) { row.candidate.symbol = found[0]; continue; }
     if (found.length > 1) {
-      markError(row, 'MARKET_AMBIGUOUS', `标的 ${row.candidate.rawSymbol} 在多个市场都有资产（${found.join(' / ')}），报表无法区分`);
+      row.candidate.symbolOptionsFound = found;
+      markMarketUnknown(row, 'MARKET_AMBIGUOUS', `标的 ${row.candidate.rawSymbol} 在多个市场都有资产（${found.join(' / ')}），报表无法区分：请选择其一或跳过`);
     } else {
       markError(row, 'ASSET_NOT_FOUND', `资产 ${row.candidate.symbolOptions.join(' 或 ')}${listingCurrency ? `（${listingCurrency}）` : ''} 不存在，请先在资产管理中添加或提供代码映射`);
     }
