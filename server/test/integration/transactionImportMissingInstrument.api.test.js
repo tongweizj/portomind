@@ -203,3 +203,37 @@ test('选择的标的与报表币种不符：整组仍待匹配，显示已选�
   assert.equal(rowsByExternalId(data).N03.disposition, 'error');
   assert.ok(!data.instrumentIssues.some(item => item.rawSymbol === 'LUMA'), 'LUMA.US 已添加，第 7 行不再缺失');
 });
+
+// #111（Spec #109 AC-03）：从预览「去添加」——添加页以 createDraft 预填，经标的管理 API 保存；
+// 保存标的不写账本，导入页凭原文件、设置与本批选择点一次「重新预览」即全部应用。
+test('按 createDraft 经标的管理保存两个标的：账本不变，原输入与已选匹配一次重新预览全部应用', async (t) => {
+  const { world, sourceAccount } = await freshWorld(t);
+  const ledgerBefore = structuredClone(world.transactions);
+  const first = await preview(body({ sourceAccount }));
+  const internal = first.instrumentIssues.find(issue => issue.rawSymbol === 'Z000014');
+  const symbolMap = { [internal.key]: A.symbol };
+
+  for (const rawSymbol of ['NOVA', 'LUMA']) {
+    const { createDraft } = first.instrumentIssues.find(issue => issue.rawSymbol === rawSymbol);
+    const saved = await call('POST', '/api/assets', { ...createDraft, name: `合成 ${rawSymbol}`, type: 'stock', active: true });
+    assert.equal(saved.status, 201, JSON.stringify(saved.body));
+  }
+  assert.deepEqual(
+    world.assets.filter(asset => ['NOVA.TO', 'LUMA.US'].includes(asset.symbol)).map(asset => [asset.symbol, asset.market, asset.currency]),
+    [['NOVA.TO', 'CA', 'CAD'], ['LUMA.US', 'US', 'USD']],
+    '标的管理中出现完整存储代码'
+  );
+  assert.deepEqual(world.transactions, ledgerBefore, '保存标的不写账本');
+
+  const again = await preview(body({ sourceAccount, symbolMap }));
+  const byId = rowsByExternalId(again);
+  assert.deepEqual(['N01', 'N02', 'N03', 'N04'].map(id => [byId[id].disposition, byId[id].candidate.symbol]),
+    [['add', 'NOVA.TO'], ['add', 'NOVA.TO'], ['add', 'RILL.TO'], ['add', 'LUMA.US']]);
+  assert.deepEqual(again.instrumentIssues, []);
+  assert.deepEqual(world.transactions, ledgerBefore, '重新预览不写账本');
+
+  // 重复保存同一标的：409，不产生第二条
+  const duplicate = await call('POST', '/api/assets', { symbol: 'NOVA', market: 'CA', currency: 'CAD', name: '重复', type: 'stock' });
+  assert.equal(duplicate.status, 409);
+  assert.equal(world.assets.filter(asset => asset.symbol === 'NOVA.TO').length, 1);
+});
