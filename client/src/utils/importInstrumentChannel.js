@@ -1,4 +1,4 @@
-// src/services/importInstrumentChannel.js
+// src/utils/importInstrumentChannel.js
 // #111（Spec #109）：导入页与「去添加」打开的标的添加页之间的跨标签页通知。
 // 添加页保存成功后广播 { run, key, symbol, market, currency }；导入页只接收本页 run 的消息，
 // 把对应组标为「已保存 · 待重新预览」。只传展示信息：是否匹配仍以重新预览时服务端的判定为准。
