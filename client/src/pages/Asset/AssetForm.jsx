@@ -16,7 +16,7 @@ const MARKET_VALUES = new Set(ASSET_MARKETS.map(option => option.value));
 const CURRENCY_VALUES = new Set(ASSET_CURRENCIES.map(option => option.value));
 const MARKET_LABELS = Object.fromEntries(ASSET_MARKETS.map(({ value, label }) => [value, label]));
 
-// 只接受合法枚举值；非法或缺失的预填项回落到默认值（由用户在表单中核对）
+// 只接受合法枚举值；非法或缺失的预填项回落到默认值（从导入打开时为空、必选，由用户在表单中选择）
 function readPrefill(searchParams) {
   const symbol = (searchParams.get('symbol') || '').trim();
   const market = searchParams.get('market');
@@ -71,8 +71,9 @@ export default function AssetForm() {
   const [form, setForm] = useState(() => ({
     symbol: '',
     name: '',
-    market: 'US',
-    currency: 'USD',
+    // 从导入预览打开时报表未给出的市场 / 币种留空必选，由用户选择，不默认成美国 / USD
+    market: importContext ? '' : 'US',
+    currency: importContext ? '' : 'USD',
     type: 'stock',
     assetClass: '',
     tags: '',
@@ -144,7 +145,7 @@ export default function AssetForm() {
     <div className="max-w-xl mx-auto space-y-6">
       {importContext && (
         <Banner tone="info" title="添加导入报表中的标的">
-          已带入报表代码、市场和证券交易币种，请核对并补全其余字段。
+          已带入报表代码、市场和证券交易币种（报表未提供的需手动选择），请核对并补全其余字段。
           {importContext.rows ? `影响报表第 ${importContext.rows} 行。` : ''}
           保存后切回导入标签页点击「重新预览」；不保存直接关闭本页，该标的仍待添加。
         </Banner>
@@ -178,7 +179,9 @@ export default function AssetForm() {
             name="market"
             value={form.market}
             onChange={handleChange}
+            required
           >
+            {!form.market && <option value="" disabled>请选择市场</option>}
             {ASSET_MARKETS.map(option => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
@@ -191,7 +194,9 @@ export default function AssetForm() {
             name="currency"
             value={form.currency}
             onChange={handleChange}
+            required
           >
+            {!form.currency && <option value="" disabled>请选择币种</option>}
             {ASSET_CURRENCIES.map(option => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
