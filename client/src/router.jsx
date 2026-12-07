@@ -69,7 +69,7 @@ export default function AppRouter() {
 
               {/* 标的：列表从「今日行情」屏底进入，不占顶层导航 */}
               <Route path="/instruments" element={<AssetList />} />
-              <Route path="/instruments/new" element={<AssetForm />} />
+              <Route path={ROUTE_PATTERNS.ASSET_NEW} element={<AssetForm />} />
               {/* TASK-073：旧资产信息完整度页退休，保留路径重定向到新资产数据 tab。 */}
               <Route path={ROUTE_PATTERNS.ASSET_INTEGRITY} element={<Navigate to={`/logs?${LOG_TAB_PARAM}=${LOG_TAB_ASSETS}`} replace />} />
               <Route path="/instruments/edit/:id" element={<AssetForm />} />

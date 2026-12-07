@@ -7,15 +7,18 @@
 //   - TASK-099：证券划转先到的一端「暂存」（服务端保存，不进账本），另一端导入时自动配对并共同确认；
 //     承接成本、配对与跨币种依据均由服务端核对，页面只展示并收集决议；
 //   - #110：缺失 / 无法识别的标的按服务端分组（instrumentIssues）集中处理，本批手动选择只存于页面 state；
+//   - #111：「去添加」在新标签页打开标的添加页（按 createDraft 预填），保存后经 importInstrumentChannel 通知本页，
+//     对应组显示「已保存 · 待重新预览」；本页文件、设置与选择保持不动，重新预览由用户统一发起；
 //   - 任何输入变化都使预览失效，必须重新预览后才能确认；服务端检测到账本变化时同样要求重新预览。
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { Upload, Download, RefreshCw } from 'lucide-react';
+import { Upload, Download, RefreshCw, ExternalLink } from 'lucide-react';
 import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
 import { usePortfolio } from '../../hooks/usePortfolio';
 import { SOURCE_BROKERS, TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { ROUTES } from '../../constants/routes';
 import { getApiErrorMessage } from '../../services/api.client';
+import { createImportRunId, subscribeInstrumentSaved } from '../../services/importInstrumentChannel';
 import { downloadImportTemplate } from '../../services/transactionImport.service';
 import {
   useDiscardStagedTransfer,
@@ -121,6 +124,10 @@ export default function ImportTransactions() {
   const [appliedSymbolMap, setAppliedSymbolMap] = useState({});
   const [selectedAssets, setSelectedAssets] = useState({});
   const [knownMatchGroups, setKnownMatchGroups] = useState({});
+  // #111：本页实例标识（区分多个导入页）与已在添加页保存、尚未重新预览的组（键为 instrumentIssues[].key）
+  const [importRunId] = useState(createImportRunId);
+  const [savedInstruments, setSavedInstruments] = useState({});
+  const [addNotice, setAddNotice] = useState(null);
   const [rowFilter, setRowFilter] = useState('all');
   const [preview, setPreview] = useState(null);
   const [stale, setStale] = useState(false);
@@ -140,6 +147,12 @@ export default function ImportTransactions() {
     setSourceMode('existing');
     setSourceId(accounts[0].id);
   }, [accounts, accountsDefaulted]);
+
+  // #111：接收添加页的保存通知；只更新展示，是否匹配以重新预览时服务端判定为准
+  useEffect(() => subscribeInstrumentSaved(importRunId, (message) => {
+    setSavedInstruments(current => ({ ...current, [message.key]: message }));
+    setAddNotice({ tone: 'success', text: `已保存 ${message.symbol}。可以继续添加其他标的，或点击「重新预览」。` });
+  }), [importRunId]);
 
   // 任一输入变化 → 预览失效（必须重新预览才能确认）
   const invalidate = () => { if (preview) setStale(true); setResult(null); };
@@ -177,6 +190,8 @@ export default function ImportTransactions() {
     setAppliedSymbolMap({});
     setSelectedAssets({});
     setKnownMatchGroups({});
+    setSavedInstruments({});
+    setAddNotice(null);
   };
 
   const handleFile = (event) => {
@@ -215,6 +230,9 @@ export default function ImportTransactions() {
       }));
       setMapping(data.mapping);
       setAccountSelector(data.accountSelector || '');
+      // 已保存的标的已由本次预览按当前目录重新判定：「待重新预览」标记随之清除
+      setSavedInstruments({});
+      setAddNotice(null);
       setStale(false);
     } catch (err) {
       setError(getApiErrorMessage(err, '预览失败'));
@@ -283,6 +301,42 @@ export default function ImportTransactions() {
     });
     setSelectedAssets(current => ({ ...current, [key]: asset }));
     invalidate();
+  };
+
+  // #111：在新标签页打开标的添加页，按服务端 createDraft 预填；本页 state 不变
+  const openAddInstrument = (group) => {
+    const url = ROUTES.ASSET_NEW({
+      ...group.createDraft,
+      from: 'import',
+      run: importRunId,
+      key: group.key,
+      rows: group.rowNumbers.join('、'),
+    });
+    const tab = window.open(url, '_blank');
+    if (!tab) {
+      setAddNotice({ tone: 'warning', text: '浏览器未打开新标签页，请允许弹出窗口后重试。' });
+      return;
+    }
+    tab.opener = null; // 回传走 importInstrumentChannel，不需要 opener
+  };
+
+  const renderMissingAction = (group) => {
+    const saved = savedInstruments[group.key];
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        {saved && (
+          <span className="text-sm text-emerald-700">已保存 {saved.symbol} · 待重新预览</span>
+        )}
+        {group.createDraft && (
+          <Button size="sm" variant={saved ? 'link' : 'default'} disabled={loading || Boolean(result)}
+            icon={<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />}
+            aria-label={`去添加 ${group.rawSymbol}（新标签页）`}
+            onClick={() => openAddInstrument(group)}>
+            {saved ? '重新打开添加页' : `去添加 ${group.rawSymbol}`}
+          </Button>
+        )}
+      </div>
+    );
   };
 
   const resultRowsByKey = useMemo(
@@ -679,7 +733,9 @@ export default function ImportTransactions() {
             </Banner>
           )}
 
+          {addNotice && <Banner tone={addNotice.tone}>{addNotice.text}</Banner>}
           <ImportInstrumentIssues
+            renderMissingAction={renderMissingAction}
             issues={instrumentIssues}
             matchedGroups={matchedGroups}
             symbolMap={symbolMap}
