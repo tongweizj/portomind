@@ -120,6 +120,9 @@ export const REBALANCE_STATUS_LABELS = Object.freeze(
   Object.fromEntries(REBALANCE_STATUSES.map(({ value, label }) => [value, label]))
 );
 
+/** 再平衡触发方式（shared/models/rebalanceRecord.js 的 mode 枚举）→ 中文标签。 */
+export const REBALANCE_MODE_LABELS = Object.freeze({ AUTO: '自动', MANUAL: '手动' });
+
 /**
  * 组合账户类型（账户载体）。与组合类型（风险定位：活钱/稳健/长期）正交。
  * 后端枚举见 shared/models/portfolio.js 的 accountType。

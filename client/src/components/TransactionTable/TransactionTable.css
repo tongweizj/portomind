@@ -1,27 +1,6 @@
-/* TASK-044 R6：交易表格唯一实现的样式，对齐设计 token（边框 #E3E8EE / 表头底 #F6F8FA） */
-.transaction-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-.transaction-table th,
-.transaction-table td {
-  padding: 8px 12px;
-  border-bottom: 1px solid #E3E8EE;
-  text-align: left;
-  white-space: nowrap;
-}
-.transaction-table th {
-  background-color: #F6F8FA;
-  font-weight: 600;
-  color: #5E6B7E;
-}
-.transaction-table tbody tr:hover {
-  background-color: #FAFBFC;
-}
-
+/* 交易表：表格外观由 DataTable 负责（.dt），这里只保留单元格内链接与行内操作的样式。 */
 .transaction-table__link {
-  color: #635BFF;
+  color: var(--brand);
   text-decoration: none;
 }
 .transaction-table__link:hover {
@@ -31,15 +10,4 @@
 .transaction-table__actions {
   display: inline-flex;
   gap: 12px;
-}
-.transaction-table__action {
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  font-size: 13px;
-  color: #635BFF;
-}
-.transaction-table__action:hover {
-  text-decoration: underline;
 }

@@ -7,6 +7,7 @@ import { getApiErrorMessage } from '../../services/api.client';
 import { ASSET_TYPES, ASSET_CLASSES, ASSET_MARKETS, ASSET_CURRENCIES } from '../../constants/enums';
 import { launchDateValue } from './launchDate';
 import { CRON_STATUS_QUERY_KEY } from '../../hooks/useCronStatus';
+import { Button, Card, Input, Select } from '../../components/ui';
 
 export default function AssetForm() {
   const navigate = useNavigate();
@@ -72,105 +73,97 @@ export default function AssetForm() {
 
   return (
     <div className="max-w-xl mx-auto space-y-6">
-      <h1 className="text-2xl font-bold text-gray-800">{isEdit ? '编辑标的' : '添加标的'}</h1>
-      <form onSubmit={handleSubmit} className="space-y-4 bg-white p-6 rounded shadow">
+      <Card as="form" bodyClassName="space-y-4" onSubmit={handleSubmit}>
         <div>
           <label className="block text-sm text-gray-700 mb-1">代码</label>
-          <input
+          <Input block
             name="symbol"
             value={form.symbol}
             onChange={handleChange}
             placeholder="如 AAPL, 600519.SS"
             required
-            className="w-full border px-3 py-2 rounded"
           />
         </div>
 
         <div>
           <label className="block text-sm text-gray-700 mb-1">名称</label>
-          <input
+          <Input block
             name="name"
             value={form.name}
             onChange={handleChange}
             placeholder="如 苹果公司"
             required
-            className="w-full border px-3 py-2 rounded"
           />
         </div>
 
         <div>
           <label className="block text-sm text-gray-700 mb-1">市场</label>
-          <select
+          <Select block
             name="market"
             value={form.market}
             onChange={handleChange}
-            className="w-full border px-3 py-2 rounded"
           >
             {ASSET_MARKETS.map(option => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <div>
           <label className="block text-sm text-gray-700 mb-1">币种</label>
-          <select
+          <Select block
             name="currency"
             value={form.currency}
             onChange={handleChange}
-            className="w-full border px-3 py-2 rounded"
           >
             {ASSET_CURRENCIES.map(option => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <div>
           <label className="block text-sm text-gray-700 mb-1">类型</label>
-          <select
+          <Select block
             name="type"
             value={form.type}
             onChange={handleChange}
-            className="w-full border px-3 py-2 rounded"
           >
             {ASSET_TYPES.map(option => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <div>
           <label htmlFor="asset-launch-date" className="block text-sm text-gray-700 mb-1">上市 / 成立日期</label>
-          <input id="asset-launch-date" type="date" name="launchDate" value={launchDate}
-            onChange={event => setLaunchDate(event.target.value)} className="w-full border px-3 py-2 rounded" />
+          <Input block id="asset-launch-date" type="date" name="launchDate" value={launchDate}
+            onChange={event => setLaunchDate(event.target.value)} />
           <p className="text-xs text-gray-500 mt-1">留空表示未知。</p>
         </div>
 
         <div>
           <label className="block text-sm text-gray-700 mb-1">大类（用于大类配置层）</label>
-          <select
+          <Select block
             name="assetClass"
             value={form.assetClass || ''}
             onChange={handleChange}
-            className="w-full border px-3 py-2 rounded"
           >
             <option value="">未分类</option>
             {ASSET_CLASSES.map(option => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
-          </select>
+          </Select>
           <p className="text-xs text-gray-400 mt-1">与证券类型正交：黄金 ETF 的证券类型是 ETF，大类选「黄金类」。</p>
         </div>
 
         <div>
           <label className="block text-sm text-gray-700 mb-1">标签（多个用英文逗号分隔）</label>
-          <input
+          <Input block
             name="tags"
             value={form.tags}
             onChange={handleChange}
             placeholder="如 growth, tech"
-            className="w-full border px-3 py-2 rounded"
           />
         </div>
 
@@ -201,14 +194,13 @@ export default function AssetForm() {
           </label>
         </div>
 
-        <button
+        <Button variant="primary"
           type="submit"
-          className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700"
         >
           保存
-        </button>
+        </Button>
         {error && <div style={{ color: 'red' }}>{error}</div>}
-      </form>
+      </Card>
     </div>
   );
 }

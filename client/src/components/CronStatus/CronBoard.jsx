@@ -29,6 +29,7 @@ import {
   buildRebalanceView,
   buildUnavailableView
 } from './taskDataViews';
+import { Button } from '../ui';
 
 const CARD_COMPONENTS = {
   'price-sync': PriceSlotCard,
@@ -188,23 +189,9 @@ export function CronBoardView({
           flexWrap: 'wrap'
         }}
       >
-        <button
-          type="button"
-          data-testid="cron-refresh"
-          onClick={onRefresh}
-          disabled={isFetching}
-          style={{
-            padding: '6px 12px',
-            borderRadius: 6,
-            border: `1px solid ${colors.border}`,
-            background: colors.bgCard,
-            color: colors.textSecondary,
-            cursor: isFetching ? 'not-allowed' : 'pointer',
-            fontSize: 12
-          }}
-        >
+        <Button size="sm" data-testid="cron-refresh" onClick={onRefresh} disabled={isFetching}>
           {isFetching ? '刷新中…' : '刷新'}
-        </button>
+        </Button>
         {overview.staleNote && (
           <span data-testid="cron-stale-warning" style={{ color: colors.statusWarn, fontSize: 12 }}>
             {overview.staleNote}

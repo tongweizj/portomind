@@ -4,11 +4,12 @@ import { useNavigate } from 'react-router';
 import { EmptyState } from '../DataState';
 import { ROUTES } from '../../constants/routes';
 import { formatCny } from '../../utils/priceDisplay';
+import { chartPalette, colors } from '../../constants/design-tokens';
 
-// OD-4（Human 2026-10-21 裁决）：品牌紫梯度，6 档循环。
-const BAR_COLORS = ['#635BFF', '#7C75FF', '#9A94FF', '#B7B3FF', '#D2D0FF', '#E7E5FF'];
+// 3.0：组合占比改用图表分类色（8 色循环，见 design-tokens chartPalette）。
+const BAR_COLORS = chartPalette;
 // 折算不完整的组合不占条宽，图例里用中性色块表示「未计入」。
-const INCOMPLETE_CHIP = '#D7DEE6';
+const INCOMPLETE_CHIP = colors.borderStrong;
 
 // AC14 / OD-3：口径说明**恒显示**（不随「显示已归档」开关变化）。
 const SCOPE_NOTE = '分桶与占比仅含未归档组合；已归档组合需在下方卡片中单独查看。';

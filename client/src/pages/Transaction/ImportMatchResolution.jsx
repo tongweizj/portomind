@@ -1,3 +1,4 @@
+import { Button } from '../../components/ui';
 // src/pages/Transaction/ImportMatchResolution.jsx
 // TASK-095：重复成交 / 券商更正的逐行决议。
 //   - 只展示服务端给出的候选旧流水、新旧值差异与可选处置（row.options），不自行判断是否重复；
@@ -85,7 +86,7 @@ export default function ImportMatchResolution({ row, resolution, onChange }) {
           </label>
         ))}
         {resolution.action && (
-          <button type="button" className="text-gray-500 underline" onClick={() => onChange(null)}>清除决议</button>
+          <Button variant="link" onClick={() => onChange(null)}>清除决议</Button>
         )}
       </div>
       {resolution.action === 'update' && !selectedTarget && (

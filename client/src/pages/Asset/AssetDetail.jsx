@@ -10,6 +10,7 @@ import { getApiErrorMessage } from '../../services/api.client';
 import { ASSET_TYPES } from '../../constants/enums';
 import { colors, radii } from '../../constants/design-tokens';
 import { launchDateValue } from './launchDate';
+import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
 import {
   GAP_THRESHOLD_DAYS,
   assetClassLabels,
@@ -18,6 +19,7 @@ import {
   fmtChange,
   fmtPrice,
 } from '../../utils/priceDisplay';
+import { Banner, Button, Card } from '../../components/ui';
 
 const typeLabels = Object.fromEntries(ASSET_TYPES.map(o => [o.value, o.label]));
 
@@ -77,6 +79,7 @@ function PriceChart({ data, width = 900, height = 220 }) {
 export default function AssetDetail() {
   const { id } = useParams();
   const [asset, setAsset] = useState(null);
+  useBreadcrumbLabel(asset?.name);
   const [points, setPoints] = useState([]);
   const [loading, setLoading] = useState(true);
   // 资产属性与价格记录分开报错：价格接口挂了不应把已加载的属性一起吞掉（审查 N-9）
@@ -155,7 +158,7 @@ export default function AssetDetail() {
   if (assetError || !asset) {
     return (
       <div className="space-y-3">
-        <div className="rounded bg-red-50 p-3 text-red-700">{assetError || '未找到该标的'}</div>
+        <Banner tone="danger">{assetError || '未找到该标的'}</Banner>
         <Link to="/prices" style={{ color: colors.brand }}>← 返回今日行情</Link>
       </div>
     );
@@ -181,31 +184,15 @@ export default function AssetDetail() {
       {/* 标题区：基本属性内联（OQ3 B 版） */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 style={{ fontSize: 24, fontWeight: 700, color: colors.textPrimary, margin: 0 }}>
-            {asset.name}
-          </h1>
-          <div style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
+          <div style={{ color: colors.textSecondary, fontSize: 13 }}>
             {metaBits.join(' · ')}
           </div>
         </div>
-        <Link
-          to={`/instruments/edit/${asset._id}`}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded"
-          style={{ border: `1px solid ${colors.border}`, backgroundColor: colors.bgCard, color: colors.textPrimary }}
-        >
-          <Pencil size={15} /> 编辑属性
-        </Link>
+        <Button to={`/instruments/edit/${asset._id}`} icon={<Pencil size={15} />}>编辑属性</Button>
       </div>
 
       {/* 价格表现：全宽面板 */}
-      <div
-        style={{
-          backgroundColor: colors.bgCard,
-          border: `1px solid ${colors.border}`,
-          borderRadius: radii.lg,
-          padding: 18,
-        }}
-      >
+      <Card>
         <h2 className="flex items-center gap-2" style={{ fontSize: 14, margin: '0 0 14px', color: colors.textPrimary }}>
           <span style={{ width: 4, height: 15, backgroundColor: colors.brand, borderRadius: 3 }} />
           价格表现
@@ -252,7 +239,7 @@ export default function AssetDetail() {
             <div
               style={{
                 margin: '14px 0 6px',
-                backgroundColor: '#FBFBFD',
+                backgroundColor: colors.theadBg,
                 border: `1px solid ${colors.border}`,
                 borderRadius: radii.md,
                 padding: 12,
@@ -273,7 +260,7 @@ export default function AssetDetail() {
             </div>
           </>
         )}
-      </div>
+      </Card>
     </div>
   );
 }

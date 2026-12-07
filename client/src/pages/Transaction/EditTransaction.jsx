@@ -3,19 +3,21 @@
 // ⚠️ 参数语义变更（高危点）：原 `/transactions/edit/:id` 的 `id` 是**交易 id**；
 // 新路由中 `id` = 组合 id、`txId` = 交易 id，必须显式重命名，否则会把交易 id 当组合 id。
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
-import { ChevronLeft } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router';
+import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
 import { usePortfolio } from '../../hooks/usePortfolio';
 import { ROUTES } from '../../constants/routes';
 import { colors, radii } from '../../constants/design-tokens';
 import { getTransaction, updateTransaction } from '../../services/transaction.service';
 import { getAssets } from '../../services/asset.service';
 import { getApiErrorMessage } from '../../services/api.client';
+import { Banner, Button, Card, Input, Select, Textarea } from '../../components/ui';
 
 export default function EditTransaction() {
   const { id: portfolioId, txId } = useParams();
   const navigate = useNavigate();
   const { data: portfolio } = usePortfolio(portfolioId);
+  useBreadcrumbLabel(portfolio?.name);
 
   const [form, setForm] = useState({
     // 注（TASK-047 F-047-4）：form 保留服务端返回的展示字段（含 portfolioId / market / currency /
@@ -109,35 +111,17 @@ export default function EditTransaction() {
   if (mismatch) {
     return (
       <div className="max-w-xl mx-auto space-y-6">
-        <Link
-          to={ROUTES.PORTFOLIO_TX_TAB(portfolioId)}
-          className="flex items-center gap-1 text-sm"
-          style={{ color: colors.brand, textDecoration: 'none' }}
-        >
-          <ChevronLeft size={14} color={colors.brand} /> 返回交易记录
-        </Link>
-        <h1 className="text-2xl font-bold" style={{ color: colors.textPrimary }}>无法编辑该交易</h1>
-        <div className="rounded bg-red-50 p-4 text-red-700 space-y-2">
+        <Banner tone="danger" title={<h2>无法编辑该交易</h2>}>
           <p>该交易不属于当前组合，已中止编辑。</p>
           <p className="text-sm">交易归属不可修改；如需迁移，请在目标组合中重新创建该交易。</p>
-        </div>
+        </Banner>
       </div>
     );
   }
 
   return (
     <div className="max-w-xl mx-auto space-y-6">
-      <Link
-        to={ROUTES.PORTFOLIO_TX_TAB(portfolioId)}
-        className="flex items-center gap-1 text-sm"
-        style={{ color: colors.brand, textDecoration: 'none' }}
-      >
-        <ChevronLeft size={14} color={colors.brand} /> 返回交易记录
-      </Link>
-
-      <h1 className="text-2xl font-bold" style={{ color: colors.textPrimary }}>编辑交易记录</h1>
-
-      <form onSubmit={handleSubmit} className="space-y-4 p-6" style={{ backgroundColor: colors.bgCard, borderRadius: radii.lg }}>
+      <Card as="form" onSubmit={handleSubmit} bodyClassName="space-y-4">
         <div>
           <label className="block text-sm mb-1">所属组合</label>
           {/* 组合锁定：静态展示，不可手选（AC2） */}
@@ -151,17 +135,16 @@ export default function EditTransaction() {
 
         <div>
           <label className="block text-sm mb-1">资产代码</label>
-          <select
+          <Select block
             name="symbol"
             value={form.symbol}
             onChange={handleChange}
-            className="w-full border px-3 py-2 rounded"
           >
             <option value="">请选择资产</option>
             {assets.map(a => (
               <option key={a._id} value={a.symbol}>{a.symbol} - {a.name}</option>
             ))}
-          </select>
+          </Select>
           {form.market && (
             <div className="text-xs text-gray-500 mt-1">
               市场：{form.market} ｜ 币种：{form.currency} ｜ 类型：{form.assetType}
@@ -172,31 +155,31 @@ export default function EditTransaction() {
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="block text-sm mb-1">交易类型</label>
-            <select name="action" value={form.action} onChange={handleChange} className="w-full border px-3 py-2 rounded">
+            <Select block name="action" value={form.action} onChange={handleChange}>
               <option value="buy">买入</option>
               <option value="sell">卖出</option>
               <option value="div_cash">现金分红</option>
               <option value="div_reinvest">分红再投</option>
-            </select>
+            </Select>
           </div>
           <div>
             <label className="block text-sm mb-1">交易日期</label>
-            <input type="date" name="date" value={form.date} onChange={handleChange} required className="w-full border px-3 py-2 rounded" />
+            <Input block type="date" name="date" value={form.date} onChange={handleChange} required />
           </div>
         </div>
 
         <div className="grid grid-cols-3 gap-4">
           <div>
             <label className="block text-sm mb-1">交易份额</label>
-            <input type="number" name="quantity" value={form.quantity} onChange={handleChange} min="0.00000001" step="any" required className="w-full border px-3 py-2 rounded" />
+            <Input block type="number" name="quantity" value={form.quantity} onChange={handleChange} min="0.00000001" step="any" required />
           </div>
           <div>
             <label className="block text-sm mb-1">{form.action === 'div_cash' ? '每股分红' : '交易价格'}</label>
-            <input type="number" name="price" value={form.price} onChange={handleChange} min="0.00000001" step="any" required className="w-full border px-3 py-2 rounded" />
+            <Input block type="number" name="price" value={form.price} onChange={handleChange} min="0.00000001" step="any" required />
           </div>
           <div>
             <label className="block text-sm mb-1">费用</label>
-            <input type="number" name="fee" value={form.fee} onChange={handleChange} min="0" step="any" className="w-full border px-3 py-2 rounded" />
+            <Input block type="number" name="fee" value={form.fee} onChange={handleChange} min="0" step="any" />
           </div>
         </div>
         {form.action === 'div_cash' && (
@@ -208,14 +191,14 @@ export default function EditTransaction() {
 
         <div>
           <label className="block text-sm mb-1">备注</label>
-          <textarea name="notes" value={form.notes} onChange={handleChange} className="w-full border px-3 py-2 rounded" />
+          <Textarea name="notes" value={form.notes} onChange={handleChange} />
         </div>
 
-        {error && <div className="rounded bg-red-50 p-3 text-red-700">{error}</div>}
-        <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">
+        {error && <Banner tone="danger">{error}</Banner>}
+        <Button variant="primary" type="submit">
           更新交易
-        </button>
-      </form>
+        </Button>
+      </Card>
     </div>
   );
 }

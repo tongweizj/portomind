@@ -15,8 +15,9 @@
 //   因此 `levelFilter` / `dateFilter` 提升到父级（跨视图保持），
 //   本组件只持有「每次视图切换都应重置」的 `page`。
 import { useState, useEffect, useCallback } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { DataTable, TablePager } from '../DataTable';
 import { getLogs, getTaskLogs } from '../../services/log.service';
+import { Input, Select } from '../ui';
 
 /**
  * @param {{
@@ -68,23 +69,21 @@ export default function RawLogView({
     <div>
       {/* 级别筛选 */}
       <div className="flex items-center mb-4 space-x-4">
-        <input
+        <Input
           type="date"
           value={dateFilter}
           onChange={(e) => { setPage(1); onDateFilterChange(e.target.value); }}
-          className="border rounded px-2 py-1"
           aria-label="日志日期"
         />
-        <select
+        <Select
           value={levelFilter}
           onChange={(e) => { setPage(1); onLevelFilterChange(e.target.value); }}
-          className="border rounded px-2 py-1"
         >
           <option value="all">全部</option>
           <option value="info">Info</option>
           <option value="warn">Warn</option>
           <option value="error">Error</option>
-        </select>
+        </Select>
       </div>
 
       {/* 日志表格 */}
@@ -93,52 +92,19 @@ export default function RawLogView({
       ) : loading ? (
         <div>加载中...</div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="min-w-full table-auto divide-y divide-gray-200">
-            <thead>
-              <tr className="bg-gray-100">
-                <th className="px-4 py-2 text-left">时间戳</th>
-                <th className="px-4 py-2 text-left">级别</th>
-                <th className="px-4 py-2 text-left">Trace ID</th>
-                <th className="px-4 py-2 text-left">消息</th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((entry, idx) => (
-                <tr key={idx} className="hover:bg-gray-50">
-                  <td className="px-4 py-2 whitespace-nowrap">{entry.timestamp}</td>
-                  <td className="px-4 py-2 whitespace-nowrap capitalize">{entry.level}</td>
-                  <td className="px-4 py-2 whitespace-nowrap">{entry.traceId || '-'}</td>
-                  <td className="px-4 py-2">{entry.message}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={[
+            { key: 'timestamp', title: '时间戳', nowrap: true },
+            { key: 'level', title: '级别', nowrap: true, className: 'capitalize' },
+            { key: 'traceId', title: 'Trace ID', nowrap: true, render: entry => entry.traceId || '-' },
+            { key: 'message', title: '消息' },
+          ]}
+          rows={entries}
+          empty="无匹配日志"
+          footer={<TablePager page={page} totalPages={totalPages} onPageChange={setPage} />}
+        />
       )}
 
-      {/* 分页控制 */}
-      <div className="flex justify-center items-center mt-4 space-x-2">
-        <button
-          onClick={() => setPage((p) => p - 1)}
-          disabled={page <= 1}
-          className="flex items-center bg-gray-200 hover:bg-gray-300 text-gray-700 px-3 py-1 rounded disabled:opacity-50"
-        >
-          <ChevronLeft size={16} className="mr-1" />
-          上一页
-        </button>
-        <span>
-          第 {page} / {Math.max(totalPages, 1)} 页
-        </span>
-        <button
-          onClick={() => setPage((p) => p + 1)}
-          disabled={page >= totalPages}
-          className="flex items-center bg-gray-200 hover:bg-gray-300 text-gray-700 px-3 py-1 rounded disabled:opacity-50"
-        >
-          下一页
-          <ChevronRight size={16} className="ml-1" />
-        </button>
-      </div>
     </div>
   );
 }

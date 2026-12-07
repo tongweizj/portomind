@@ -1,32 +1,23 @@
 // src/components/layout/Sidebar.jsx
-// 与 Ardot 设计稿 Component/Sidebar 对齐：
-//   - 宽 232px、底色 #F6F8FA、与主内容用 1px 右边框 #E3E8EE 分隔
-//   - 顶部：紫底白方块 logo + "PortoMind" 文字
-//   - 段标题「总览」灰小字
-//   - 导航项：默认 #5E6B7E，激活态 #EEEDFF 底 + #635BFF 紫文，圆角 8
-//   - 底部：分隔线 + 「退出登录」+ 版本号 v0.9.2 · 自托管
-// 信息架构（FS-asset-price-consolidation）：顶层 8 → 7 项；
-//   原「资产管理」移出导航，收敛为「今日行情」屏内入口；「价格」→「今日行情」+「监控」badge。
-// 信息架构（TASK-044）：顶层 7 → 6 项，交易收拢为组合子资源 ——
-//   「组合管理」改为可展开父项，下挂「组合列表」与「全部交易」；原顶层「交易记录」移除。
-// 信息架构（TASK-050）：顶层 6 → 5 项，「家庭视图」移除（五区块并入 `/portfolios`）。
-// 信息架构（TASK-058 U2 / FS v1.5 `D12`）：顶层 5 → 4 项——「提醒规则」移入顶栏头像下拉；
-//   侧栏不含任何账户入口（无用户名区 / 无账户设置 / 无退出登录），底部只留版本注记。
-// 频道改名（TASK-067）：`/logs` 的可见身份改为「运维中心」（URL 与 tab key 不变）。
+// 3.0 原型（docs/prototypes/3.0/portomind-prototype.html）侧栏：
+//   - 宽 216px、灰底 #E4E4E4；Logo 为蓝底柱状图标 + "PortoMind"
+//   - 顶层 4 项：家庭总览 / 组合管理（可展开子项：组合列表、全部交易）/ 行情数据 / 运维中心
+//   - 图标统一品牌蓝；激活项用中灰底 + 主文字色
+//   - 底部只留分隔线与版本注记，不含任何账户入口（账户/登出唯一入口在顶栏头像下拉，TASK-058 U2）
+// 信息架构沿革：TASK-044 交易收拢为组合子资源；TASK-050 移除「家庭视图」；
+//   TASK-058 U2「提醒规则」移入顶栏头像下拉；TASK-067 `/logs` 改名「运维中心」。
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import {
-  LayoutDashboard, LineChart, Layers, FileText, ChevronRight
+  LayoutGrid, Layers, LineChart, FileText, ChevronRight
 } from 'lucide-react';
 import { ROUTES } from '../../constants/routes';
 import { colors, layout, fontStack, radii } from '../../constants/design-tokens';
 
 // 「组合列表」族：组合增删改查与详情 Tab 都算它的落点。
-// 注意排除 `/portfolios/transactions`（那属于「全部交易」子项）：
-// 该路径第二段是字面量 `transactions`，而下面的正则要求第二段是非空且不含 `/` 的 id，
-// 因此 `/portfolios/transactions` 天然不被命中。
-// TASK-047 M-1：补上 TASK-044 引入的交易写路由族
-//   `/portfolios/:id/transactions/{new,edit/:txId,import}`，否则这些路由侧栏无任何高亮。
+// `/portfolios/transactions`（「全部交易」）第二段是字面量 `transactions`，
+// 下面的正则要求第二段是 id 且后接 `/transactions`，因此天然不被命中。
+// TASK-047 M-1：交易写路由族 `/portfolios/:id/transactions/{new,edit/:txId,import}` 也归组合列表。
 const isPortfolioListPath = (pathname) =>
   pathname === ROUTES.PORTFOLIO_LIST
   || pathname.startsWith('/portfolios/new')
@@ -34,12 +25,10 @@ const isPortfolioListPath = (pathname) =>
   || pathname.startsWith('/portfolios/view')
   || /^\/portfolios\/[^/]+\/transactions/.test(pathname);
 
-// 顶层 4 项（TASK-058 U2）：「提醒规则」已移入顶栏头像下拉，侧栏不再有账户入口。
 // `active` 为显式判定函数，不用 NavLink 的前缀匹配 ——
 // 否则父项 `/portfolios` 会同时高亮「全部交易」等所有子路径。
 const navItems = [
-  // TASK-049：首页承接家庭总资产卡，标签由「Dashboard · 提醒」改为「Dashboard」
-  { to: '/', icon: LayoutDashboard, label: 'Dashboard', active: (p) => p === '/' },
+  { to: '/', icon: LayoutGrid, label: '家庭总览', active: (p) => p === '/' },
   {
     to: ROUTES.PORTFOLIO_LIST,
     icon: Layers,
@@ -49,23 +38,66 @@ const navItems = [
       { to: ROUTES.PORTFOLIO_TX_ALL, label: '全部交易', active: (p) => p === ROUTES.PORTFOLIO_TX_ALL },
     ],
   },
-  { to: '/prices', icon: LineChart, label: '今日行情', badge: '监控', active: (p) => p.startsWith('/prices') },
-  { to: '/logs', icon: FileText, label: '运维中心', active: (p) => p === '/logs' },
+  // 行情数据频道：今日行情 + 标的列表 / 标的详情
+  {
+    to: '/prices',
+    icon: LineChart,
+    label: '行情数据',
+    active: (p) => p.startsWith('/prices') || p.startsWith('/instruments'),
+  },
+  { to: '/logs', icon: FileText, label: '运维中心', active: (p) => p.startsWith('/logs') },
 ];
 
-const itemClass = 'flex items-center gap-3 px-3 py-2 text-sm transition-colors';
+const itemStyle = (isActive) => ({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 12,
+  minHeight: 39,
+  padding: '8px 12px',
+  borderRadius: radii.md,
+  fontSize: 14,
+  fontWeight: isActive ? 600 : 500,
+  color: isActive ? colors.textPrimary : colors.textSecondary,
+  backgroundColor: isActive ? colors.navActive : 'transparent',
+  textDecoration: 'none',
+  transition: 'background-color .15s, color .15s',
+});
+
+function LogoMark() {
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        width: 32,
+        height: 32,
+        borderRadius: radii.md,
+        backgroundColor: colors.brand,
+        color: colors.textInverse,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 17v-4m5 4V9m5 8v-6m5 6V5" />
+      </svg>
+    </div>
+  );
+}
 
 export default function Sidebar() {
   const { pathname } = useLocation();
-  // OQ4 / AC11：展开态**不持久化** —— 仅组件内 useState，不写 localStorage/sessionStorage，
-  // 刷新即回到默认收起态。
+  // OQ4 / AC11：子项默认收起，由 chevron 切换；展开态**不持久化**（仅组件内 useState，
+  // 不写 localStorage/sessionStorage），刷新即回到收起态。
+  // 注：3.0 原型在组合频道内自动展开子项，与 AC11 冲突，此处保留 AC11。
   const [expanded, setExpanded] = useState(false);
 
   return (
     <aside
       style={{
         width: layout.sidebarWidth,
-        backgroundColor: colors.bgPage,
+        backgroundColor: colors.sidebarBg,
         borderRight: `1px solid ${colors.border}`,
         fontFamily: fontStack.sans,
         color: colors.textPrimary,
@@ -73,187 +105,85 @@ export default function Sidebar() {
       className="h-screen fixed top-0 left-0 z-30 flex flex-col"
     >
       {/* Logo 块 */}
-      <div className="flex items-center gap-2 px-6 pt-6 pb-2">
-        <div
-          style={{
-            width: 28,
-            height: 28,
-            backgroundColor: colors.brand,
-            borderRadius: radii.sm,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-          aria-hidden="true"
-        >
-          <span
-            style={{
-              color: colors.textInverse,
-              fontSize: 16,
-              fontWeight: 700,
-              lineHeight: 1,
-            }}
-          >
-            ✦
-          </span>
-        </div>
-        <span
-          style={{
-            fontSize: 18,
-            fontWeight: 700,
-            color: colors.textPrimary,
-            letterSpacing: 0.2,
-          }}
-        >
+      <div className="flex items-center" style={{ gap: 10, padding: '29px 22px 26px' }}>
+        <LogoMark />
+        <span style={{ fontSize: 17, fontWeight: 700, letterSpacing: '-0.04em', color: colors.textPrimary }}>
           PortoMind
         </span>
       </div>
 
-      {/* 段标题：总览 */}
-      <div
-        style={{
-          color: colors.textMuted,
-          fontSize: 12,
-          padding: '20px 24px 8px 24px',
-        }}
-      >
-        总览
-      </div>
-
-      {/* 导航项（5 项，「组合管理」含二级） */}
-      <nav className="flex-1 px-3 space-y-1">
-        {navItems.map(({ to, icon: Icon, label, badge, active, children }) => {
+      <nav aria-label="主导航" className="flex-1 flex flex-col" style={{ padding: '0 13px', gap: 5 }}>
+        {navItems.map(({ to, icon: Icon, label, active, children }) => {
           const childActive = Boolean(children?.some(child => child.active(pathname)));
           const isActive = childActive || Boolean(active?.(pathname));
+          const icon = <Icon size={18} color={colors.brand} strokeWidth={isActive ? 2.2 : 1.8} style={{ flex: '0 0 18px' }} />;
 
-          // 含二级子项的父项：文本区跳落点，右侧 chevron 单独切换展开（设计见 FS §4.1）
-          if (children) {
+          if (!children) {
             return (
-              <div key={label}>
-                <div
-                  className="flex items-center"
-                  style={{
-                    borderRadius: radii.md,
-                    backgroundColor: isActive ? colors.brandSurface : 'transparent',
-                  }}
-                >
-                  <Link
-                    to={to}
-                    aria-current={isActive ? 'page' : undefined}
-                    className={`${itemClass} flex-1 min-w-0 ${isActive ? 'font-semibold' : 'font-medium'}`}
-                    style={{ color: isActive ? colors.brand : colors.textSecondary }}
-                  >
-                    <Icon
-                      size={18}
-                      color={isActive ? colors.brand : colors.textSecondary}
-                      strokeWidth={isActive ? 2.2 : 1.8}
-                    />
-                    <span>{label}</span>
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => setExpanded(value => !value)}
-                    aria-expanded={expanded}
-                    aria-label={expanded ? '收起组合管理' : '展开组合管理'}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      padding: '8px 10px 8px 2px',
-                      display: 'flex',
-                      alignItems: 'center',
-                    }}
-                  >
-                    <ChevronRight
-                      size={16}
-                      color={isActive ? colors.brand : colors.textMuted}
-                      strokeWidth={2}
-                      style={{
-                        transform: expanded ? 'rotate(90deg)' : 'none',
-                        transition: 'transform 0.15s ease',
-                      }}
-                    />
-                  </button>
-                </div>
-
-                {expanded && (
-                  <div className="mt-1 space-y-1">
-                    {children.map(child => (
-                      <Link
-                        key={child.to}
-                        to={child.to}
-                        aria-current={child.active(pathname) ? 'page' : undefined}
-                        className={`flex items-center px-3 py-1.5 text-sm transition-colors ${child.active(pathname) ? 'font-semibold' : 'font-medium'}`}
-                        style={{
-                          borderRadius: radii.md,
-                          paddingLeft: 44,
-                          color: child.active(pathname) ? colors.brand : colors.textSecondary,
-                          backgroundColor: child.active(pathname) ? colors.brandSurface : 'transparent',
-                        }}
-                      >
-                        {child.label}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <Link key={to} to={to} aria-current={isActive ? 'page' : undefined} style={itemStyle(isActive)}>
+                {icon}
+                <span>{label}</span>
+              </Link>
             );
           }
 
+          // 含二级子项的父项：文本区跳落点，右侧 chevron 单独切换展开
           return (
-            <Link
-              key={to}
-              to={to}
-              aria-current={isActive ? 'page' : undefined}
-              className={`${itemClass} ${isActive ? 'font-semibold' : 'font-medium'}`}
-              style={{
-                borderRadius: radii.md,
-                color: isActive ? colors.brand : colors.textSecondary,
-                backgroundColor: isActive ? colors.brandSurface : 'transparent',
-              }}
-            >
-              <Icon
-                size={18}
-                color={isActive ? colors.brand : colors.textSecondary}
-                strokeWidth={isActive ? 2.2 : 1.8}
-              />
-              <span>{label}</span>
-              {badge && (
-                <span
+            <div key={label} className="flex flex-col" style={{ gap: 4 }}>
+              <div className="flex items-center" style={{ ...itemStyle(isActive), padding: 0 }}>
+                <Link
+                  to={to}
+                  style={{ ...itemStyle(isActive), backgroundColor: 'transparent', flex: 1, minWidth: 0 }}
+                >
+                  {icon}
+                  <span>{label}</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setExpanded(value => !value)}
+                  aria-expanded={expanded}
+                  aria-label={expanded ? '收起组合管理' : '展开组合管理'}
                   style={{
-                    marginLeft: 'auto',
-                    fontSize: 10,
-                    lineHeight: 1.6,
-                    padding: '0 7px',
-                    borderRadius: radii.pill,
-                    backgroundColor: isActive ? colors.bgCard : colors.border,
-                    color: isActive ? colors.brand : colors.textSecondary,
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    padding: '8px 10px 8px 2px',
+                    display: 'flex',
+                    alignItems: 'center',
                   }}
                 >
-                  {badge}
-                </span>
-              )}
-            </Link>
+                  <ChevronRight
+                    size={16}
+                    color={colors.textMuted}
+                    strokeWidth={2}
+                    style={{ transform: expanded ? 'rotate(90deg)' : 'none', transition: 'transform 0.15s ease' }}
+                  />
+                </button>
+              </div>
+
+              {expanded && children.map(child => {
+                const on = child.active(pathname);
+                return (
+                  <Link
+                    key={child.to + child.label}
+                    to={child.to}
+                    aria-current={on ? 'page' : undefined}
+                    style={{ ...itemStyle(on), fontSize: 13, paddingLeft: 44 }}
+                  >
+                    {child.label}
+                  </Link>
+                );
+              })}
+            </div>
           );
         })}
       </nav>
 
-      {/* 底部：只保留版本注记（TASK-058 U2：删假「退出登录」，账户/登出唯一入口在顶栏下拉） */}
-      <div className="px-3 pb-4">
-        <div
-          style={{
-            height: 1,
-            backgroundColor: colors.border,
-            margin: '0 12px 12px 12px',
-          }}
-        />
-        <div
-          style={{
-            color: colors.textMuted,
-            fontSize: 12,
-            padding: '8px 16px 0 16px',
-          }}
-        >
+      {/* 底部：只保留版本注记（账户/登出唯一入口在顶栏头像下拉） */}
+      <div style={{ padding: '0 16px 23px' }}>
+        <div style={{ height: 1, backgroundColor: colors.borderStrong, margin: '0 4px 10px' }} />
+        <div className="flex items-center" style={{ gap: 8, color: colors.textMuted, fontSize: 12, padding: '5px 4px 0' }}>
+          <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: colors.brand }} />
           v0.9.2 · 自托管
         </div>
       </div>
