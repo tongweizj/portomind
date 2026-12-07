@@ -261,6 +261,26 @@ test('保存的标的市场与报表不符：重新预览后第 2、3 行仍待�
   assert.equal(data.blocking, true);
 });
 
+// 回归（#109 代码审查）：保存的标的代码正确（NOVA.TO）但币种填错（USD，报表为 CAD）。
+// 修复前该组从「待添加」消失，第 2、3 行只剩逐行 CURRENCY_MISMATCH，没有核对提示。
+test('保存的标的代码正确但币种与报表不符：第 2、3 行仍归入 NOVA 组，提示核对代码、市场和币种，不再提供添加草稿', async (t) => {
+  const { world, sourceAccount } = await freshWorld(t);
+  await saveInstrument('NOVA', 'CA', 'USD');
+  assert.ok(world.assets.some(asset => asset.symbol === 'NOVA.TO' && asset.currency === 'USD'));
+
+  const data = await preview(body({ sourceAccount }));
+  const byId = rowsByExternalId(data);
+  assert.deepEqual(['N01', 'N02'].map(id => byId[id].disposition), ['error', 'error']);
+  const nova = data.instrumentIssues.find(issue => issue.rawSymbol === 'NOVA');
+  assert.ok(nova, 'NOVA 组仍列出');
+  assert.deepEqual([nova.kind, nova.market, nova.currency, nova.rowNumbers], ['missing', 'CA', 'CAD', [2, 3]]);
+  assert.equal(byId.N01.instrumentKey, nova.key);
+  assert.match(nova.reason, /NOVA\.TO（CA · USD）/);
+  assert.match(nova.reason, /核对代码、市场和币种/);
+  assert.equal(nova.createDraft, null, '同一存储代码已存在，再添加会重复：应修正已保存的标的');
+  assert.equal(data.blocking, true);
+});
+
 /** U01 单价更正走现有决议流程：指定更新旧流水（唯一候选）。rowKey 在重新预览间稳定。 */
 function updateU01(data) {
   return { [rowsByExternalId(data).U01.rowKey]: { action: 'update' } };
