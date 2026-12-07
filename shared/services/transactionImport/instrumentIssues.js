@@ -11,6 +11,7 @@ const { visibleQuery } = require('../transaction/visibility');
 const { ASSET_MARKETS } = require('../../constants/asset.constants');
 const { toStorageSymbol, marketFromSuffix, normalizeSymbol, baseSymbol } = require('../../utils/symbol');
 const { symbolMapKeyOf } = require('./input');
+const { tradingCurrencyOf } = require('./common');
 
 // 报表标的本身的问题；ASSET_INACTIVE / CURRENCY_MISMATCH 只在用户选择的标的不符时归组（请用户改选）。
 // 例外：报表给出市场、按报表代码派生的标的已存在但币种不符（多为保存时币种填错），按待添加组提示核对。
@@ -30,7 +31,7 @@ function groupOf(row) {
   const mapped = Boolean(c.mappedFrom);
   const rawSymbol = normalizeSymbol(mapped ? c.mappedFrom : c.rawSymbol);
   const market = (mapped ? c.reportMarket : c.market) || marketFromSuffix(rawSymbol) || null;
-  const currency = c.listingCurrency || c.cashCurrency || null;
+  const currency = tradingCurrencyOf(c);
   const kind = !mapped && ['ASSET_NOT_FOUND', 'CURRENCY_MISMATCH'].includes(row.code) ? 'missing' : 'match';
   return {
     key: row.symbolMapKey || symbolMapKeyOf(c),
