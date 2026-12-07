@@ -10,7 +10,7 @@ const {
 const standardCsv = require('./standardCsv');
 const wealthsimpleCsv = require('./wealthsimpleCsv');
 const questradeXlsx = require('./questradeXlsx');
-const { businessError, markReview } = require('./common');
+const { businessError, markReview, tradingCurrencyOf } = require('./common');
 
 // 格式 → 解析器。解析器契约：(content, { mapping, defaultTimeZone }) → { headers, mapping, rows, missingColumns? }
 // （可返回 Promise）。文本格式 content 为字符串；二进制格式（BINARY_IMPORT_FORMATS，如 Questrade XLSX）为 Buffer。
@@ -47,7 +47,7 @@ const SYMBOL_MAP_REASONS = Object.freeze({
 
 function symbolMapKeyOf(candidate) {
   const symbol = String(candidate.rawSymbol || '').trim().toUpperCase();
-  const currency = candidate.listingCurrency || candidate.cashCurrency || '';
+  const currency = tradingCurrencyOf(candidate) || '';
   return candidate.market ? `${symbol}@${candidate.market}@${currency}` : `${symbol}@${currency}`;
 }
 

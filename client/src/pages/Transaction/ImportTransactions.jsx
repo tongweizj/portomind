@@ -13,7 +13,7 @@
 //   - #112：标题行操作组（重新预览 / 确认导入 / 取消导入，提交后「查看交易记录」）。「确认导入」只认最新一次成功预览：
 //     选择或添加标的后、重新预览进行中或失败时均不可提交；失败可重试，文件、设置与本批选择保留。
 //     「取消导入」在提交前任何状态可用：回到组合「交易记录」，本批预览与手动选择随页面卸载丢弃（服务端不持有批次）。
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { Upload, Download, RefreshCw, ExternalLink, X } from 'lucide-react';
 import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
@@ -21,7 +21,7 @@ import { usePortfolio } from '../../hooks/usePortfolio';
 import { SOURCE_BROKERS, TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { ROUTES } from '../../constants/routes';
 import { getApiErrorMessage } from '../../services/api.client';
-import { createImportRunId, subscribeInstrumentSaved } from '../../services/importInstrumentChannel';
+import { createImportRunId, subscribeInstrumentSaved } from '../../utils/importInstrumentChannel';
 import { downloadImportTemplate } from '../../services/transactionImport.service';
 import {
   useDiscardStagedTransfer,
@@ -33,6 +33,7 @@ import {
 } from '../../hooks/useTransactionImport';
 import ImportMatchResolution from './ImportMatchResolution';
 import ImportInstrumentIssues from './ImportInstrumentIssues';
+import { useInstrumentSelections } from '../../hooks/useInstrumentSelections';
 import { DataTable } from '../../components/DataTable';
 import { formatShareChange, formatSplitRatio } from '../../utils/splitDisplay';
 import ImportTransferResolution from './ImportTransferResolution';
@@ -46,6 +47,20 @@ const DISPOSITION_STYLES = {
   add: 'text-emerald-700', update: 'text-blue-700', skip: 'text-gray-500', stage: 'text-indigo-700',
   review: 'text-amber-700', error: 'text-red-700', deferred: 'text-gray-500',
 };
+// 批次概要的处置计数：服务端 counts 的全部处置（IMPORT_DISPOSITIONS），为 0 也显示
+const PREVIEW_COUNT_KEYS = ['add', 'update', 'stage', 'skip', 'review', 'error'];
+
+// 批次概要状态句：始终给出各处置的预计结果；有错误或待核对时先说明，并提示处理后重新预览
+function describeBatch(counts) {
+  const planned = `预计新增 ${counts.add ?? 0} 行、更新 ${counts.update ?? 0} 行、暂存待配对 ${counts.stage ?? 0} 行、跳过 ${counts.skip ?? 0} 行`;
+  const pending = [
+    counts.error ? `${counts.error} 行存在错误` : null,
+    counts.review ? `${counts.review} 行待核对` : null,
+  ].filter(Boolean);
+  if (!pending.length) return `${planned}。请核对后确认导入。`;
+  return `${pending.join('，')}；${planned}（不含待处理行）。处理后重新预览，再确认整批导入。`;
+}
+
 // 导入格式的取值、哪些格式按二进制（base64）上传、可选时区都以服务端 GET /transactions/import/format 为准
 // （formats / binaryFormats / timeZoneChoices，代码审查 T4）；这里只有展示名与新建来源账户时的默认券商。
 // 原格式（非 standard）由服务端自带列识别，不做列映射。
@@ -120,16 +135,11 @@ export default function ImportTransactions() {
   const [mapping, setMapping] = useState(null);
   const [accountSelector, setAccountSelector] = useState('');
   const [resolutions, setResolutions] = useState({});
-  // TASK-102 / #110：本批手动选择的标的（键为服务端给出的 instrumentIssues[].key = symbolMapKey）。
-  // 只存于页面 state：换文件 / 换格式即清空，新批次不沿用。
-  const [symbolMap, setSymbolMap] = useState({});
-  // 最近一次成功预览所用的选择（判断「已修改，请重新预览」）、所选标的的展示信息、出现过的待匹配组
-  const [appliedSymbolMap, setAppliedSymbolMap] = useState({});
-  const [selectedAssets, setSelectedAssets] = useState({});
-  const [knownMatchGroups, setKnownMatchGroups] = useState({});
-  // #111：本页实例标识（区分多个导入页）与已在添加页保存、尚未重新预览的组（键为 instrumentIssues[].key）
+  // TASK-102 / #110 / #111：本批标的选择与「已保存 · 待重新预览」标记（只存于页面 state，见 hook 注释）
+  const instruments = useInstrumentSelections();
+  const { symbolMap, markSaved } = instruments;
+  // #111：本页实例标识（区分多个导入页）
   const [importRunId] = useState(createImportRunId);
-  const [savedInstruments, setSavedInstruments] = useState({});
   const [addNotice, setAddNotice] = useState(null);
   const [rowFilter, setRowFilter] = useState('all');
   const [preview, setPreview] = useState(null);
@@ -140,6 +150,10 @@ export default function ImportTransactions() {
   const { data: stagedTransfers = [] } = useStagedTransfers();
   const discardStaged = useDiscardStagedTransfer();
   const previewMutation = useImportPreview();
+  // 输入修订号：任何使预览失效的变化（输入、选择、添加页保存通知）都递增。预览请求记下发起时的修订号，
+  // 只有发起后没有新变化的那次预览才能清除失效与「待重新预览」标记；previewSeq 让过期的响应直接作废。
+  const revisionRef = useRef(0);
+  const previewSeqRef = useRef(0);
   const commitMutation = useImportCommit();
 
   // 已有来源账户时默认选择第一个（只在首次加载到列表时）
@@ -153,14 +167,15 @@ export default function ImportTransactions() {
 
   // #111：接收添加页的保存通知；只更新展示，是否匹配以重新预览时服务端判定为准
   useEffect(() => subscribeInstrumentSaved(importRunId, (message) => {
-    setSavedInstruments(current => ({ ...current, [message.key]: message }));
+    revisionRef.current += 1;
+    markSaved(message, revisionRef.current);
     // #112：目录已变化，先前预览不能再用于提交（无预览时 stale 无影响；成功预览会清除）
     setStale(true);
     setAddNotice({ tone: 'success', text: `已保存 ${message.symbol}。可以继续添加其他标的，或点击「重新预览」。` });
-  }), [importRunId]);
+  }), [importRunId, markSaved]);
 
   // 任一输入变化 → 预览失效（必须重新预览才能确认）
-  const invalidate = () => { if (preview) setStale(true); setResult(null); };
+  const invalidate = () => { revisionRef.current += 1; if (preview) setStale(true); setResult(null); };
 
   const sourceAccount = useMemo(() => {
     if (sourceMode === 'existing') return alias.trim() ? { id: sourceId, alias: alias.trim() } : { id: sourceId };
@@ -191,11 +206,7 @@ export default function ImportTransactions() {
   });
 
   const resetSelections = () => {
-    setSymbolMap({});
-    setAppliedSymbolMap({});
-    setSelectedAssets({});
-    setKnownMatchGroups({});
-    setSavedInstruments({});
+    instruments.reset();
     setAddNotice(null);
   };
 
@@ -205,6 +216,8 @@ export default function ImportTransactions() {
     const reader = new FileReader();
     reader.onload = () => {
       const bytes = new Uint8Array(reader.result || new ArrayBuffer(0));
+      revisionRef.current += 1;
+      previewSeqRef.current += 1; // 换文件：进行中的预览结果作废
       setFile({ name: picked.name, text: new TextDecoder('utf-8').decode(bytes), base64: toBase64(bytes) });
       resetSelections();
       setMapping(null);
@@ -214,6 +227,7 @@ export default function ImportTransactions() {
       setStale(false);
       setResult(null);
       setError('');
+      setLoading(false);
     };
     reader.readAsArrayBuffer(picked);
   };
@@ -226,25 +240,26 @@ export default function ImportTransactions() {
     setResult(null);
     // #112：重新预览一开始旧预览即失效；失败时保持失效（不可提交），成功才恢复
     if (preview) setStale(true);
+    const startRevision = revisionRef.current;
+    const seq = ++previewSeqRef.current;
     try {
       const payload = buildPayload(overrides);
       const data = await previewMutation.mutateAsync(payload);
+      if (seq !== previewSeqRef.current) return; // 已有更新的预览请求或已换文件
+      const changedSince = revisionRef.current !== startRevision;
       setPreview(data);
-      setAppliedSymbolMap(payload.symbolMap || {});
-      setKnownMatchGroups(current => ({
-        ...current,
-        ...Object.fromEntries((data.instrumentIssues || []).filter(group => group.kind === 'match').map(group => [group.key, group])),
-      }));
       setMapping(data.mapping);
       setAccountSelector(data.accountSelector || '');
-      // 已保存的标的已由本次预览按当前目录重新判定：「待重新预览」标记随之清除
-      setSavedInstruments({});
-      setAddNotice(null);
-      setStale(false);
+      // 发起本次预览前保存的标的已由本次预览按当前目录重新判定：其「待重新预览」标记随之清除；
+      // 预览进行中才到达的保存通知（或期间改了输入 / 选择）不在本次结果内，标记与失效状态保留
+      instruments.applyPreview(data, payload.symbolMap, startRevision);
+      if (!changedSince) setAddNotice(null);
+      setStale(changedSince);
     } catch (err) {
+      if (seq !== previewSeqRef.current) return;
       setError(`${getApiErrorMessage(err, '预览失败')}。原文件、设置和已选匹配均已保留，可点击「${preview ? '重新预览' : '生成预览'}」重试。`);
     } finally {
-      setLoading(false);
+      if (seq === previewSeqRef.current) setLoading(false);
     }
   };
 
@@ -301,12 +316,7 @@ export default function ImportTransactions() {
 
   // #110：为一组报表标的选择已有标的（候选或搜索结果）；asset 为 null 表示清除选择
   const selectInstrument = (key, asset) => {
-    setSymbolMap(current => {
-      const next = { ...current };
-      if (asset) next[key] = asset.symbol; else delete next[key];
-      return next;
-    });
-    setSelectedAssets(current => ({ ...current, [key]: asset }));
+    instruments.select(key, asset);
     invalidate();
   };
 
@@ -328,7 +338,7 @@ export default function ImportTransactions() {
   };
 
   const renderMissingAction = (group) => {
-    const saved = savedInstruments[group.key];
+    const saved = instruments.savedInstruments[group.key];
     return (
       <div className="flex flex-wrap items-center gap-3">
         {saved && (
@@ -352,19 +362,16 @@ export default function ImportTransactions() {
   );
   const columnOptions = format?.columns || [];
   const canCommit = Boolean(preview && !stale && !preview.blocking && !loading);
-  // #112：结束本批（不写账本）。已保存到标的管理的标的不受影响
-  const cancelImport = () => navigate(ROUTES.PORTFOLIO_TX_TAB(portfolioId));
-  const backToTransactions = cancelImport;
+  // #112：回到组合「交易记录」。提交前即「取消导入」：结束本批（不写账本），已保存到标的管理的标的不受影响
+  const goToTransactions = () => navigate(ROUTES.PORTFOLIO_TX_TAB(portfolioId));
   const commitHint = !preview ? null
     : loading ? '处理中…'
       : stale && !result ? '预览已失效，请先重新预览'
         : preview.blocking && !result ? '存在待处理项，整批不可提交'
           : null;
   const instrumentIssues = preview?.instrumentIssues || [];
-  const issueKeys = new Set(instrumentIssues.map(group => group.key));
   // 已按本批选择匹配成功的组：保留展示，便于核对或改选
-  const matchedGroups = Object.values(knownMatchGroups)
-    .filter(group => !issueKeys.has(group.key) && appliedSymbolMap[group.key]);
+  const matchedGroups = instruments.matchedGroupsOf(instrumentIssues);
   const pendingCount = preview ? (preview.counts.error || 0) + (preview.counts.review || 0) : 0;
   const visibleRows = (preview?.rows || [])
     .filter(row => rowFilter === 'all' || row.disposition === 'error' || row.disposition === 'review');
@@ -559,7 +566,7 @@ export default function ImportTransactions() {
             </Button>
           )}
           {result ? (
-            <Button variant="primary" onClick={backToTransactions}>查看交易记录 →</Button>
+            <Button variant="primary" onClick={goToTransactions}>查看交易记录 →</Button>
           ) : (
             <>
               {preview && (
@@ -568,7 +575,7 @@ export default function ImportTransactions() {
                   {loading ? '处理中…' : '确认导入'}
                 </Button>
               )}
-              <Button onClick={cancelImport} disabled={commitMutation.isPending}
+              <Button onClick={goToTransactions} disabled={commitMutation.isPending}
                 icon={<X className="h-4 w-4" aria-hidden="true" />}>
                 取消导入
               </Button>
@@ -721,9 +728,7 @@ export default function ImportTransactions() {
             </div>
           </div>
           <p className="text-sm text-gray-700">
-            {pendingCount > 0
-              ? `${preview.counts.error ? `${preview.counts.error} 行存在错误` : ''}${preview.counts.error && preview.counts.review ? '，' : ''}${preview.counts.review ? `${preview.counts.review} 行待核对` : ''}。处理后重新预览，再确认整批导入。`
-              : `预计新增 ${preview.counts.add} 行、更新 ${preview.counts.update} 行。请核对后确认导入。`}
+            {describeBatch(preview.counts)}
           </p>
 
           {preview.accounts.length > 1 && (
@@ -761,7 +766,7 @@ export default function ImportTransactions() {
           )}
 
           <div className="flex flex-wrap gap-4 text-sm">
-            {['add', 'update', 'stage', 'skip', 'review', 'error'].map(key => (
+            {PREVIEW_COUNT_KEYS.map(key => (
               <span key={key} className={DISPOSITION_STYLES[key]}>{DISPOSITION_LABELS[key]} {preview.counts[key] ?? 0}</span>
             ))}
           </div>
@@ -783,8 +788,8 @@ export default function ImportTransactions() {
             issues={instrumentIssues}
             matchedGroups={matchedGroups}
             symbolMap={symbolMap}
-            appliedSymbolMap={appliedSymbolMap}
-            selectedAssets={selectedAssets}
+            appliedSymbolMap={instruments.appliedSymbolMap}
+            selectedAssets={instruments.selectedAssets}
             onSelect={selectInstrument}
             disabled={loading || Boolean(result)}
           />
@@ -841,16 +846,6 @@ export default function ImportTransactions() {
             </div>
           )}
 
-          {!result && (
-            <div className="flex items-center gap-3">
-              <Button variant="primary" onClick={handleCommit} disabled={!canCommit}
-                icon={<Upload className="h-4 w-4" aria-hidden="true" />}>
-                {loading ? '处理中…' : '确认导入'}
-              </Button>
-              {commitHint && <span className="text-sm text-amber-800">{commitHint}</span>}
-            </div>
-          )}
-
           {result && (
             <div className="rounded bg-gray-50 p-4 text-sm space-y-1">
               <p className="font-medium text-gray-800">当次导入结果</p>
@@ -861,7 +856,7 @@ export default function ImportTransactions() {
                 </p>
               )}
               {result.deferred > 0 && <p className="text-blue-800">尚有 {result.deferred} 条留待下一批：请点击「重新预览」继续。</p>}
-              <Button variant="link" onClick={backToTransactions} className="mt-2">查看交易记录 →</Button>
+              <Button variant="link" onClick={goToTransactions} className="mt-2">查看交易记录 →</Button>
             </div>
           )}
         </Card>

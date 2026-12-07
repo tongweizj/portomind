@@ -1,7 +1,8 @@
 // 流水导入各模块共用的小工具（代码审查 T2：此前在 index / commit / transfers / matching / pairing 各有一份）。
 // - businessError：带 HTTP status / code（/ details）的业务错误，由 server 统一归一；
 // - sha256：字符串原样、其他值 JSON 序列化后取摘要（previewToken、rawHash、划转组号共用）；
-// - markError / markReview / markSkip：设置预览行的处置（disposition）与原因，处置取值见 IMPORT_DISPOSITIONS。
+// - markError / markReview / markSkip：设置预览行的处置（disposition）与原因，处置取值见 IMPORT_DISPOSITIONS；
+// - tradingCurrencyOf：候选行的证券交易币种（报表给出的 listingCurrency，否则现金币种），无则 null。
 
 const crypto = require('crypto');
 
@@ -36,4 +37,8 @@ function markSkip(row, code, reason) {
   row.reason = reason;
 }
 
-module.exports = { businessError, sha256, markError, markReview, markSkip };
+function tradingCurrencyOf(candidate) {
+  return candidate.listingCurrency || candidate.cashCurrency || null;
+}
+
+module.exports = { businessError, sha256, markError, markReview, markSkip, tradingCurrencyOf };
