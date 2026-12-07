@@ -46,6 +46,20 @@ const DISPOSITION_STYLES = {
   add: 'text-emerald-700', update: 'text-blue-700', skip: 'text-gray-500', stage: 'text-indigo-700',
   review: 'text-amber-700', error: 'text-red-700', deferred: 'text-gray-500',
 };
+// 批次概要的处置计数：服务端 counts 的全部处置（IMPORT_DISPOSITIONS），为 0 也显示
+const PREVIEW_COUNT_KEYS = ['add', 'update', 'stage', 'skip', 'review', 'error'];
+
+// 批次概要状态句：始终给出各处置的预计结果；有错误或待核对时先说明，并提示处理后重新预览
+function describeBatch(counts) {
+  const planned = `预计新增 ${counts.add ?? 0} 行、更新 ${counts.update ?? 0} 行、暂存待配对 ${counts.stage ?? 0} 行、跳过 ${counts.skip ?? 0} 行`;
+  const pending = [
+    counts.error ? `${counts.error} 行存在错误` : null,
+    counts.review ? `${counts.review} 行待核对` : null,
+  ].filter(Boolean);
+  if (!pending.length) return `${planned}。请核对后确认导入。`;
+  return `${pending.join('，')}；${planned}（不含待处理行）。处理后重新预览，再确认整批导入。`;
+}
+
 // 导入格式的取值、哪些格式按二进制（base64）上传、可选时区都以服务端 GET /transactions/import/format 为准
 // （formats / binaryFormats / timeZoneChoices，代码审查 T4）；这里只有展示名与新建来源账户时的默认券商。
 // 原格式（非 standard）由服务端自带列识别，不做列映射。
@@ -736,9 +750,7 @@ export default function ImportTransactions() {
             </div>
           </div>
           <p className="text-sm text-gray-700">
-            {pendingCount > 0
-              ? `${preview.counts.error ? `${preview.counts.error} 行存在错误` : ''}${preview.counts.error && preview.counts.review ? '，' : ''}${preview.counts.review ? `${preview.counts.review} 行待核对` : ''}。处理后重新预览，再确认整批导入。`
-              : `预计新增 ${preview.counts.add} 行、更新 ${preview.counts.update} 行。请核对后确认导入。`}
+            {describeBatch(preview.counts)}
           </p>
 
           {preview.accounts.length > 1 && (
@@ -776,7 +788,7 @@ export default function ImportTransactions() {
           )}
 
           <div className="flex flex-wrap gap-4 text-sm">
-            {['add', 'update', 'stage', 'skip', 'review', 'error'].map(key => (
+            {PREVIEW_COUNT_KEYS.map(key => (
               <span key={key} className={DISPOSITION_STYLES[key]}>{DISPOSITION_LABELS[key]} {preview.counts[key] ?? 0}</span>
             ))}
           </div>
