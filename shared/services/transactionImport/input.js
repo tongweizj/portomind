@@ -10,7 +10,7 @@ const {
 const standardCsv = require('./standardCsv');
 const wealthsimpleCsv = require('./wealthsimpleCsv');
 const questradeXlsx = require('./questradeXlsx');
-const { businessError, markReview } = require('./common');
+const { businessError, markReview, tradingCurrencyOf } = require('./common');
 
 // 格式 → 解析器。解析器契约：(content, { mapping, defaultTimeZone }) → { headers, mapping, rows, missingColumns? }
 // （可返回 Promise）。文本格式 content 为字符串；二进制格式（BINARY_IMPORT_FORMATS，如 Questrade XLSX）为 Buffer。
@@ -37,7 +37,8 @@ function decodeFile(file, format) {
   return { content: text, name };
 }
 
-// 代码映射（#102）：报表代码 → 资产库存储代码（带市场后缀）。键为「代码@币种」（优先）或「代码」。
+// 代码映射（#102）：报表代码 → 资产库存储代码（带市场后缀）。键为「代码@币种」（优先）或「代码」；
+// 报表给出市场时键为「代码@市场@币种」（#110：同码同币种不同市场分组处理，选择互不串用）。
 // 内部代码与跨币种划转的转入端（candidate.symbolMapRequired）没有映射时进入待核对，不猜。
 const SYMBOL_MAP_REASONS = Object.freeze({
   INTERNAL_CODE: '报表使用券商内部证券代码，无法对应资产库代码',
@@ -45,7 +46,9 @@ const SYMBOL_MAP_REASONS = Object.freeze({
 });
 
 function symbolMapKeyOf(candidate) {
-  return `${String(candidate.rawSymbol || '').trim().toUpperCase()}@${candidate.listingCurrency || candidate.cashCurrency || ''}`;
+  const symbol = String(candidate.rawSymbol || '').trim().toUpperCase();
+  const currency = tradingCurrencyOf(candidate) || '';
+  return candidate.market ? `${symbol}@${candidate.market}@${currency}` : `${symbol}@${currency}`;
 }
 
 function applySymbolMap(rows, symbolMap) {
@@ -55,6 +58,7 @@ function applySymbolMap(rows, symbolMap) {
     const mapped = symbolMap[key] ?? symbolMap[key.split('@')[0]];
     if (mapped) {
       row.candidate.mappedFrom = row.candidate.rawSymbol;
+      row.candidate.reportMarket = row.candidate.market || null;
       row.candidate.rawSymbol = mapped;
       row.candidate.market = null;
       row.candidate.marketCandidates = null;
@@ -104,4 +108,4 @@ function validateInput(input) {
   return format;
 }
 
-module.exports = { PARSERS, decodeFile, applySymbolMap, validateInput };
+module.exports = { PARSERS, decodeFile, applySymbolMap, symbolMapKeyOf, validateInput };

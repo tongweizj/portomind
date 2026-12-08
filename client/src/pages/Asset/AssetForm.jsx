@@ -1,31 +1,87 @@
 // ✅ 文件：src/pages/AssetForm.jsx
+// #111：新建时可由 query 预填 symbol / market / currency。from=import（导入预览「去添加」在新标签页打开）时，
+// 保存后不跳转：显示已保存的完整代码与「切回导入页重新预览」提示，并通知导入页（importInstrumentChannel）。
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { createAsset, getAssetById, updateAsset } from '../../services/asset.service';
 import { getApiErrorMessage } from '../../services/api.client';
-import { ASSET_TYPES, ASSET_CLASSES, ASSET_MARKETS, ASSET_CURRENCIES } from '../../constants/enums';
+import { ASSET_TYPES, ASSET_CLASSES, ASSET_MARKETS, ASSET_CURRENCIES, MARKET_LABELS } from '../../constants/enums';
+import { ROUTES } from '../../constants/routes';
 import { launchDateValue } from './launchDate';
 import { CRON_STATUS_QUERY_KEY } from '../../hooks/useCronStatus';
-import { Button, Card, Input, Select } from '../../components/ui';
+import { Banner, Button, Card, Input, Select } from '../../components/ui';
+import { notifyInstrumentSaved } from '../../utils/importInstrumentChannel';
+
+const MARKET_VALUES = new Set(ASSET_MARKETS.map(option => option.value));
+const CURRENCY_VALUES = new Set(ASSET_CURRENCIES.map(option => option.value));
+
+// 只接受合法枚举值；非法或缺失的预填项回落到默认值（从导入打开时为空、必选，由用户在表单中选择）
+function readPrefill(searchParams) {
+  const symbol = (searchParams.get('symbol') || '').trim();
+  const market = searchParams.get('market');
+  const currency = searchParams.get('currency');
+  return {
+    ...(symbol ? { symbol } : {}),
+    ...(MARKET_VALUES.has(market) ? { market } : {}),
+    ...(CURRENCY_VALUES.has(currency) ? { currency } : {}),
+  };
+}
+
+// 导入页的回传上下文：run 区分导入页实例，key 为标的分组键
+function readImportContext(searchParams) {
+  if (searchParams.get('from') !== 'import') return null;
+  const run = searchParams.get('run');
+  const key = searchParams.get('key');
+  return run && key ? { run, key, rows: searchParams.get('rows') } : null;
+}
+
+function ImportSavedPanel({ saved }) {
+  const [closeFailed, setCloseFailed] = useState(false);
+  const closeTab = () => {
+    window.close();
+    // 浏览器拒绝关闭时（如本页非脚本打开）留在本页并提示
+    setTimeout(() => setCloseFailed(!window.closed), 200);
+  };
+  return (
+    <Card bodyClassName="space-y-3">
+      <Banner tone="success" title={`已保存 ${saved.symbol}`}>
+        关闭此标签页或切回导入页，点击「重新预览」后该标的才会应用到导入流水。
+      </Banner>
+      <div className="text-sm text-gray-700">
+        {[saved.name, MARKET_LABELS[saved.market] || saved.market, saved.currency].filter(Boolean).join(' · ')}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" onClick={closeTab}>关闭此标签页</Button>
+        {saved._id && <Button to={ROUTES.ASSET_DETAIL(saved._id)}>查看标的</Button>}
+      </div>
+      {closeFailed && <p className="text-sm text-amber-700">浏览器未允许关闭此标签页，可以直接切回原来的导入标签页。</p>}
+    </Card>
+  );
+}
 
 export default function AssetForm() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { id } = useParams();
   const isEdit = !!id;
+  const [searchParams] = useSearchParams();
+  const importContext = isEdit ? null : readImportContext(searchParams);
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useState(() => ({
     symbol: '',
     name: '',
-    market: 'US',
-    currency: 'USD',
+    // 从导入预览打开时报表未给出的市场 / 币种留空必选，由用户选择，不默认成美国 / USD
+    market: importContext ? '' : 'US',
+    currency: importContext ? '' : 'USD',
     type: 'stock',
     assetClass: '',
     tags: '',
     active: true,
-    watchlist: false
-  });
+    watchlist: false,
+    ...(isEdit ? {} : readPrefill(searchParams))
+  }));
+  const [savedForImport, setSavedForImport] = useState(null);
   const [launchDate, setLaunchDate] = useState('');
   const [originalLaunchDate, setOriginalLaunchDate] = useState('');
   const [error, setError] = useState(null);
@@ -59,20 +115,41 @@ export default function AssetForm() {
     const dateChanged = launchDate !== originalLaunchDate;
     if (dateChanged) submitData.launchDate = launchDate || null;
     try {
-      if (isEdit) await updateAsset(id, submitData);
-      else await createAsset(submitData);
+      const saved = isEdit ? await updateAsset(id, submitData) : await createAsset(submitData);
       if (isEdit && dateChanged) {
         await queryClient.invalidateQueries({ queryKey: CRON_STATUS_QUERY_KEY, refetchType: 'all' });
       }
-      navigate('/instruments');
+      if (importContext) {
+        // 从导入预览打开：留在本页提示返回导入页；只通知展示信息，是否匹配仍由重新预览判定
+        const { run, key } = importContext;
+        notifyInstrumentSaved({ run, key, symbol: saved.symbol, market: saved.market, currency: saved.currency });
+        setSavedForImport(saved);
+        return;
+      }
+      navigate(ROUTES.ASSET_LIST);
     } catch (err) {
       console.error('Error saving asset:', err);
       setError(getApiErrorMessage(err, '保存标的失败'));
     }
   };
 
+  if (savedForImport) {
+    return (
+      <div className="max-w-xl mx-auto space-y-6">
+        <ImportSavedPanel saved={savedForImport} />
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-xl mx-auto space-y-6">
+      {importContext && (
+        <Banner tone="info" title="添加导入报表中的标的">
+          已带入报表代码、市场和证券交易币种（报表未提供的需手动选择），请核对并补全其余字段。
+          {importContext.rows ? `影响报表第 ${importContext.rows} 行。` : ''}
+          保存后切回导入标签页点击「重新预览」；不保存直接关闭本页，该标的仍待添加。
+        </Banner>
+      )}
       <Card as="form" bodyClassName="space-y-4" onSubmit={handleSubmit}>
         <div>
           <label className="block text-sm text-gray-700 mb-1">代码</label>
@@ -102,7 +179,9 @@ export default function AssetForm() {
             name="market"
             value={form.market}
             onChange={handleChange}
+            required
           >
+            {!form.market && <option value="" disabled>请选择市场</option>}
             {ASSET_MARKETS.map(option => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
@@ -115,7 +194,9 @@ export default function AssetForm() {
             name="currency"
             value={form.currency}
             onChange={handleChange}
+            required
           >
+            {!form.currency && <option value="" disabled>请选择币种</option>}
             {ASSET_CURRENCIES.map(option => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}

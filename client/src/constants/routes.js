@@ -3,7 +3,11 @@ export const ROUTE_PATTERNS = Object.freeze({
   LOGIN: '/login',
   ACCOUNT: '/account',
   ACCOUNT_USERS: '/account/users',
+  ASSET_LIST: '/instruments',
   ASSET_INTEGRITY: '/instruments/incomplete',
+  ASSET_NEW: '/instruments/new',
+  ASSET_EDIT: '/instruments/edit/:id',
+  ASSET_DETAIL: '/instruments/:id',
   PORTFOLIO_LIST: '/portfolios',
   PORTFOLIO_NEW: '/portfolios/new',
   // ⚠️ 路由歧义约束（TASK-044 / FS §4.2 / AC4）：
@@ -36,5 +40,14 @@ export const ROUTES = Object.freeze({
   PORTFOLIO_TX_TAB: id => `/portfolios/view/${id}/transactions`,
   PORTFOLIO_VIEW: id => `/portfolios/view/${id}/basic`,
   PORTFOLIO_TAB: (id, tab) => `/portfolios/view/${id}/${tab}`,
-  PORTFOLIO_EDIT: id => `/portfolios/edit/${id}`
+  PORTFOLIO_EDIT: id => `/portfolios/edit/${id}`,
+  ASSET_LIST: ROUTE_PATTERNS.ASSET_LIST,
+  ASSET_EDIT: id => `/instruments/edit/${id}`,
+  ASSET_DETAIL: id => `/instruments/${id}`,
+  // 新建标的；prefill 中非空的字段作为 query 预填（#111：导入预览「去添加」带 symbol / market / currency，
+  // 以及回传导入页所需的 from=import、run、key）
+  ASSET_NEW: (prefill = {}) => {
+    const query = new URLSearchParams(Object.entries(prefill).filter(([, value]) => value != null && value !== '')).toString();
+    return query ? `${ROUTE_PATTERNS.ASSET_NEW}?${query}` : ROUTE_PATTERNS.ASSET_NEW;
+  }
 });
