@@ -47,6 +47,9 @@ const DISPOSITION_STYLES = {
   add: 'text-emerald-700', update: 'text-blue-700', skip: 'text-gray-500', stage: 'text-indigo-700',
   review: 'text-amber-700', error: 'text-red-700', deferred: 'text-gray-500',
 };
+// 交互稿面板标题与表单字段标签（标签在上、控件在下）
+const PANEL_TITLE = 'text-[17px] font-bold text-gray-900';
+const FIELD_LABEL = 'grid gap-1 text-sm font-semibold text-gray-800';
 // 批次概要的处置计数：服务端 counts 的全部处置（IMPORT_DISPOSITIONS），为 0 也显示
 const PREVIEW_COUNT_KEYS = ['add', 'update', 'stage', 'skip', 'review', 'error'];
 
@@ -340,19 +343,16 @@ export default function ImportTransactions() {
   const renderMissingAction = (group) => {
     const saved = instruments.savedInstruments[group.key];
     return (
-      <div className="flex flex-wrap items-center gap-3">
-        {saved && (
-          <span className="text-sm text-emerald-700">已保存 {saved.symbol} · 待重新预览</span>
-        )}
+      <>
         {group.createDraft && (
-          <Button size="sm" variant={saved ? 'link' : 'default'} disabled={loading || Boolean(result)}
+          <Button size="sm" variant={saved ? 'link' : 'primary'} disabled={loading || Boolean(result)}
             icon={<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />}
             aria-label={`去添加 ${group.rawSymbol}（新标签页）`}
             onClick={() => openAddInstrument(group)}>
             {saved ? '重新打开添加页' : `去添加 ${group.rawSymbol}`}
           </Button>
         )}
-      </div>
+      </>
     );
   };
 
@@ -376,11 +376,11 @@ export default function ImportTransactions() {
   const visibleRows = (preview?.rows || [])
     .filter(row => rowFilter === 'all' || row.disposition === 'error' || row.disposition === 'review');
 
-  // 预览表列定义（TASK-093 导入预览；DataTable 统一表格样式）
+  // 预览表列定义（TASK-093 导入预览；DataTable 统一表格样式）。前 8 列按交互稿顺序：报表行 → 交易日 → 报表代码 → 匹配标的 → 类型 → 数量 → 单价 → 处置
   const previewColumns = [
     {
       key: 'rowNumber',
-      title: '行号',
+      title: '报表行',
       nowrap: true,
       cellTitle: ({ row }) => row.rowNumberKind === 'original' ? '原报表行号' : '上传文件行号',
       render: ({ row }) => (
@@ -390,15 +390,10 @@ export default function ImportTransactions() {
       ),
     },
     {
-      key: 'disposition',
-      title: '处置',
+      key: 'tradeTime',
+      title: '成交时间',
       nowrap: true,
-      render: ({ disposition }) => <span className={DISPOSITION_STYLES[disposition] || ''}>{DISPOSITION_LABELS[disposition] || disposition}</span>,
-    },
-    {
-      key: 'action',
-      title: '类型',
-      render: ({ c }) => (c ? (TRANSACTION_ACTION_LABELS[c.action] || c.activityType) : '—'),
+      render: ({ c }) => (formatTradeTime(c)),
     },
     {
       key: 'reportSymbol',
@@ -411,20 +406,9 @@ export default function ImportTransactions() {
       render: ({ row, c }) => (row.instrumentKey || !c?.symbol ? <span className="text-gray-500">—</span> : c.symbol),
     },
     {
-      key: 'tradeTime',
-      title: '成交时间',
-      nowrap: true,
-      render: ({ c }) => (formatTradeTime(c)),
-    },
-    {
-      key: 'settlement',
-      title: '结算日',
-      nowrap: true,
-      render: ({ c }) => (
-        <>
-          {c ? (c.settlementStatus === 'known' ? formatDate(c.settlementDate, 'date') : '未知') : '—'}
-        </>
-      ),
+      key: 'action',
+      title: '类型',
+      render: ({ c }) => (c ? (TRANSACTION_ACTION_LABELS[c.action] || c.activityType) : '—'),
     },
     {
       key: 'quantity',
@@ -442,6 +426,22 @@ export default function ImportTransactions() {
         <>
           {c?.action === 'split' ? formatSplitRatio(c.splitRatio) : (c?.price ?? '—')}
           {c?.cashFxRate ? <div className="text-xs text-gray-500">汇率 {c.cashFxRate}</div> : null}
+        </>
+      ),
+    },
+    {
+      key: 'disposition',
+      title: '处置',
+      nowrap: true,
+      render: ({ disposition }) => <span className={DISPOSITION_STYLES[disposition] || ''}>{DISPOSITION_LABELS[disposition] || disposition}</span>,
+    },
+    {
+      key: 'settlement',
+      title: '结算日',
+      nowrap: true,
+      render: ({ c }) => (
+        <>
+          {c ? (c.settlementStatus === 'known' ? formatDate(c.settlementDate, 'date') : '未知') : '—'}
         </>
       ),
     },
@@ -554,9 +554,10 @@ export default function ImportTransactions() {
   ];
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
-      {/* #112：批次操作组（页面标题由布局面包屑给出） */}
-      <div className="flex flex-wrap items-center justify-end gap-3">
+    <div className="max-w-6xl mx-auto space-y-4">
+      {/* 交互稿：标题行左侧页面名、右侧批次操作组（#112） */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-2xl font-bold tracking-tight text-gray-900">导入流水</h2>
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="批次操作">
           {commitHint && <span className="text-sm text-amber-800" aria-live="polite">{commitHint}</span>}
           {preview && (
@@ -584,69 +585,83 @@ export default function ImportTransactions() {
         </div>
       </div>
 
-      {/* 目标组合（锁定）、来源账户、文件 */}
+      {/* 导入报表：目标组合（锁定）、时区、来源账户、格式与文件 */}
       <Card bodyClassName="space-y-4">
-        <div className="grid gap-4 md:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-sm text-gray-700">目标组合</label>
-            <div className="rounded border bg-gray-50 px-3 py-2 text-sm text-gray-800">{portfolio?.name || '加载中…'}</div>
-          </div>
-          <div>
-            <label className="mb-1 block text-sm text-gray-700">
+        <h3 className={PANEL_TITLE}>导入报表</h3>
+        <div className="grid gap-3 md:grid-cols-2">
+          <label className={FIELD_LABEL}>
+            目标组合
+            <Input block readOnly value={portfolio?.name || '加载中…'} aria-readonly="true" className="bg-gray-50" />
+          </label>
+          <label className={FIELD_LABEL}>
+            <span>
               报表无时区时按此解读成交时间
-              {preview?.requiresTimeZone && <span className="ml-2 text-amber-700">（需确认）</span>}
-            </label>
-            <Select block value={timeZone} onChange={e => { setTimeZone(e.target.value); invalidate(); }}
-             >
+              {preview?.requiresTimeZone && <span className="ml-2 font-normal text-amber-700">（需确认）</span>}
+            </span>
+            <Select block value={timeZone} onChange={e => { setTimeZone(e.target.value); invalidate(); }}>
               {timeZoneOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
             </Select>
-          </div>
+          </label>
         </div>
 
-        <fieldset className="space-y-3 rounded border p-4">
-          <legend className="px-1 text-sm text-gray-700">来源账户（每份报表对应一个来源账户）</legend>
-          <div className="flex gap-4 text-sm">
-            <label className="flex items-center gap-1">
+        <fieldset className="space-y-3 rounded-lg border border-gray-200 p-3">
+          <legend className="px-1 text-sm text-gray-800">来源账户（每份报表对应一个来源账户）</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+            <label className="flex items-center gap-1.5">
               <input type="radio" checked={sourceMode === 'existing'} disabled={!accounts.length}
                 onChange={() => { setSourceMode('existing'); invalidate(); }} /> 选择已有账户
             </label>
-            <label className="flex items-center gap-1">
+            <label className="flex items-center gap-1.5">
               <input type="radio" checked={sourceMode === 'new'}
                 onChange={() => { setSourceMode('new'); invalidate(); }} /> 新建账户
             </label>
           </div>
           {sourceMode === 'existing' ? (
             <div className="grid gap-3 md:grid-cols-2">
-              <Select value={sourceId} onChange={e => { setSourceId(e.target.value); invalidate(); }}
-                aria-label="来源账户">
-                {accounts.map(account => (
-                  <option key={account.id} value={account.id}>
-                    {account.alias}（{SOURCE_BROKERS.find(b => b.value === account.broker)?.label || account.broker}
-                    {account.accountKeyLast4 ? ` …${account.accountKeyLast4}` : ''}）
-                  </option>
-                ))}
-              </Select>
-              <Input value={alias} onChange={e => { setAlias(e.target.value); invalidate(); }} maxLength={60}
-                placeholder="修改别名（可选，不影响账户身份）" />
+              <label className={FIELD_LABEL}>
+                已有账户
+                <Select block value={sourceId} onChange={e => { setSourceId(e.target.value); invalidate(); }}>
+                  {accounts.map(account => (
+                    <option key={account.id} value={account.id}>
+                      {account.alias}（{SOURCE_BROKERS.find(b => b.value === account.broker)?.label || account.broker}
+                      {account.accountKeyLast4 ? ` …${account.accountKeyLast4}` : ''}）
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              <label className={FIELD_LABEL}>
+                账户别名（可选）
+                <Input block value={alias} onChange={e => { setAlias(e.target.value); invalidate(); }} maxLength={60}
+                  placeholder="修改别名，不影响账户身份" />
+              </label>
             </div>
           ) : (
             <div className="grid gap-3 md:grid-cols-3">
-              <Select value={broker} onChange={e => { setBroker(e.target.value); invalidate(); }}
-                aria-label="券商">
-                {SOURCE_BROKERS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </Select>
-              <Input value={alias} onChange={e => { setAlias(e.target.value); invalidate(); }} maxLength={60}
-                placeholder="账户别名（必填）" />
-              <Input value={accountNumber} onChange={e => { setAccountNumber(e.target.value); invalidate(); }}
-                placeholder="账号（可选，仅保存哈希与末 4 位）" />
+              <label className={FIELD_LABEL}>
+                券商
+                <Select block value={broker} onChange={e => { setBroker(e.target.value); invalidate(); }}>
+                  {SOURCE_BROKERS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </Select>
+              </label>
+              <label className={FIELD_LABEL}>
+                账户别名
+                <Input block value={alias} onChange={e => { setAlias(e.target.value); invalidate(); }} maxLength={60}
+                  required placeholder="必填" />
+              </label>
+              <label className={FIELD_LABEL}>
+                账号（可选）
+                <Input block value={accountNumber} onChange={e => { setAccountNumber(e.target.value); invalidate(); }}
+                  autoComplete="off" placeholder="仅保存哈希与末 4 位" />
+              </label>
             </div>
           )}
         </fieldset>
 
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <label className="mb-1 block text-sm text-gray-700">报表格式</label>
-            <Select value={importFormat} aria-label="报表格式"
+        {/* 交互稿 .file-fields：格式（定宽）| 文件（自适应）| 下载模板 */}
+        <div className="grid items-end gap-3 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)_auto]">
+          <label className={FIELD_LABEL}>
+            报表格式
+            <Select block value={importFormat}
               onChange={e => {
                 setImportFormat(e.target.value);
                 const option = formatOptions.find(item => item.value === e.target.value);
@@ -655,35 +670,43 @@ export default function ImportTransactions() {
                 setMapping(null);
                 setResolutions({});
                 invalidate();
-              }}
-             >
+              }}>
               {formatOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
             </Select>
-          </div>
-          <div className="grow">
-            <label className="mb-1 block text-sm text-gray-700">报表文件（标准模板格式可上传后手动列映射；Wealthsimple CSV / Questrade XLSX 原格式直接上传）</label>
-            <input type="file" accept={isBinaryFormat ? '.xlsx' : '.csv,text/csv'} onChange={handleFile} className="w-full rounded border px-3 py-2 text-sm" />
-          </div>
+          </label>
+          <label className={FIELD_LABEL}>
+            报表文件
+            <input type="file" accept={isBinaryFormat ? '.xlsx' : '.csv,text/csv'} onChange={handleFile}
+              aria-describedby="import-file-hint"
+              className="w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-normal" />
+          </label>
           <Button
+            icon={<Download className="h-4 w-4" aria-hidden="true" />}
             onClick={async () => {
               try { saveText('portomind-transactions-template.csv', await downloadImportTemplate()); }
               catch (err) { setError(getApiErrorMessage(err, '模板下载失败')); }
-            }}
-           >
-            <Download className="w-4 h-4" /> 下载标准模板
-          </Button>
-          <Button variant="primary" onClick={() => runPreview()} disabled={loading || !file}
-           >
-            <RefreshCw className="w-4 h-4" /> {preview ? '重新预览' : '生成预览'}
+            }}>
+            下载标准模板
           </Button>
         </div>
-        {file && <p className="text-xs text-gray-500">已读取：{file.name}</p>}
+        {!preview && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="primary" onClick={() => runPreview()} disabled={loading || !file}
+              icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}>
+              {loading ? '生成中…' : '生成预览'}
+            </Button>
+            {file && <span className="text-sm text-gray-500" aria-live="polite">已选择 {file.name}</span>}
+          </div>
+        )}
+        <p id="import-file-hint" className="text-sm text-gray-500">
+          标准 CSV 可上传后手动列映射；Wealthsimple CSV / Questrade XLSX 原格式直接上传。
+        </p>
         {error && <Banner tone="danger">{error}</Banner>}
       </Card>
 
       {stagedTransfers.length > 0 && (
         <Card bodyClassName="space-y-2 text-sm">
-          <p className="font-semibold text-gray-800">暂存待配对的证券划转（{stagedTransfers.length}）</p>
+          <h3 className={PANEL_TITLE}>暂存待配对的证券划转（{stagedTransfers.length}）</h3>
           <p className="text-gray-500">先到的一端不进账本；导入另一端的报表时自动配对并共同确认。放弃后需重新提供该端的报表行。</p>
           <ul className="divide-y">
             {stagedTransfers.map(leg => (
@@ -707,80 +730,91 @@ export default function ImportTransactions() {
       )}
 
       {preview && (
-        <Card bodyClassName="space-y-5">
-          {stale && !result && !loading && (
-            <Banner tone="warning">
-              输入已变化或账本已更新：当前预览已失效，请点击「重新预览」后再确认。
-            </Banner>
-          )}
-
-          <div className="grid gap-2 text-sm md:grid-cols-3">
-            <div>目标：<strong>{preview.target.name}</strong></div>
-            <div>
-              来源：<strong>{preview.sourceAccount.alias}</strong>
-              {preview.sourceAccount.accountKeyLast4 ? ` …${preview.sourceAccount.accountKeyLast4}` : ''}
-              {preview.sourceAccount.isNew ? '（确认时新建）' : ''}
-            </div>
-            <div>
-              文件：{preview.fileName || '—'}
-              {' · '}{IMPORT_FORMAT_LABELS[preview.format]?.label || preview.format}
-              {' · '}{preview.counts.total} 行
-            </div>
-          </div>
-          <p className="text-sm text-gray-700">
-            {describeBatch(preview.counts)}
-          </p>
-
-          {preview.accounts.length > 1 && (
-            <div className="space-y-1 text-sm">
-              <label className="block text-gray-700">报表包含多个账户，请选择本次导入的账户（其余账户请另行导入）</label>
-              <Select value={accountSelector}
-                onChange={e => { setAccountSelector(e.target.value); invalidate(); }}
-               >
-                <option value="">请选择</option>
-                {preview.accounts.map(item => (
-                  <option key={item.selector} value={item.selector}>…{item.accountKeyLast4}（{item.rowCount} 行）</option>
-                ))}
-              </Select>
-            </div>
-          )}
-
-          {importFormat === 'standard' && (
-          <details open={preview.blockingReasons.some(item => item.code === 'MISSING_COLUMNS')}>
-            <summary className="cursor-pointer font-semibold text-gray-800">列映射</summary>
-            <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
-              {preview.headers.map((header, index) => (
-                <div key={`${header}-${index}`}>
-                  <label className="mb-1 block truncate text-xs text-gray-500">{header || `列 ${index + 1}`}</label>
-                  <Select block value={mapping?.[index] || ''} onChange={e => changeMapping(index, e.target.value)}
-                   >
-                    <option value="">忽略</option>
-                    {columnOptions.map(column => (
-                      <option key={column.key} value={column.key}>{column.key}（{column.label}）</option>
-                    ))}
-                  </Select>
+        <>
+          {/* 批次预览：概要句、目标 / 来源 / 文件、各处置计数 */}
+          <Card bodyClassName="space-y-4">
+            <h3 className={PANEL_TITLE}>批次预览</h3>
+            {stale && !result && !loading && (
+              <Banner tone="warning">
+                输入已变化或账本已更新：当前预览已失效，请点击「重新预览」后再确认。
+              </Banner>
+            )}
+            <p className="-mt-2 text-sm text-gray-500" role="status">{describeBatch(preview.counts)}</p>
+            <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
+              <div>
+                <dt className="text-gray-500">目标组合</dt>
+                <dd className="mt-0.5 break-words font-semibold text-gray-900">{preview.target.name}</dd>
+              </div>
+              <div>
+                <dt className="text-gray-500">来源账户</dt>
+                <dd className="mt-0.5 break-words font-semibold text-gray-900">
+                  {preview.sourceAccount.alias}
+                  {preview.sourceAccount.accountKeyLast4 ? ` · …${preview.sourceAccount.accountKeyLast4}` : ''}
+                  {preview.sourceAccount.isNew ? '（确认时新建）' : ''}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-gray-500">报表文件</dt>
+                <dd className="mt-0.5 flex items-center gap-2 break-all font-semibold text-gray-900">
+                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-emerald-800">
+                    {(format?.binaryFormats || []).includes(preview.format) ? 'XLSX' : 'CSV'}
+                  </span>
+                  <span>{preview.fileName || '—'} · {preview.counts.total} 行</span>
+                </dd>
+              </div>
+            </dl>
+            <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+              {PREVIEW_COUNT_KEYS.map(key => (
+                <div key={key} className="rounded-md bg-gray-50 px-3 py-2">
+                  <dt className="text-sm text-gray-500">{DISPOSITION_LABELS[key]}</dt>
+                  <dd className={`mt-0.5 text-xl font-semibold leading-snug ${key === 'add' || key === 'update' || key === 'skip' ? 'text-gray-900' : DISPOSITION_STYLES[key]}`}>
+                    {preview.counts[key] ?? 0}
+                  </dd>
                 </div>
               ))}
-            </div>
-          </details>
-          )}
-
-          <div className="flex flex-wrap gap-4 text-sm">
-            {PREVIEW_COUNT_KEYS.map(key => (
-              <span key={key} className={DISPOSITION_STYLES[key]}>{DISPOSITION_LABELS[key]} {preview.counts[key] ?? 0}</span>
-            ))}
-          </div>
-          {preview.blockingReasons.length > 0 && (
-            <ul className="list-disc pl-5 text-sm text-red-700">
-              {preview.blockingReasons.map(item => <li key={item.code}>{item.reason}</li>)}
-            </ul>
-          )}
-          {preview.requiresSplit && (
-            <Banner tone="info">
-              共 {preview.writeCount} 条待写入，超过每次 {preview.commitLimit} 条上限：
-              本次确认提交第 1 批（{preview.batches[0].count} 条，成对流水不拆开），完成后重新预览同一文件即继续下一批（已入账的行自动跳过）。
-            </Banner>
-          )}
+            </dl>
+            {preview.blockingReasons.length > 0 && (
+              <ul className="list-disc pl-5 text-sm text-red-700">
+                {preview.blockingReasons.map(item => <li key={item.code}>{item.reason}</li>)}
+              </ul>
+            )}
+            {preview.requiresSplit && (
+              <Banner tone="info">
+                共 {preview.writeCount} 条待写入，超过每次 {preview.commitLimit} 条上限：
+                本次确认提交第 1 批（{preview.batches[0].count} 条，成对流水不拆开），完成后重新预览同一文件即继续下一批（已入账的行自动跳过）。
+              </Banner>
+            )}
+            {preview.accounts.length > 1 && (
+              <label className={`${FIELD_LABEL} max-w-md`}>
+                报表包含多个账户，请选择本次导入的账户（其余账户请另行导入）
+                <Select block value={accountSelector}
+                  onChange={e => { setAccountSelector(e.target.value); invalidate(); }}>
+                  <option value="">请选择</option>
+                  {preview.accounts.map(item => (
+                    <option key={item.selector} value={item.selector}>…{item.accountKeyLast4}（{item.rowCount} 行）</option>
+                  ))}
+                </Select>
+              </label>
+            )}
+            {importFormat === 'standard' && (
+              <details open={preview.blockingReasons.some(item => item.code === 'MISSING_COLUMNS')}>
+                <summary className="cursor-pointer text-sm font-semibold text-gray-800">列映射</summary>
+                <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+                  {preview.headers.map((header, index) => (
+                    <div key={`${header}-${index}`}>
+                      <label className="mb-1 block truncate text-xs text-gray-500">{header || `列 ${index + 1}`}</label>
+                      <Select block value={mapping?.[index] || ''} onChange={e => changeMapping(index, e.target.value)}>
+                        <option value="">忽略</option>
+                        {columnOptions.map(column => (
+                          <option key={column.key} value={column.key}>{column.key}（{column.label}）</option>
+                        ))}
+                      </Select>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
+          </Card>
 
           {addNotice && <Banner tone={addNotice.tone}>{addNotice.text}</Banner>}
           <ImportInstrumentIssues
@@ -790,44 +824,52 @@ export default function ImportTransactions() {
             symbolMap={symbolMap}
             appliedSymbolMap={instruments.appliedSymbolMap}
             selectedAssets={instruments.selectedAssets}
+            savedInstruments={instruments.savedInstruments}
             onSelect={selectInstrument}
             disabled={loading || Boolean(result)}
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-medium text-gray-800 text-sm">流水明细</p>
-            <Segmented role="group" label="流水明细筛选" value={rowFilter} onChange={setRowFilter}
-              items={[
-                { key: 'all', label: `全部 ${preview.rows.length} 行` },
-                { key: 'pending', label: `仅待处理 ${pendingCount} 行` },
-              ]} />
-          </div>
-          <DataTable
-            variant="plain"
-            density="compact"
-            maxHeight="32rem"
-            label="导入预览"
-            rows={visibleRows.map(row => {
-              const committed = resultRowsByKey.get(row.rowKey);
-              return {
-                row,
-                c: row.candidate,
-                disposition: committed?.disposition || row.disposition,
-                resolution: resolutions[row.rowKey] || {},
-              };
-            })}
-            rowKey={item => item.row.rowKey}
-            rowTone={item => (item.row.disposition === 'error' ? 'danger' : item.row.disposition === 'review' ? 'warn' : null)}
-            columns={previewColumns}
-            empty={rowFilter === 'pending' ? '没有待处理流水。' : null}
-          />
+          {/* 流水明细：标题左、筛选右 */}
+          <Card bodyClassName="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className={PANEL_TITLE}>流水明细</h3>
+              <Segmented role="group" label="流水明细筛选" value={rowFilter} onChange={setRowFilter}
+                items={[
+                  { key: 'all', label: `全部 ${preview.rows.length} 行` },
+                  { key: 'pending', label: `仅待处理 ${pendingCount} 行` },
+                ]} />
+            </div>
+            <DataTable
+              variant="plain"
+              density="compact"
+              maxHeight="32rem"
+              label="导入预览"
+              rows={visibleRows.map(row => {
+                const committed = resultRowsByKey.get(row.rowKey);
+                return {
+                  row,
+                  c: row.candidate,
+                  disposition: committed?.disposition || row.disposition,
+                  resolution: resolutions[row.rowKey] || {},
+                };
+              })}
+              rowKey={item => item.row.rowKey}
+              rowTone={item => (item.row.disposition === 'error' ? 'danger' : item.row.disposition === 'review' ? 'warn' : null)}
+              columns={previewColumns}
+              empty={rowFilter === 'pending' ? '没有待处理流水。' : null}
+            />
+          </Card>
 
           {preview.positionsAfter && (preview.positionsAfter.length > 0 || pendingCount > 0) && (
-            <div className="space-y-1 text-sm">
-              <p className="font-medium text-gray-800">确认后持仓（本次涉及的标的，按原币种）</p>
-              {pendingCount > 0 && (
-                <p className="text-xs text-amber-800">按原币种展示已核对流水的预计结果，错误及待核对的 {pendingCount} 行暂未计入。</p>
-              )}
+            <Card bodyClassName="space-y-3">
+              <div>
+                <h3 className={PANEL_TITLE}>确认后持仓</h3>
+                <p className="mt-0.5 text-sm text-gray-500">
+                  {pendingCount > 0
+                    ? `本次涉及的标的，按原币种显示。错误及待核对的 ${pendingCount} 行暂未计入。`
+                    : '本次涉及的标的，按原币种显示。'}
+                </p>
+              </div>
               <DataTable
                 variant="plain"
                 density="compact"
@@ -843,12 +885,12 @@ export default function ImportTransactions() {
                   { key: 'currency', title: '币种', render: item => item.currency || '—' },
                 ]}
               />
-            </div>
+            </Card>
           )}
 
           {result && (
-            <div className="rounded bg-gray-50 p-4 text-sm space-y-1">
-              <p className="font-medium text-gray-800">当次导入结果</p>
+            <Card bodyClassName="space-y-1 text-sm">
+              <h3 className={`${PANEL_TITLE} mb-2`}>当次导入结果</h3>
               <p>新增：<strong className="text-emerald-700">{result.added}</strong> 条 · 更新：{result.updated} 条 · 跳过：{result.skipped} 条 · 待核对：{result.review} 条</p>
               {(result.staged > 0 || result.counterpartsWritten > 0) && (
                 <p className="text-indigo-800">
@@ -857,9 +899,9 @@ export default function ImportTransactions() {
               )}
               {result.deferred > 0 && <p className="text-blue-800">尚有 {result.deferred} 条留待下一批：请点击「重新预览」继续。</p>}
               <Button variant="link" onClick={goToTransactions} className="mt-2">查看交易记录 →</Button>
-            </div>
+            </Card>
           )}
-        </Card>
+        </>
       )}
     </div>
   );
