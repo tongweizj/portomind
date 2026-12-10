@@ -327,6 +327,12 @@ node server/scripts/verify-taskrun-lock.cjs
 VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-brokerage-account.cjs
 ```
 
+账户账本互斥的真实 MongoDB 验证（TASK-118；同样只用一次性实例）：并发与跨进程超卖、写入与删除账户并发、对向删除划转、持有者被 SIGKILL 后的接管、导入确认与删除账户并发。
+
+```bash
+VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-account-ledger.cjs
+```
+
 > **不要把测试数量写进文档**：用例数随开发变动，以 `npm test` 实际输出为准。
 
 后端自动化测试覆盖 API 契约、资产与交易 CRUD、持仓移动平均成本、历史持仓、目标比例、价格分页与时区、再平衡闭环、任务防重和日志脱敏。
