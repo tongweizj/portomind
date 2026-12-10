@@ -19,12 +19,10 @@ function hasSymbolOrPositionAction() {
 }
 
 const TransactionSchema = new mongoose.Schema({
-  portfolioId: {
-    type: mongoose.Schema.Types.ObjectId,
-    required: [true, 'portfolioId is required'],
-    ref: 'Portfolio',
-    index: true
-  },
+  // 账本归属：券商账户（TASK-118）。持仓、现金与可售份额都以它为界；未迁移的旧流水没有此字段。
+  sourceAccountId: { type: mongoose.Schema.Types.ObjectId, ref: 'SourceAccount', default: undefined },
+  // 历史字段（原组合，供追溯）：手工录入不再写入；当前归属以 SourceAccount.portfolioId 为准。
+  portfolioId: { type: mongoose.Schema.Types.ObjectId, ref: 'Portfolio', index: true },
   // 资产快照（有标的时从 Asset 复制）。无标的的现金流水（利息、划转、独立费用）无 assetType/market/symbol，
   // currency 记现金币种（组合层金额保留原币种，规则 10）。
   assetType: { type: String, enum: ASSET_TYPES, required: hasSymbolOrPositionAction },
@@ -57,7 +55,6 @@ const TransactionSchema = new mongoose.Schema({
   notes: { type: String, trim: true, maxlength: 500 },
 
   // ── TASK-094：导入来源追溯（全部可选；手动录入与旧数据不受影响）──
-  sourceAccountId: { type: mongoose.Schema.Types.ObjectId, ref: 'SourceAccount', default: undefined },
   source: {
     type: new mongoose.Schema({
       kind: { type: String, enum: ['manual', 'import'], default: 'import' },
@@ -124,6 +121,9 @@ const TransactionSchema = new mongoose.Schema({
 
 TransactionSchema.index({ portfolioId: 1, date: -1, _id: -1 });
 TransactionSchema.index({ portfolioId: 1, symbol: 1, date: 1, _id: 1 });
+// TASK-118：账户内倒序列表、单标的重放
+TransactionSchema.index({ sourceAccountId: 1, date: -1, _id: -1 });
+TransactionSchema.index({ sourceAccountId: 1, symbol: 1, date: 1, _id: 1 });
 // TASK-094：同来源账户的原成交编号查找（非唯一：跨组合同编号须能被发现并展示原组合，#95）
 TransactionSchema.index(
   { sourceAccountId: 1, 'source.externalId': 1 },

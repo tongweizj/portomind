@@ -1,5 +1,6 @@
 const { visibleQuery } = require('../transaction/visibility');
 const Transaction = require('../../models/transaction');
+const SourceAccount = require('../../models/sourceAccount');
 const transactionService = require('../transaction.service');
 const recorder = require('./recorder');
 
@@ -49,7 +50,24 @@ function assertSuggestionsMatch(recorded, submitted) {
   return expected;
 }
 
-async function executeRebalance(portfolioId, { recordId, suggestions, mode = 'MANUAL' }) {
+/**
+ * 执行建议写入哪个券商账户（TASK-118：流水只能写入账户账本）。
+ * 只能是本组合当前的成员账户；未指定时仅在恰好一个成员的情况下取它，不猜。
+ */
+async function resolveExecutionAccount(portfolioId, sourceAccountId) {
+  const members = await SourceAccount.find({ portfolioId }).lean();
+  if (sourceAccountId) {
+    const account = members.find(item => String(item._id) === String(sourceAccountId));
+    if (!account) throw businessError(400, 'ACCOUNT_NOT_IN_PORTFOLIO', '所选券商账户不属于本组合');
+    return account._id;
+  }
+  if (members.length === 1) return members[0]._id;
+  throw businessError(409, 'EXECUTION_ACCOUNT_REQUIRED', members.length
+    ? '本组合有多个券商账户，请选择执行交易的账户'
+    : '本组合没有券商账户，无法写入交易；请先为组合分配账户');
+}
+
+async function executeRebalance(portfolioId, { recordId, suggestions, mode = 'MANUAL', sourceAccountId }) {
   if (mode !== 'MANUAL') {
     throw businessError(400, 'AUTO_EXECUTION_DISABLED', 'Automatic trade execution is disabled');
   }
@@ -64,10 +82,10 @@ async function executeRebalance(portfolioId, { recordId, suggestions, mode = 'MA
 
   const trades = assertSuggestionsMatch(record.suggestions, suggestions)
     .sort((left, right) => left.action === right.action ? 0 : left.action === 'sell' ? -1 : 1);
+  const accountId = await resolveExecutionAccount(portfolioId, sourceAccountId);
   const executedTransactionIds = [];
   for (const trade of trades) {
-    const transaction = await transactionService.createTransaction({
-      portfolioId,
+    const transaction = await transactionService.createAccountTransaction(accountId, {
       symbol: trade.symbol,
       action: trade.action,
       quantity: trade.quantity,
@@ -103,10 +121,13 @@ async function revokeExecution(recordId) {
     throw businessError(409, 'EXECUTED_TRADES_MISSING', 'An executed transaction no longer exists');
   }
 
+  if (originals.some(transaction => !transaction.sourceAccountId)) {
+    throw businessError(409, 'EXECUTED_TRADES_NOT_IN_ACCOUNT', '原执行交易尚未归入券商账户，请先完成迁移再撤销');
+  }
+
   const reversalTransactionIds = [];
   for (const original of originals.reverse()) {
-    const reversal = await transactionService.createTransaction({
-      portfolioId: original.portfolioId,
+    const reversal = await transactionService.createAccountTransaction(original.sourceAccountId, {
       symbol: original.symbol,
       action: original.action === 'buy' ? 'sell' : 'buy',
       quantity: original.quantity,
