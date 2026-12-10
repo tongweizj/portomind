@@ -1,8 +1,8 @@
 // server/test/helpers/importWorld.js
 //
 // TASK-094：流水导入测试用的内存世界。替换 Transaction / Asset / Portfolio /
-// SourceAccount / ImportBatch / TransferLeg 中导入链路实际调用的静态方法，不连接 MongoDB。
-// 查询匹配支持等值、点路径、$in、$nin、$ne、$exists、$lt；足够覆盖导入服务的查询形状。
+// SourceAccount / ImportBatch / TransferLeg / LedgerLock 中导入链路实际调用的静态方法，不连接 MongoDB。
+// 查询匹配支持等值、点路径、$in、$nin、$ne、$exists、$lt、$gt；足够覆盖导入服务的查询形状。
 
 const crypto = require('crypto');
 const Transaction = require('@portomind/shared/models/transaction');
@@ -11,6 +11,7 @@ const Portfolio = require('@portomind/shared/models/portfolio');
 const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const ImportBatch = require('@portomind/shared/models/importBatch');
 const TransferLeg = require('@portomind/shared/models/transferLeg');
+const LedgerLock = require('@portomind/shared/models/ledgerLock');
 
 let sequence = 0;
 function nextId() {
@@ -39,6 +40,7 @@ function matches(doc, filter = {}) {
       if ('$ne' in expected && actual !== undefined && same(actual, expected.$ne)) return false;
       if ('$exists' in expected && (actual !== undefined) !== Boolean(expected.$exists)) return false;
       if ('$lt' in expected && !(new Date(actual) < new Date(expected.$lt))) return false;
+      if ('$gt' in expected && !(new Date(actual) > new Date(expected.$gt))) return false;
       return true;
     }
     return actual !== undefined && same(actual, expected);
@@ -95,7 +97,7 @@ function duplicateKeyError() {
 }
 
 /**
- * world = { portfolios, assets, transactions, sourceAccounts, importBatches, transferLegs }
+ * world = { portfolios, assets, transactions, sourceAccounts, importBatches, transferLegs, ledgerLocks }
  * hooks = { beforeFlip, beforeUpdate, beforeClaim, beforeLegFlip }
  *   beforeClaim(filter)：占用暂存对端（staged → consuming）之前；beforeLegFlip：暂存一端状态翻转之前：在 pending→committed 翻转 / 改写旧流水之前注入故障（模拟写入中断）。
  */
@@ -106,6 +108,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
   const sourceAccounts = world.sourceAccounts || [];
   const importBatches = world.importBatches || [];
   const transferLegs = world.transferLegs || [];
+  const ledgerLocks = world.ledgerLocks || [];
 
   t.mock.method(Portfolio, 'exists', async (filter) => (portfolios.some(doc => matches(doc, filter)) ? { _id: filter._id } : null));
   t.mock.method(Portfolio, 'find', (filter) => query(() => portfolios.filter(doc => matches(doc, filter))));
@@ -156,6 +159,10 @@ function installImportWorld(t, world = {}, hooks = {}) {
     applyUpdate(doc, update);
     return { ...structuredClone(doc), toObject: () => structuredClone(doc) };
   });
+  t.mock.method(Transaction, 'findOneAndUpdate', (filter, update) => single(() => {
+    const doc = transactions.find(item => matches(item, filter));
+    return doc ? applyUpdate(doc, update) : null;
+  }));
   t.mock.method(Transaction, 'findByIdAndDelete', async (id) => {
     const index = transactions.findIndex(doc => same(doc._id, id));
     if (index < 0) return null;
@@ -261,7 +268,30 @@ function installImportWorld(t, world = {}, hooks = {}) {
     return { matchedCount: doc ? 1 : 0 };
   });
 
-  return { portfolios, assets, transactions, sourceAccounts, importBatches, transferLegs };
+  // 账户账本锁：_id 唯一 + 条件更新接管（真实并发由 scripts/verify-account-ledger.cjs 验证）
+  t.mock.method(LedgerLock, 'create', async (doc) => {
+    if (ledgerLocks.some(item => item._id === doc._id)) throw duplicateKeyError();
+    ledgerLocks.push({ ...doc });
+    return { ...doc };
+  });
+  t.mock.method(LedgerLock, 'findById', (id) => single(() => ledgerLocks.find(item => item._id === id)));
+  t.mock.method(LedgerLock, 'exists', async (filter) => {
+    const doc = ledgerLocks.find(item => matches(item, filter));
+    return doc ? { _id: doc._id } : null;
+  });
+  const updateLocks = async (filter, update) => {
+    const matched = ledgerLocks.filter(item => matches(item, filter));
+    matched.forEach(doc => applyUpdate(doc, update));
+    return { matchedCount: matched.length };
+  };
+  t.mock.method(LedgerLock, 'updateOne', updateLocks);
+  t.mock.method(LedgerLock, 'updateMany', updateLocks);
+  t.mock.method(LedgerLock, 'deleteMany', async (filter) => {
+    const keep = ledgerLocks.filter(item => !matches(item, filter));
+    ledgerLocks.splice(0, ledgerLocks.length, ...keep);
+  });
+
+  return { portfolios, assets, transactions, sourceAccounts, importBatches, transferLegs, ledgerLocks };
 }
 
 module.exports = { installImportWorld, matches };

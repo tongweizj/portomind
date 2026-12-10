@@ -2,15 +2,17 @@ import { Link } from 'react-router';
 import { ASSET_TYPES, MANUAL_TRANSACTION_ACTIONS, TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { ROUTES } from '../../constants/routes';
 import { fmtPrice } from '../../utils/priceDisplay';
+import { formatMoney } from '../../utils/ledgerDisplay';
 import { formatShareChange, formatSplitRatio } from '../../utils/splitDisplay';
 import { DataTable } from '../DataTable';
 import { Button } from '../ui';
 import './TransactionTable.css';
 
-// TASK-044 R6：交易表格**唯一实现**，两处使用点共用：
-//   ① 组合详情「交易记录」Tab（showPortfolio=false + onEdit/onDelete）
-//   ② 「全部交易」聚合页（showPortfolio=true + onViewPortfolio，只读）
-// 本组件只负责展示，不承载任何写校验——写路径始终经 transaction.service → 服务端（AC10）。
+// TASK-044 R6：交易表格**唯一实现**，使用点：
+//   ① 券商账户详情「流水」（onEdit/onDelete，唯一可写处，TASK-118）
+//   ② 组合详情「交易记录」Tab（只读）
+//   ③ 「全部交易」聚合页（showPortfolio=true + onViewPortfolio，只读）
+// 本组件只负责展示，不承载任何写校验——写路径始终经服务端（AC10）。
 // 3.0：外观交给通用 DataTable；保留 table.transaction-table 类名与列顺序（e2e-task-044 按列序号定位）。
 
 const ASSET_TYPE_LABELS = Object.fromEntries(ASSET_TYPES.map(o => [o.value, o.label]));
@@ -25,7 +27,10 @@ const COLUMN_LABELS = {
   assetType: '证券类型',
   quantity: '份额',
   price: '价格',
+  fee: '费用',
+  cashAmount: '现金金额',
   portfolio: '组合',
+  account: '券商账户',
   source: '来源',
   operations: '操作',
 };
@@ -36,9 +41,9 @@ const COLUMN_LABELS = {
  * @param {string[]} [props.columns]              展示字段（默认 日期/代码/类型/证券类型/份额/价格）
  * @param {boolean} [props.showPortfolio]         显示「组合」列（聚合页 true，组合内 false）
  * @param {Array} [props.portfolios]              showPortfolio 时用于按 _id 查组合名
- * @param {Array} [props.sourceAccounts]          columns 含 source 时按 sourceAccountId 查来源账户别名（TASK-094）
- * @param {(tx:Object)=>void} [props.onEdit]      提供则渲染「编辑」（组合内）
- * @param {(tx:Object)=>void} [props.onDelete]    提供则渲染「删除」（组合内）
+ * @param {Array} [props.sourceAccounts]          columns 含 account / source 时按 sourceAccountId 查券商账户名称
+ * @param {(tx:Object)=>void} [props.onEdit]      提供则渲染「编辑」（账户内）
+ * @param {(tx:Object)=>void} [props.onDelete]    提供则渲染「删除」（账户内）
  * @param {(tx:Object)=>void} [props.onViewPortfolio] 提供则把组合名渲染成跳回组合交易 Tab 的链接
  * @param {string} [props.className]              额外 className
  * @param {import('react').ReactNode} [props.footer] 表格底栏（通常是 TablePager）
@@ -85,7 +90,20 @@ export function TransactionTable({
         if (tx.action === 'split') return formatSplitRatio(tx.splitRatio);
         // Bug-2：按交易自身 currency 显示，不再硬编码 $
         return fmtPrice(tx.price, tx.currency);
+      case 'fee':
+        return formatMoney(tx.fee);
+      case 'cashAmount':
+        // 报表现金额；手工流水没有该字段，现金余额按成交推算，见账户「现金」
+        return tx.cashAmount == null ? '—' : `${formatMoney(tx.cashAmount)} ${tx.cashCurrency || tx.currency || ''}`.trim();
+      case 'account':
+        if (!tx.sourceAccountId) return '未归入账户';
+        return (
+          <Link to={ROUTES.BROKERAGE_ACCOUNT_DETAIL(tx.sourceAccountId)} className="transaction-table__link">
+            {sourceAliases.get(String(tx.sourceAccountId)) || '查看账户'}
+          </Link>
+        );
       case 'portfolio': {
+        if (!tx.portfolioId) return '—';
         const name = portfolioNames.get(String(tx.portfolioId)) || '未知组合';
         if (!onViewPortfolio) return name;
         return (
@@ -122,7 +140,7 @@ export function TransactionTable({
     }
   };
 
-  const RIGHT_ALIGNED = new Set(['quantity', 'price']);
+  const RIGHT_ALIGNED = new Set(['quantity', 'price', 'fee', 'cashAmount']);
   const tableColumns = visibleColumns.map(col => ({
     key: col,
     title: COLUMN_LABELS[col] || col,

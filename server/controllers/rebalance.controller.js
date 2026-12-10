@@ -27,7 +27,7 @@ exports.suggestions = async (req, res, next) => {
 };
 
 exports.execute = async (req, res, next) => {
-  const { recordId, suggestions, mode = 'MANUAL' } = req.body;
+  const { recordId, suggestions, mode = 'MANUAL', sourceAccountId } = req.body;
   if (!Array.isArray(suggestions) || suggestions.length === 0) {
     return failure(req, res, 400, 'suggestions must be a non-empty array');
   }
@@ -38,7 +38,7 @@ exports.execute = async (req, res, next) => {
     return failure(req, res, 400, 'mode must be MANUAL; automatic execution is disabled');
   }
   try {
-    const updated = await executeRebalance(req.params.pid, { recordId, suggestions, mode });
+    const updated = await executeRebalance(req.params.pid, { recordId, suggestions, mode, sourceAccountId });
     return success(res, {
       recordId: updated._id,
       status: updated.status,
