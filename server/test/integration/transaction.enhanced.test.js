@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 process.env.LOG_DIR = '/tmp/portomind-transaction-enhanced-test-logs';
 
 const Transaction = require('@portomind/shared/models/transaction');
+const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const transactionService = require('@portomind/shared/services/transaction.service');
 const { calculatePositions } = require('@portomind/shared/services/transaction/positionCalculator');
 const { executeRebalance, revokeExecution } = require('@portomind/shared/services/rebalance/executeRebalance');
@@ -114,9 +115,10 @@ test('executeRebalance：创建交易时写入建议预估费用（fee = estimat
     ]
   };
   t.mock.method(recorder, 'getRecord', async () => record);
+  t.mock.method(SourceAccount, 'find', () => ({ lean: async () => [{ _id: '64b000000000000000000021' }] }));
   t.mock.method(recorder, 'updateStatus', async (id, status) => ({ id, status }));
   const created = [];
-  t.mock.method(transactionService, 'createTransaction', async (input) => {
+  t.mock.method(transactionService, 'createAccountTransaction', async (accountId, input) => {
     created.push(input);
     return { _id: '64b0000000000000000000dd', ...input };
   });
@@ -139,10 +141,10 @@ test('revokeExecution：反向交易 fee 与原交易一致', async (t) => {
   t.mock.method(recorder, 'getRecord', async () => record);
   t.mock.method(recorder, 'updateStatus', async (id, status) => ({ id, status }));
   t.mock.method(Transaction, 'find', () => ({ lean: async () => [
-    { _id: '64b0000000000000000000ff', portfolioId, symbol: 'VTI', action: 'buy', quantity: 5, price: 100, fee: 3.5 }
+    { _id: '64b0000000000000000000ff', sourceAccountId: '64b000000000000000000021', symbol: 'VTI', action: 'buy', quantity: 5, price: 100, fee: 3.5 }
   ] }));
   const created = [];
-  t.mock.method(transactionService, 'createTransaction', async (input) => {
+  t.mock.method(transactionService, 'createAccountTransaction', async (accountId, input) => {
     created.push(input);
     return { _id: '64b000000000000000000010', ...input };
   });

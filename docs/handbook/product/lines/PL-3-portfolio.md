@@ -93,7 +93,7 @@
 | CM-20 | 组合归档 | `archived=true`：不参与家庭市值、默认列表与再平衡调度，**数据完整保留**；三层调度防护（查库/防重/运行时守卫） | 组合表单归档勾选 |
 | — | 组合列表页 | 卡片网格 + 「显示已归档」开关 + 归档数量提示 | `Portfolio/List` |
 | — | 组合表单 | 基本信息（名称 / 类型 / 账户类型 / 币种 / 描述 / 归档）+ 目标配置（资产级 / 大类级切换、合计实时提示、提交前校验） | `PortfolioForm` |
-| — | 组合详情头部 | `PortfolioHeader`：返回 / 编辑 / 添加交易 + 类型 / 币种 / 最近再平衡 Chip | `PortfolioHeader` |
+| — | 组合详情头部 | `PortfolioHeader`：返回 / 编辑 / 交易记录 + 类型 / 币种 / 最近再平衡 Chip | `PortfolioHeader` |
 
 ### M3.2 配置声明（目标 + 阈值）
 
@@ -201,7 +201,7 @@
 
 - `List`：卡片网格 + 「显示已归档」开关 + 归档数量提示。
 - `PortfolioForm`：基本信息（名称/类型/账户类型/币种/描述/归档）+ 目标配置（资产级/大类级切换、合计实时提示、提交前校验）。
-- `Detail`：`PortfolioHeader`（返回/编辑/添加交易 + 「更多」菜单 + 类型/币种/最近再平衡 Chip）+ Tab。现状 4 Tab；目标态 5 Tab（首 Tab「总览」= KPI + 目标 vs 实际 + 触发原因 + 最近再平衡 + 再平衡配置折叠区）。
+- `Detail`：`PortfolioHeader`（返回/编辑/交易记录 + 「更多」菜单 + 类型/币种/最近再平衡 Chip）+ Tab。现状 4 Tab；目标态 5 Tab（首 Tab「总览」= KPI + 目标 vs 实际 + 触发原因 + 最近再平衡 + 再平衡配置折叠区）。
 - `PortfolioCard`：市值分桶行、类型/账户/币种、`DriftBadge`（「偏离阈值」琥珀 / 「配置正常」绿）、未读提醒数。
 - **遗留清理（待实施）**：`Basic.jsx`、`TargetAllocation.jsx` 删除；`ROUTES.PORTFOLIO_VIEW` 由 `/view/:id/basic` 改为 `/view/:id/overview`（现状 `basic` 不在 `TABS` 内，靠二次 redirect 兜底）。
 

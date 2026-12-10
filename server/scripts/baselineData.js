@@ -6,6 +6,7 @@ const ids = Object.freeze({
     new mongoose.Types.ObjectId('650000000000000000000002')
   ],
   portfolio: new mongoose.Types.ObjectId('650000000000000000000010'),
+  account: new mongoose.Types.ObjectId('650000000000000000000020'),
   transactions: [
     new mongoose.Types.ObjectId('650000000000000000000101'),
     new mongoose.Types.ObjectId('650000000000000000000102'),
@@ -76,27 +77,30 @@ function createBaselineData() {
     createdAt: startOfLocalDay(30)
   };
 
+  // 迁移后形态：账户归属组合，全部流水归入账户（资料待补，可在页面补齐）
+  const account = { _id: ids.account, temporaryName: '券商账户 0001', portfolioId: ids.portfolio, portfolioIds: [ids.portfolio] };
+
   const transactions = [
     {
-      _id: ids.transactions[0], portfolioId: ids.portfolio,
+      _id: ids.transactions[0], portfolioId: ids.portfolio, sourceAccountId: ids.account,
       assetType: 'etf', symbol: 'VTI', market: 'US', currency: 'USD',
       action: 'buy', quantity: 10, price: 200, date: startOfLocalDay(20),
       notes: 'Baseline initial VTI purchase'
     },
     {
-      _id: ids.transactions[1], portfolioId: ids.portfolio,
+      _id: ids.transactions[1], portfolioId: ids.portfolio, sourceAccountId: ids.account,
       assetType: 'etf', symbol: 'VTI', market: 'US', currency: 'USD',
       action: 'buy', quantity: 5, price: 210, date: startOfLocalDay(10),
       notes: 'Baseline additional VTI purchase'
     },
     {
-      _id: ids.transactions[2], portfolioId: ids.portfolio,
+      _id: ids.transactions[2], portfolioId: ids.portfolio, sourceAccountId: ids.account,
       assetType: 'etf', symbol: 'VTI', market: 'US', currency: 'USD',
       action: 'sell', quantity: 2, price: 220, date: startOfLocalDay(5),
       notes: 'Baseline partial VTI sale'
     },
     {
-      _id: ids.transactions[3], portfolioId: ids.portfolio,
+      _id: ids.transactions[3], portfolioId: ids.portfolio, sourceAccountId: ids.account,
       assetType: 'etf', symbol: 'BND.TO', market: 'CA', currency: 'CAD',
       action: 'buy', quantity: 20, price: 70, date: startOfLocalDay(15),
       notes: 'Baseline bond purchase'
@@ -123,7 +127,7 @@ function createBaselineData() {
     });
   });
 
-  return { assets, portfolio, transactions, prices };
+  return { assets, portfolio, account, transactions, prices };
 }
 
 module.exports = { ids, createBaselineData };

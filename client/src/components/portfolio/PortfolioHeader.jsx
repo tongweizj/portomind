@@ -52,7 +52,7 @@ export default function PortfolioHeader({ id }) {
           编辑
         </Button>
         <Button variant="primary" onClick={() => navigate(ROUTES.PORTFOLIO_TAB(id, 'transactions'))}>
-          添加交易
+          交易记录
         </Button>
       </div>
     </Card>

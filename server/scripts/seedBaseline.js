@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 mongoose.set('strictQuery', true);
 const Asset = require('@portomind/shared/models/asset');
 const Portfolio = require('@portomind/shared/models/portfolio');
+const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const Transaction = require('@portomind/shared/models/transaction');
 const Price = require('@portomind/shared/models/price');
 const { createBaselineData } = require('./baselineData');
@@ -30,13 +31,14 @@ async function upsertDocuments(Model, documents) {
 async function main() {
   await mongoose.connect(requireMongoUri());
 
-  const { assets, portfolio, transactions, prices } = createBaselineData();
+  const { assets, portfolio, account, transactions, prices } = createBaselineData();
   await upsertDocuments(Asset, assets);
   await upsertDocuments(Portfolio, [portfolio]);
+  await upsertDocuments(SourceAccount, [account]);
   await upsertDocuments(Transaction, transactions);
   await upsertDocuments(Price, prices);
 
-  process.stdout.write('Baseline data is ready: 2 assets, 1 portfolio, 4 transactions, 6 prices.\n');
+  process.stdout.write('Baseline data is ready: 2 assets, 1 portfolio, 1 brokerage account, 4 transactions, 6 prices.\n');
 }
 
 main()

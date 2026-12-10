@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const Transaction = require('@portomind/shared/models/transaction');
+const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const transactionService = require('@portomind/shared/services/transaction.service');
 const recorder = require('@portomind/shared/services/rebalance/recorder');
 const { evaluateThresholds } = require('@portomind/shared/services/rebalance/thresholdChecker');
@@ -111,7 +112,8 @@ const originals = {
   getRecord: recorder.getRecord,
   updateStatus: recorder.updateStatus,
   createRecord: recorder.createRecord,
-  createTransaction: transactionService.createTransaction,
+  createAccountTransaction: transactionService.createAccountTransaction,
+  accountFind: SourceAccount.find,
   transactionFind: Transaction.find
 };
 
@@ -119,7 +121,8 @@ test.afterEach(() => {
   recorder.getRecord = originals.getRecord;
   recorder.updateStatus = originals.updateStatus;
   recorder.createRecord = originals.createRecord;
-  transactionService.createTransaction = originals.createTransaction;
+  transactionService.createAccountTransaction = originals.createAccountTransaction;
+  SourceAccount.find = originals.accountFind;
   Transaction.find = originals.transactionFind;
 });
 
@@ -131,7 +134,10 @@ test('确认执行按先卖后买创建交易并记录交易 ID', async () => {
     ]
   });
   const created = [];
-  transactionService.createTransaction = async data => {
+  const accounts = [];
+  SourceAccount.find = () => ({ lean: async () => [{ _id: 'account-1' }] });
+  transactionService.createAccountTransaction = async (accountId, data) => {
+    accounts.push(accountId);
     created.push(data);
     return { _id: `tx-${created.length}`, ...data };
   };
@@ -149,6 +155,7 @@ test('确认执行按先卖后买创建交易并记录交易 ID', async () => {
     recordId: 'record-1', suggestions: submitted, mode: 'MANUAL'
   });
   assert.deepEqual(created.map(item => item.action), ['sell', 'buy']);
+  assert.deepEqual(accounts, ['account-1', 'account-1'], '唯一成员账户承接全部交易');
   assert.deepEqual(update.fields.executedTransactionIds, ['tx-1', 'tx-2']);
   assert.equal(update.status, 'EXECUTED');
   const positions = calculatePositions([
@@ -161,16 +168,37 @@ test('确认执行按先卖后买创建交易并记录交易 ID', async () => {
   ]);
 });
 
+test('执行账户不明确时拒绝且不写入：无成员、多成员未选择、选择了组合外的账户', async () => {
+  const suggestion = { symbol: 'VTI', action: 'sell', quantity: 5, price: 80 };
+  recorder.getRecord = async () => ({ _id: 'record-1', portfolioId: 'portfolio-1', status: 'PENDING', suggestions: [suggestion] });
+  recorder.updateStatus = async () => assert.fail('不应改变记录状态');
+  const written = [];
+  transactionService.createAccountTransaction = async accountId => { written.push(accountId); return { _id: 'tx' }; };
+  const run = (members, sourceAccountId) => {
+    SourceAccount.find = () => ({ lean: async () => members.map(_id => ({ _id })) });
+    return executeRebalance('portfolio-1', { recordId: 'record-1', suggestions: [suggestion], sourceAccountId });
+  };
+  await assert.rejects(run([]), error => error.code === 'EXECUTION_ACCOUNT_REQUIRED');
+  await assert.rejects(run(['a', 'b']), error => error.code === 'EXECUTION_ACCOUNT_REQUIRED');
+  await assert.rejects(run(['a', 'b'], 'c'), error => error.code === 'ACCOUNT_NOT_IN_PORTFOLIO');
+  assert.deepEqual(written, []);
+  recorder.updateStatus = async (_id, status) => ({ _id, status });
+  await run(['a', 'b'], 'b');
+  assert.deepEqual(written, ['b']);
+});
+
 test('撤销按原交易逆序创建反向交易后才标记 REVOKED', async () => {
   recorder.getRecord = async () => ({
     _id: 'record-1', status: 'EXECUTED', executedTransactionIds: ['tx-sell', 'tx-buy']
   });
   Transaction.find = () => ({ lean: async () => [
-    { _id: 'tx-sell', portfolioId: 'portfolio-1', symbol: 'VTI', action: 'sell', quantity: 1, price: 80 },
-    { _id: 'tx-buy', portfolioId: 'portfolio-1', symbol: 'BND', action: 'buy', quantity: 4, price: 20 }
+    { _id: 'tx-sell', sourceAccountId: 'account-1', symbol: 'VTI', action: 'sell', quantity: 1, price: 80 },
+    { _id: 'tx-buy', sourceAccountId: 'account-2', symbol: 'BND', action: 'buy', quantity: 4, price: 20 }
   ] });
   const reversals = [];
-  transactionService.createTransaction = async data => {
+  const accounts = [];
+  transactionService.createAccountTransaction = async (accountId, data) => {
+    accounts.push(accountId);
     reversals.push(data);
     return { _id: `reverse-${reversals.length}` };
   };
@@ -184,6 +212,7 @@ test('撤销按原交易逆序创建反向交易后才标记 REVOKED', async () 
   assert.deepEqual(reversals.map(item => [item.symbol, item.action]), [
     ['BND', 'sell'], ['VTI', 'buy']
   ]);
+  assert.deepEqual(accounts, ['account-2', 'account-1'], '反向交易写回原交易所在账户');
   assert.equal(status, 'REVOKED');
   assert.deepEqual(result.reversalTransactionIds, ['reverse-1', 'reverse-2']);
 });
@@ -198,7 +227,7 @@ test('重做只生成新的 PENDING 记录，不自动创建交易', async () =>
     created = { portfolioId, mode, suggestions, metadata };
     return { _id: 'record-new', status: 'PENDING', sourceRecordId: metadata.sourceRecordId, suggestions };
   };
-  transactionService.createTransaction = async () => assert.fail('重做不应创建交易');
+  transactionService.createAccountTransaction = async () => assert.fail('重做不应创建交易');
 
   const result = await prepareReexecution('record-old');
   assert.equal(result.status, 'PENDING');

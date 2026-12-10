@@ -16,6 +16,7 @@ import AccountUsers from './pages/AccountUsers';
 import AssetDetail from './pages/Asset/AssetDetail';
 import AssetForm from './pages/Asset/AssetForm';
 import AssetList from './pages/Asset/AssetList';
+import AccountTransactionForm from './pages/BrokerageAccount/AccountTransactionForm';
 import BrokerageAccountDetail from './pages/BrokerageAccount/BrokerageAccountDetail';
 import BrokerageAccountForm from './pages/BrokerageAccount/BrokerageAccountForm';
 import BrokerageAccountList from './pages/BrokerageAccount/BrokerageAccountList';
@@ -28,9 +29,8 @@ import List from './pages/Portfolio/List';
 import PortfolioForm from './pages/Portfolio/PortfolioForm';
 import History from './pages/Prices/History';
 import Today from './pages/Prices/Today';
-import AddTransaction from './pages/Transaction/AddTransaction';
-import EditTransaction from './pages/Transaction/EditTransaction';
 import ImportTransactions from './pages/Transaction/ImportTransactions';
+import RetiredPortfolioTransaction from './pages/Transaction/RetiredPortfolioTransaction';
 import TransactionList from './pages/Transaction/TransactionList';
 
 // 旧路由兼容（OQ5）：/assets/edit/:id → /instruments/edit/:id，保留 id
@@ -61,13 +61,13 @@ export default function AppRouter() {
               {/*
                 交易已收拢为组合子资源（TASK-044）：
                 - `/portfolios/transactions` = 跨组合「全部交易」聚合页（只读，2 段字面量）
-                - 写操作一律 `/portfolios/:id/transactions/*`，portfolioId 取自路径
+                - 手工写入在 `/brokerage-accounts/:id/transactions/*`（TASK-118）；组合下的 new / edit 只给引导，import 仍可用
                 - 旧 `/transactions` 路由族已删除，不做重定向（OQ3：命中 `*` 通配落 /portfolios）
                 ⚠️ 字面量路由需先于动态路由声明：将来若新增 2 段 `/portfolios/:id`，聚合页会被吞掉。
               */}
               <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_ALL} element={<TransactionList />} />
-              <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_NEW} element={<AddTransaction />} />
-              <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_EDIT} element={<EditTransaction />} />
+              <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_NEW} element={<RetiredPortfolioTransaction />} />
+              <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_EDIT} element={<RetiredPortfolioTransaction />} />
               <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_IMPORT} element={<ImportTransactions />} />
 
               {/* 标的：列表从「今日行情」屏底进入，不占顶层导航 */}
@@ -91,6 +91,9 @@ export default function AppRouter() {
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_NEW} element={<BrokerageAccountForm />} />
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_DETAIL} element={<BrokerageAccountDetail />} />
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_EDIT} element={<BrokerageAccountForm />} />
+
+              <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TX_NEW} element={<AccountTransactionForm />} />
+              <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TX_EDIT} element={<AccountTransactionForm />} />
 
               <Route path="/logs" element={<LogViewer />} />
 

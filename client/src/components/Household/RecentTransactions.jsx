@@ -46,8 +46,8 @@ export default function RecentTransactions({ transactions }) {
           {list.map(tx => (
             <div key={tx._id} className="flex items-center justify-between text-sm border-b last:border-0 pb-2 last:pb-0">
               <div>
-                <span className="font-medium text-gray-800">{tx.portfolioName}</span>
-                <span className="ml-2 text-gray-600">{tx.symbol}</span>
+                {tx.portfolioName && <span className="mr-2 font-medium text-gray-800">{tx.portfolioName}</span>}
+                <span className="text-gray-600">{tx.symbol}</span>
                 <span
                   className={`ml-2 text-xs px-1.5 py-0.5 rounded ${ACTION_BADGE_CLASSES[tx.action] || 'bg-gray-100 text-gray-500'}`}
                   style={isDividendAction(tx.action) ? DIVIDEND_BADGE_STYLE : undefined}>

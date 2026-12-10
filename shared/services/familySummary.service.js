@@ -148,7 +148,8 @@ async function computeFamilySummary({ now = new Date() } = {}) {
   return {
     asOf: now,
     ...summary,
-    recentTransactions: recentTransactions.map(decoratePortfolioName),
+    // 账户账本的新流水不带组合字段：没有组合名可给，不误报为「已删除组合」
+    recentTransactions: recentTransactions.map(item => (item.portfolioId ? decoratePortfolioName(item) : { ...item, portfolioName: null })),
     recentRebalanceRecords: recentRebalanceRecords.map(decoratePortfolioName)
   };
 }

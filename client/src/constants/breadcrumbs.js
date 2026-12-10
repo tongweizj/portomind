@@ -57,8 +57,8 @@ export function resolveBreadcrumb(pathname, entityLabel) {
   if (section === 'brokerage-accounts') {
     if (!second) return crumb('券商账户', [PORTFOLIO_CHANNEL]);
     if (second === 'new') return crumb('新建券商账户', [PORTFOLIO_CHANNEL, ACCOUNT_LIST]);
-    if (third === 'edit') {
-      return crumb('编辑券商账户', [
+    if (third === 'edit' || third === 'transactions') {
+      return crumb(third === 'edit' ? '编辑券商账户' : fourth === 'new' ? '新增流水' : '编辑流水', [
         PORTFOLIO_CHANNEL, ACCOUNT_LIST, [ROUTES.BROKERAGE_ACCOUNT_DETAIL(second), entityLabel || '账户详情'],
       ]);
     }
