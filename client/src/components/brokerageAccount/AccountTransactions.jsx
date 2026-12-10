@@ -1,0 +1,93 @@
+// 券商账户详情「流水」（TASK-118）：在当前账户内新增、编辑、删除；写校验与成对删除全部由服务端完成。
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { TablePager } from '../DataTable';
+import { ErrorState, LoadingState } from '../DataState';
+import { TransactionTable } from '../TransactionTable';
+import { Banner, Button, Card, Modal } from '../ui';
+import { PAIRED_LEG_ACTIONS, TRANSACTION_ACTION_LABELS } from '../../constants/enums';
+import { colors } from '../../constants/design-tokens';
+import { ROUTES } from '../../constants/routes';
+import { useAccountTransactions, useBrokerageAccounts, useDeleteAccountTransaction } from '../../hooks/useBrokerageAccounts';
+import { getApiErrorMessage } from '../../services/api.client';
+
+const COLUMNS = ['date', 'symbol', 'action', 'quantity', 'price', 'fee', 'cashAmount', 'source'];
+const PAGE_SIZE = 20;
+
+function DeleteTransactionModal({ account, transaction, onClose }) {
+  const remove = useDeleteAccountTransaction(account.id);
+  const label = TRANSACTION_ACTION_LABELS[transaction.action] || transaction.action;
+  const paired = PAIRED_LEG_ACTIONS.includes(transaction.action) && transaction.pairGroupId;
+
+  const confirm = async (event) => {
+    event.preventDefault();
+    try {
+      await remove.mutateAsync(transaction._id);
+      onClose();
+    } catch {
+      // 失败原因由下方 Banner 按 mutation 状态展示
+    }
+  };
+
+  return (
+    <Modal
+      title="删除流水"
+      width={440}
+      onClose={onClose}
+      onSubmit={confirm}
+      dismissible={!remove.isPending}
+      footer={(
+        <>
+          <Button onClick={onClose} disabled={remove.isPending}>取消</Button>
+          <Button type="submit" variant="danger" disabled={remove.isPending}>{remove.isPending ? '删除中…' : '删除'}</Button>
+        </>
+      )}
+    >
+      <p className="text-sm">
+        确定从「{account.alias}」删除 {String(transaction.date).slice(0, 10)} 的{label}{transaction.symbol ? `（${transaction.symbol}）` : ''}吗？删除后不能恢复。
+      </p>
+      {paired && (
+        <Banner tone="warning">这是一笔{label}的一端，另一端会同时删除；另一端可能在其他券商账户，该账户的持仓或现金也会随之改变。</Banner>
+      )}
+      {remove.isError && <Banner tone="danger">{getApiErrorMessage(remove.error, '删除流水失败')}</Banner>}
+    </Modal>
+  );
+}
+
+export default function AccountTransactions({ account }) {
+  const navigate = useNavigate();
+  const [page, setPage] = useState(1);
+  const [deleting, setDeleting] = useState(null);
+  const { data: sourceAccounts = [] } = useBrokerageAccounts();
+  const { data: result, isLoading, isError, error } = useAccountTransactions(account.id, { page, pageSize: PAGE_SIZE });
+  const rows = result?.data || [];
+  const totalPages = Math.max(1, Math.ceil((result?.pagination?.total || 0) / PAGE_SIZE));
+
+  // 删除末页最后一条后回退一页，避免停留在空页
+  useEffect(() => {
+    if (result && page > totalPages) setPage(totalPages);
+  }, [result, page, totalPages]);
+
+  return (
+    <Card
+      title="流水"
+      extra={<Button variant="primary" to={ROUTES.BROKERAGE_ACCOUNT_TX_NEW(account.id)}>新增流水</Button>}
+    >
+      {isLoading ? <LoadingState /> : isError ? (
+        <ErrorState>{getApiErrorMessage(error, '加载流水失败')}</ErrorState>
+      ) : rows.length === 0 ? (
+        <p className="text-sm" style={{ color: colors.textMuted }}>该账户还没有流水。</p>
+      ) : (
+        <TransactionTable
+          transactions={rows}
+          columns={COLUMNS}
+          sourceAccounts={sourceAccounts}
+          onEdit={tx => navigate(ROUTES.BROKERAGE_ACCOUNT_TX_EDIT(account.id, tx._id))}
+          onDelete={setDeleting}
+          footer={totalPages > 1 ? <TablePager page={page} totalPages={totalPages} onPageChange={setPage} /> : null}
+        />
+      )}
+      {deleting && <DeleteTransactionModal account={account} transaction={deleting} onClose={() => setDeleting(null)} />}
+    </Card>
+  );
+}

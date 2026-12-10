@@ -2,24 +2,27 @@
 // TASK-044 R3 / OQ5：「全部交易」跨组合聚合页（**只读**）。
 // 由原顶层「交易记录」列表改造复用（文件名保留）：删内联 <table>、删「导入/创建」入口，
 // 渲染收敛到唯一实现 TransactionTable，并补上组合/标的筛选（AC3）。
-// 写操作一律回到所属组合上下文（组合详情 → 交易记录 Tab）。
+// 手工写入在券商账户中进行（TASK-118），CSV 导入在组合「交易记录」Tab。
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { TransactionTable } from '../../components/TransactionTable';
 import { TablePager } from '../../components/DataTable';
 import { ROUTES } from '../../constants/routes';
 import { colors } from '../../constants/design-tokens';
+import { useBrokerageAccounts } from '../../hooks/useBrokerageAccounts';
 import { getApiErrorMessage } from '../../services/api.client';
 import { getPortfolios } from '../../services/portfolio.service';
 import { getTransactions } from '../../services/transaction.service';
 import { Banner, Button, Card, Input, Select } from '../../components/ui';
 
+const TABLE_COLUMNS = ['date', 'symbol', 'action', 'assetType', 'quantity', 'price', 'portfolio', 'account'];
 const EMPTY_FILTERS = { portfolioId: '', symbol: '' };
 const PAGE_SIZE = 20;
 
 export default function TransactionList() {
   const navigate = useNavigate();
   const [transactions, setTransactions] = useState([]);
+  const { data: sourceAccounts = [] } = useBrokerageAccounts();
   const [portfolios, setPortfolios] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pageSize: PAGE_SIZE, total: 0 });
   const [page, setPage] = useState(1);
@@ -77,7 +80,7 @@ export default function TransactionList() {
     <section className="space-y-4">
       <div>
         <p style={{ fontSize: 13, color: colors.textSecondary, margin: 0 }}>
-          跨组合查阅交易流水。新增、编辑、删除与 CSV 导入请进入所属组合的「交易记录」Tab。
+          跨组合查阅交易流水。新增、编辑、删除请进入对应的券商账户；CSV 导入请进入所属组合的「交易记录」Tab。
         </p>
       </div>
 
@@ -130,6 +133,8 @@ export default function TransactionList() {
       ) : (
         <TransactionTable
           transactions={transactions}
+          columns={TABLE_COLUMNS}
+          sourceAccounts={sourceAccounts}
           showPortfolio
           portfolios={portfolios}
           onViewPortfolio={tx => navigate(ROUTES.PORTFOLIO_TX_TAB(tx.portfolioId))}

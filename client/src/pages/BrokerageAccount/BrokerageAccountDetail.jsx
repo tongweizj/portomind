@@ -1,10 +1,13 @@
-// 券商账户详情（TASK-117）：账户资料、资料待补提示、编辑与删除入口。
+// 券商账户详情：账户资料、资料待补提示、编辑与删除入口（TASK-117）；流水、持仓、现金（TASK-118）。
 // 删除规则由服务端判定；界面按已知流水数提前禁用按钮，仍展示服务端拒绝原因。
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
+import AccountCash from '../../components/brokerageAccount/AccountCash';
+import AccountPositions from '../../components/brokerageAccount/AccountPositions';
+import AccountTransactions from '../../components/brokerageAccount/AccountTransactions';
 import { ErrorState, LoadingState } from '../../components/DataState';
 import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
-import { Banner, Button, Card, Chip, Modal } from '../../components/ui';
+import { Banner, Button, Card, Chip, Modal, Tabs } from '../../components/ui';
 import { colors } from '../../constants/design-tokens';
 import { ROUTES } from '../../constants/routes';
 import { useBrokerageAccount, useDeleteBrokerageAccount } from '../../hooks/useBrokerageAccounts';
@@ -12,6 +15,12 @@ import { getApiErrorMessage } from '../../services/api.client';
 import {
   brokerLabel, isProfilePending, maskedAccountNumber, missingFieldsText, portfolioText,
 } from '../../utils/brokerageAccountDisplay';
+
+const LEDGER_TABS = [
+  { key: 'transactions', label: '流水' },
+  { key: 'positions', label: '持仓' },
+  { key: 'cash', label: '现金' },
+];
 
 function DeleteModal({ account, onClose }) {
   const navigate = useNavigate();
@@ -53,6 +62,7 @@ export default function BrokerageAccountDetail() {
   const { id } = useParams();
   const { data: account, isLoading, isError, error } = useBrokerageAccount(id);
   const [deleting, setDeleting] = useState(false);
+  const [tab, setTab] = useState('transactions');
   useBreadcrumbLabel(account?.alias);
 
   if (isLoading) return <LoadingState />;
@@ -106,6 +116,10 @@ export default function BrokerageAccountDetail() {
           ))}
         </dl>
       </Card>
+      <Tabs label="账户账本" items={LEDGER_TABS} value={tab} onChange={setTab} />
+      {tab === 'transactions' && <AccountTransactions key={id} account={account} />}
+      {tab === 'positions' && <AccountPositions accountId={id} />}
+      {tab === 'cash' && <AccountCash key={id} account={account} />}
       {deleting && <DeleteModal account={account} onClose={() => setDeleting(false)} />}
     </div>
   );
