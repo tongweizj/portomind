@@ -16,6 +16,9 @@ import AccountUsers from './pages/AccountUsers';
 import AssetDetail from './pages/Asset/AssetDetail';
 import AssetForm from './pages/Asset/AssetForm';
 import AssetList from './pages/Asset/AssetList';
+import BrokerageAccountDetail from './pages/BrokerageAccount/BrokerageAccountDetail';
+import BrokerageAccountForm from './pages/BrokerageAccount/BrokerageAccountForm';
+import BrokerageAccountList from './pages/BrokerageAccount/BrokerageAccountList';
 import Dashboard from './pages/Dashboard';
 import Login from './pages/Login';
 import LogViewer from './pages/LogViewer';
@@ -83,6 +86,11 @@ export default function AppRouter() {
               <Route path={ROUTE_PATTERNS.PORTFOLIO_EDIT} element={<PortfolioForm />} />
               <Route path={ROUTE_PATTERNS.PORTFOLIO_VIEW} element={<Detail />} />
               <Route path={ROUTE_PATTERNS.PORTFOLIO_TAB} element={<Detail />} />
+
+              <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_LIST} element={<BrokerageAccountList />} />
+              <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_NEW} element={<BrokerageAccountForm />} />
+              <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_DETAIL} element={<BrokerageAccountDetail />} />
+              <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_EDIT} element={<BrokerageAccountForm />} />
 
               <Route path="/logs" element={<LogViewer />} />
 

@@ -22,13 +22,13 @@ import { SOURCE_BROKERS, TRANSACTION_ACTION_LABELS } from '../../constants/enums
 import { ROUTES } from '../../constants/routes';
 import { getApiErrorMessage } from '../../services/api.client';
 import { createImportRunId, subscribeInstrumentSaved } from '../../utils/importInstrumentChannel';
+import { useBrokerageAccounts } from '../../hooks/useBrokerageAccounts';
 import { downloadImportTemplate } from '../../services/transactionImport.service';
 import {
   useDiscardStagedTransfer,
   useImportCommit,
   useImportFormat,
   useImportPreview,
-  useSourceAccounts,
   useStagedTransfers,
 } from '../../hooks/useTransactionImport';
 import ImportMatchResolution from './ImportMatchResolution';
@@ -127,7 +127,7 @@ export default function ImportTransactions() {
 
   const { data: format = null } = useImportFormat();
   const [importFormat, setImportFormat] = useState('standard');
-  const { data: accounts = [] } = useSourceAccounts();
+  const { data: accounts = [] } = useBrokerageAccounts();
   const [sourceMode, setSourceMode] = useState('new');
   const [sourceId, setSourceId] = useState('');
   const [broker, setBroker] = useState('other');

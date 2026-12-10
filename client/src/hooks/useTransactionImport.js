@@ -6,26 +6,21 @@ import {
   commitImport,
   discardStagedTransfer,
   getImportFormat,
-  listSourceAccounts,
   listStagedTransfers,
   previewImport,
   reconcileSourceAccountCash,
 } from '../services/transactionImport.service';
+import { BROKERAGE_ACCOUNTS_KEY } from './useBrokerageAccounts';
+
 
 export const IMPORT_QUERY_KEYS = Object.freeze({
   format: ['transaction-import', 'format'],
-  sourceAccounts: ['source-accounts'],
   stagedTransfers: ['transaction-import', 'staged-transfers'],
 });
 
 /** 导入格式说明（列、动作、上限、格式 / 二进制格式 / 可选时区） */
 export function useImportFormat() {
   return useQuery({ queryKey: IMPORT_QUERY_KEYS.format, queryFn: getImportFormat, staleTime: Infinity, retry: 1 });
-}
-
-/** 来源账户列表（导入页选择、交易表来源列、现金核对共用） */
-export function useSourceAccounts() {
-  return useQuery({ queryKey: IMPORT_QUERY_KEYS.sourceAccounts, queryFn: listSourceAccounts, staleTime: 1000 * 60, retry: 1 });
 }
 
 /** 暂存待配对的证券划转一端（TASK-099） */
@@ -52,7 +47,7 @@ export function useImportCommit() {
   return useMutation({
     mutationFn: commitImport,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: IMPORT_QUERY_KEYS.sourceAccounts });
+      queryClient.invalidateQueries({ queryKey: BROKERAGE_ACCOUNTS_KEY });
       queryClient.invalidateQueries({ queryKey: IMPORT_QUERY_KEYS.stagedTransfers });
       queryClient.invalidateQueries({ queryKey: ['portfolio-transactions'] });
     },
