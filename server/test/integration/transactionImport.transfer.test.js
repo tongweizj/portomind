@@ -582,10 +582,10 @@ test('S8 删除划转的一端：两端一起删除（含另一组合），持�
   assert.equal(paired.commit.status, 201, JSON.stringify(paired.commit.body));
   const inTx = visible(world).find(tx => tx.action === 'transfer_in');
 
-  const edit = await call('PUT', `/api/transactions/${inTx._id}`, { quantity: 4 });
+  const edit = await call('PUT', `/api/source-accounts/${inTx.sourceAccountId}/transactions/${inTx._id}`, { quantity: 4 });
   assert.equal(edit.status, 400, JSON.stringify(edit.body));
 
-  const removed = await call('DELETE', `/api/transactions/${inTx._id}`);
+  const removed = await call('DELETE', `/api/source-accounts/${inTx.sourceAccountId}/transactions/${inTx._id}`);
   assert.equal(removed.status, 200, JSON.stringify(removed.body));
   assert.equal(removed.body.data.deletedIds.length, 2);
   assert.equal(world.transactions.filter(tx => tx.action.startsWith('transfer_')).length, 0, '不留单边');
@@ -609,7 +609,7 @@ test('S8 删除换汇的一端：同批同组号的另一端一起删除；不�
   const other = await previewAndCommit(body(PORTFOLIO_A, fxCsv([{ ...legs[0], cash_amount: '-685' }, { ...legs[1], cash_amount: '500' }]), { sourceAccount: { broker: 'other', alias: '另一合成账户' } }));
   assert.equal(other.commit.status, 201, JSON.stringify(other.commit.body));
   const target = visible(world).find(tx => tx.action === 'fx' && tx.cashAmount === 1000);
-  const removed = await call('DELETE', `/api/transactions/${target._id}`);
+  const removed = await call('DELETE', `/api/source-accounts/${target.sourceAccountId}/transactions/${target._id}`);
   assert.equal(removed.status, 200, JSON.stringify(removed.body));
   assert.deepEqual(visible(world).filter(tx => tx.action === 'fx').map(tx => tx.cashAmount).sort((a, b) => a - b), [-685, 500]);
 });

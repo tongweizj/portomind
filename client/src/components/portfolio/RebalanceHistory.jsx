@@ -2,6 +2,7 @@
 import { useCallback, useContext, useState, useEffect } from 'react';
 import { useParams } from 'react-router';
 import { getHistory, revoke, reexecute } from '../../services/rebalance.service';
+import { getApiErrorMessage } from '../../services/api.client';
 import { EmptyState, ErrorState, LoadingState } from '../../components/DataState';
 import { REBALANCE_MODE_LABELS, REBALANCE_STATUS_LABELS } from '../../constants/enums';
 import { DataTable, TablePager } from '../DataTable';
@@ -62,7 +63,7 @@ export default function RebalanceHistory() {
       fetchData();
     } catch (e) {
       console.error(e);
-      setError('撤销失败');
+      setError(getApiErrorMessage(e, '撤销失败'));
     } finally {
       setLoading(false);
     }
