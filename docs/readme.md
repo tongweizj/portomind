@@ -39,6 +39,7 @@ docs/
 | 前端路由、组件、设计 token | [CLIENT_DEV.md](./handbook/technical/CLIENT_DEV.md) |
 | 调度引擎与 TaskRun 契约 | [CRON_WORKER_DEV.md](./handbook/technical/CRON_WORKER_DEV.md) |
 | 部署、环境变量、安全边界、验证命令 | [DEPLOYMENT.md](./handbook/ops/DEPLOYMENT.md) §7 |
+| 存量账户核验与迁移映射确认 | [ACCOUNT_AUDIT.md](./handbook/ops/ACCOUNT_AUDIT.md) |
 | 界面操作与业务口径 | [CLIENT.md](./handbook/manual/CLIENT.md) |
 | 产品功能全景、能力边界 | [PRODUCT_LINES.md](./handbook/product/PRODUCT_LINES.md) |
 | 设计稿、7 屏 PNG、全屏 PDF、HTML 原型 | [prototypes/README.md](./prototypes/README.md) |
@@ -53,7 +54,7 @@ docs/
 - 规范：[编码](./agents/CODING.md)、[测试](./agents/TESTING.md)、[Git](./agents/GIT.md)。
 - 开发：[API 契约](./handbook/technical/API_CONTRACT.md)、[数据模型](./handbook/technical/DATA_MODEL.md)、[前端开发](./handbook/technical/CLIENT_DEV.md)、[调度开发](./handbook/technical/CRON_WORKER_DEV.md)。
 - 用户：[客户端操作](./handbook/manual/CLIENT.md)、[业务概念](./handbook/manual/Concept.md)、[后台任务功能介绍](./handbook/manual/CRON_WORKER_PRODUCT.md)。
-- 运维：[系统部署](./handbook/ops/DEPLOYMENT.md)、[服务端运行](./handbook/ops/SERVER.md)、[调度总览](./handbook/ops/CRON_WORKER.md)、[调度运维](./handbook/ops/CRON_WORKER_OPS.md)、[产品线明细](./handbook/product/lines)。
+- 运维：[系统部署](./handbook/ops/DEPLOYMENT.md)、[服务端运行](./handbook/ops/SERVER.md)、[调度总览](./handbook/ops/CRON_WORKER.md)、[调度运维](./handbook/ops/CRON_WORKER_OPS.md)、[存量账户核验](./handbook/ops/ACCOUNT_AUDIT.md)、[产品线明细](./handbook/product/lines)。
 - 设计：[prototypes/README.md](./prototypes/README.md)。
 
 ## 校验
