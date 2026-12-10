@@ -10,6 +10,7 @@ const AlertEvent = require('@portomind/shared/models/alertEvent');
 const Portfolio = require('@portomind/shared/models/portfolio');
 const Transaction = require('@portomind/shared/models/transaction');
 const RebalanceRecord = require('@portomind/shared/models/rebalanceRecord');
+const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const { deletePortfolioCascade } = require('@portomind/shared/services/portfolio/deletePortfolio');
 const alertEngine = require('@portomind/shared/services/alertEngine.service');
 
@@ -187,7 +188,8 @@ test('AC-03：deletePortfolioCascade 不触碰 AlertEvent（契约测试）', as
   const A_ID = '64b0000000000000000000a1';
   t.mock.method(Portfolio, 'findById', async () => ({ _id: A_ID, name: 'A' }));
   t.mock.method(Portfolio, 'findByIdAndDelete', async () => ({ _id: A_ID }));
-  t.mock.method(Transaction, 'deleteMany', async () => ({ deletedCount: 3 }));
+  t.mock.method(Transaction, 'countDocuments', async () => 0);
+  t.mock.method(SourceAccount, 'updateMany', async () => ({ modifiedCount: 0 }));
   t.mock.method(RebalanceRecord, 'deleteMany', async () => ({ deletedCount: 2 }));
 
   const alertCalls = [];
@@ -201,7 +203,7 @@ test('AC-03：deletePortfolioCascade 不触碰 AlertEvent（契约测试）', as
   }
 
   const result = await deletePortfolioCascade(A_ID);
-  assert.equal(result.deletedTransactions, 3);
+  assert.equal(result.unassignedAccounts, 0);
   assert.equal(result.deletedRebalanceRecords, 2);
   assert.deepEqual(alertCalls, []);
 });

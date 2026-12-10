@@ -3,6 +3,7 @@ const Portfolio = require('@portomind/shared/models/portfolio');
 const PortfolioService = require('@portomind/shared/services/portfolio');
 const { validateTargets, normalizeTargets } = require('@portomind/shared/services/portfolio/validateTargets');
 const { success, failure, pagination, parsePagination } = require('../utils/apiResponse');
+const { respondServiceError } = require('../utils/errorResponse');
 
 function validId(req, res, id) {
   if (mongoose.Types.ObjectId.isValid(id)) return true;
@@ -89,9 +90,23 @@ exports.deletePortfolio = async (req, res, next) => {
     if (!deleted) return failure(req, res, 404, 'Portfolio not found');
     return success(res, deleted);
   } catch (err) {
-    next(err);
+    respondServiceError(req, res, next, err);
   }
 };
+
+const service = run => async (req, res, next) => {
+  try {
+    return success(res, await run(req));
+  } catch (err) {
+    return respondServiceError(req, res, next, err);
+  }
+};
+
+exports.getOverview = service(req => PortfolioService.getOverview(req.params.pid));
+exports.assignAccount = service(req => PortfolioService.assignAccount(
+  req.params.pid, req.params.accountId, { fromPortfolioId: req.body?.fromPortfolioId }
+));
+exports.removeAccount = service(req => PortfolioService.removeAccount(req.params.pid, req.params.accountId));
 
 exports.getPortfolioStats = async (req, res, next) => {
   try {

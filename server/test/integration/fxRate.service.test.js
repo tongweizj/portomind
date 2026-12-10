@@ -17,9 +17,10 @@ const FxRate = require('@portomind/shared/models/fxRate');
 const Portfolio = require('@portomind/shared/models/portfolio');
 const Transaction = require('@portomind/shared/models/transaction');
 const RebalanceRecord = require('@portomind/shared/models/rebalanceRecord');
+const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const fxRateService = require('@portomind/shared/services/fxRate.service');
 const familySummaryService = require('@portomind/shared/services/familySummary.service');
-const tracker = require('@portomind/shared/services/portfolio/positionTracker');
+const marketData = require('@portomind/shared/services/marketData.service');
 
 // ── HTTP 端点级用例的夹具（复用 family.summary.test.js 的同一套会话 stub）──
 const app = require('../../app');
@@ -39,6 +40,20 @@ test.after(async () => {
   uninstallSessionStub();
   if (server) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
 });
+
+/** 一个组合、一个成员账户、市值 USD 1000 的持仓 */
+function holdUsd1000(t) {
+  const portfolioId = '64b0000000000000000000c1';
+  const sourceAccountId = '64b0000000000000000000c2';
+  const query = rows => ({ sort: () => query(rows), limit: () => query(rows), lean: async () => rows });
+  t.mock.method(Portfolio, 'find', () => query([{ _id: portfolioId, name: 'US-TFSA', currency: 'USD' }]));
+  t.mock.method(SourceAccount, 'find', () => query([{ _id: sourceAccountId, alias: '合成账户', portfolioId }]));
+  t.mock.method(Transaction, 'find', filter => query(filter.sourceAccountId
+    ? [{ sourceAccountId, symbol: 'VOO', currency: 'USD', action: 'buy', quantity: 2, price: 400, date: new Date('2026-01-05') }]
+    : []));
+  t.mock.method(RebalanceRecord, 'find', () => query([]));
+  t.mock.method(marketData, 'getLatestPrices', async () => ({ VOO: 500 }));
+}
 
 async function request(path, options = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -221,9 +236,7 @@ test('端到端：固定 provider → 入库 → getLatestRates → buildFamilyS
 
   // 手工构造 USD 1000 持仓
   const summary = familySummaryService.buildFamilySummary({
-    portfolioValues: [
-      { portfolioId: 'p-us', name: 'US-TFSA', currency: 'USD', buckets: { USD: 1000 } }
-    ],
+    accounts: [{ accountId: 'a-us', portfolioId: null, buckets: { USD: 1000 } }],
     rates
   });
 
@@ -241,13 +254,7 @@ test('端到端：computeFamilySummary 全链路（不 mock getLatestRates）', 
   useInMemoryFxStore(t);
   await fxRateService.syncLatestRates({ http: fixedProviderHttp(), date: new Date('2026-11-11T00:00:00Z') });
 
-  const portfolio = { _id: '64b0000000000000000000c1', name: 'US-TFSA', currency: 'USD' };
-  t.mock.method(Portfolio, 'find', () => ({ sort: () => ({ lean: async () => [portfolio] }) }));
-  t.mock.method(tracker, 'aggregate', async () => [
-    { symbol: 'VOO', currency: 'USD', marketValue: 1000 }
-  ]);
-  t.mock.method(Transaction, 'find', () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }));
-  t.mock.method(RebalanceRecord, 'find', () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }));
+  holdUsd1000(t);
 
   const result = await familySummaryService.computeFamilySummary({ now: new Date('2026-11-12T00:00:00Z') });
 
@@ -281,7 +288,7 @@ test('采集与手动录入同语义：同一量级', async (t) => {
 
   // 手动录入后折算方向不变
   const summary = familySummaryService.buildFamilySummary({
-    portfolioValues: [{ portfolioId: 'p1', name: 'US', currency: 'USD', buckets: { USD: 1000 } }],
+    accounts: [{ accountId: 'a1', portfolioId: null, buckets: { USD: 1000 } }],
     rates: manual
   });
   assert.ok(summary.totalCny > 6000, '手动录入后折算仍是乘法正向');
@@ -306,14 +313,7 @@ test('AC4（端点级）：PUT 手动录入 USD 后 GET summary 折算方向正�
   assert.equal(store.length, 1, '手动录入应写入一条汇率');
 
   // 真实 computeFamilySummary：只替换持仓与关联查询，汇率仍走 getLatestRates 真实读取
-  t.mock.method(Portfolio, 'find', () => ({ sort: () => ({ lean: async () => [
-    { _id: '64b0000000000000000000c9', name: 'US-TFSA', currency: 'USD' }
-  ] }) }));
-  t.mock.method(tracker, 'aggregate', async () => [
-    { symbol: 'VOO', currency: 'USD', marketValue: 1000 }
-  ]);
-  t.mock.method(Transaction, 'find', () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }));
-  t.mock.method(RebalanceRecord, 'find', () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }));
+  holdUsd1000(t);
 
   const summaryResponse = await request('/api/family/summary');
   assert.equal(summaryResponse.status, 200);
@@ -334,7 +334,7 @@ test('AC4：手动录入 HKD 量级 < 1（与采集端同语义）', async (t) =
   const manual = await fxRateService.getLatestRates(new Date('2026-11-10T23:00:00Z'));
   assert.ok(manual.HKD > 0 && manual.HKD < 1, `手动录入 HKD 应 < 1（1 HKD = 0.85 CNY），实际 ${manual.HKD}`);
   const summary = familySummaryService.buildFamilySummary({
-    portfolioValues: [{ portfolioId: 'p-hk', name: 'HK', currency: 'HKD', buckets: { HKD: 1000 } }],
+    accounts: [{ accountId: 'a-hk', portfolioId: null, buckets: { HKD: 1000 } }],
     rates: manual
   });
   assert.ok(Math.abs(summary.totalCny - 850) < 0.01, `HKD 1000 × 0.85 应约为 850，实际 ${summary.totalCny}`);

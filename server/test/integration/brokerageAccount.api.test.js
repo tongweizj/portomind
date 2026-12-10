@@ -165,7 +165,7 @@ test('完整的旧来源账户可直接作为券商账户打开；改名后身�
   assert.equal(renamed.body.data.transactionCount, 1);
   assert.deepEqual(world.transactions, before);
   // 流水列表仍以同一账户身份回读，来源信息完整
-  const ledger = await call('GET', `/api/transactions?portfolioId=${PORTFOLIO}`);
+  const ledger = await call('GET', `/api/source-accounts/${LEGACY}/transactions`);
   assert.equal(ledger.status, 200, JSON.stringify(ledger.body));
   assert.equal(ledger.body.data.length, 1);
   assert.equal(ledger.body.data[0].sourceAccountId, LEGACY);
