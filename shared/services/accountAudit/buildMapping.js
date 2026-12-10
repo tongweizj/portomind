@@ -1,5 +1,6 @@
 // 组装迁移映射文档（#116）。schema 见 mappingSchema.js。
 
+const { missingProfileFields } = require('../brokerageAccount.service');
 const { attribute } = require('./attribution');
 const { resolveException } = require('./decisions');
 const { findIssues } = require('./findings');
@@ -16,24 +17,22 @@ const QUERY_METHOD = 'listCollections + find({}).sort({_id:1}) ×2 + countDocume
 const publicScope = ({ transactions: _transactions, ...scope }) => scope;
 
 /** 沿用账户时的资料缺项；新建账户三项全缺，由用户补齐。 */
-function missingFieldsOf(account) {
-  if (!account) return ['broker', 'accountKey', 'name'];
-  return [!account.broker && 'broker', !account.hasAccountKey && 'accountKey', !account.alias && 'name'].filter(Boolean);
-}
+const missingFieldsOf = account => (account ? account.missingFields : missingProfileFields({}));
 
 function settledMapping(group, facts) {
   const [accountId = null] = group.sourceAccountIds;
   const [portfolioId = null] = group.portfolioIds;
   const account = accountId && facts.accountById.get(accountId);
+  const currentPortfolioId = facts.portfolioById.has(account?.portfolioId) ? account.portfolioId : null;
   let identityBasis = { kind: 'source_reference', detail: '组合内流水只引用这一个来源账户；无来源流水按「一个组合对应一个实际账户」（用户说明）一并归入' };
   if (!account) identityBasis = { kind: 'owner_statement', detail: '流水均无来源账户；按用户说明「每个有流水的组合对应一个实际券商账户」建立待补账户' };
-  else if (!group.scopes.length) identityBasis = { kind: 'source_account_record', detail: '没有流水的现有来源账户：保留身份，归属未分配' };
+  else if (!group.scopes.length) identityBasis = { kind: 'source_account_record', detail: '没有流水的现有来源账户：保留身份与现有归属，未设定归属的留为未分配' };
   return {
     mappingId: `map:${accountId || portfolioId}`,
     target: account
       ? { action: 'reuse', sourceAccountId: accountId, createKey: null, mergedSourceAccountIds: [] }
       : { action: 'create', sourceAccountId: null, createKey: `create:${portfolioId}`, mergedSourceAccountIds: [] },
-    targetPortfolioId: portfolioId,
+    targetPortfolioId: group.scopes.length ? portfolioId : currentPortfolioId,
     missingFields: missingFieldsOf(account),
     identityBasis,
     confirmation: { status: 'not_required', exceptionId: null, confirmedBy: null, confirmedAt: null, note: null },
@@ -46,7 +45,7 @@ function settledMapping(group, facts) {
 function exceptionOf(group, facts) {
   const content = {
     portfolioIds: group.portfolioIds,
-    sourceAccounts: group.sourceAccountIds.map(id => ({ ...facts.accountById.get(id), label: undefined, key: facts.accountKeyHashById.get(id) })),
+    sourceAccounts: group.sourceAccountIds.map(id => ({ ...facts.accountById.get(id), label: undefined, identity: facts.identityById.get(id) })),
     reasons: group.reasons,
     scopes: group.scopes.map(scope => ({ scopeId: scope.scopeId, transactionIds: scope.transactionIds }))
   };

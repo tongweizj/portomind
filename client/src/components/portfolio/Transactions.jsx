@@ -11,7 +11,7 @@ import { PAIRED_LEG_ACTIONS, TRANSACTION_ACTION_LABELS } from '../../constants/e
 import { colors } from '../../constants/design-tokens';
 import { getApiErrorMessage } from '../../services/api.client';
 import { useDeleteTransaction, usePortfolioTransactions } from '../../hooks/usePortfolioTransactions';
-import { useSourceAccounts } from '../../hooks/useTransactionImport';
+import { useBrokerageAccounts } from '../../hooks/useBrokerageAccounts';
 import CashReconciliation from './CashReconciliation';
 import { Banner, Button } from '../ui';
 
@@ -25,7 +25,7 @@ export default function Transactions() {
   const [page, setPage] = useState(1);
   const [actionError, setActionError] = useState('');
   // TASK-094：来源列按 sourceAccountId 显示账户别名；失败时退化为「导入」，不影响流水展示
-  const { data: sourceAccounts = [] } = useSourceAccounts();
+  const { data: sourceAccounts = [] } = useBrokerageAccounts();
   const transactionsQuery = usePortfolioTransactions(id, { page, pageSize: PAGE_SIZE });
   const deleteMutation = useDeleteTransaction();
   const result = transactionsQuery.data || { data: [], pagination: { page: 1, pageSize: PAGE_SIZE, total: 0 } };

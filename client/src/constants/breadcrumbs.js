@@ -6,6 +6,7 @@ import { ROUTES } from './routes';
 const HOME = ['/', '家庭总览'];
 const PORTFOLIO_CHANNEL = [ROUTES.PORTFOLIO_LIST, '组合管理'];
 const PORTFOLIO_LIST = [ROUTES.PORTFOLIO_LIST, '组合列表'];
+const ACCOUNT_LIST = [ROUTES.BROKERAGE_ACCOUNT_LIST, '券商账户'];
 const PRICES_CHANNEL = ['/prices', '行情数据'];
 const PRICES_TODAY = ['/prices', '今日行情'];
 const INSTRUMENT_LIST = ['/instruments', '标的列表'];
@@ -51,6 +52,17 @@ export function resolveBreadcrumb(pathname, entityLabel) {
       ]);
     }
     return crumb('组合列表', [PORTFOLIO_CHANNEL]);
+  }
+
+  if (section === 'brokerage-accounts') {
+    if (!second) return crumb('券商账户', [PORTFOLIO_CHANNEL]);
+    if (second === 'new') return crumb('新建券商账户', [PORTFOLIO_CHANNEL, ACCOUNT_LIST]);
+    if (third === 'edit') {
+      return crumb('编辑券商账户', [
+        PORTFOLIO_CHANNEL, ACCOUNT_LIST, [ROUTES.BROKERAGE_ACCOUNT_DETAIL(second), entityLabel || '账户详情'],
+      ]);
+    }
+    return crumb(entityLabel || '账户详情', [PORTFOLIO_CHANNEL, ACCOUNT_LIST]);
   }
 
   if (section === 'prices') {

@@ -39,6 +39,7 @@ function findIssues(facts, accepted) {
     if (broken.length) add('ORPHAN_REFERENCE', `${kind}（${broken.length} 条）`, broken.map(record => String(record._id ?? record.id)), needsConfirmation);
   };
   const activeLegs = facts.legs.filter(leg => ['pending', 'staged', 'consuming'].includes(leg.status));
+  orphan('来源账户当前归属的组合不存在', facts.sourceAccounts, item => [item.portfolioId], facts.portfolioById, true);
   orphan('来源账户的历史组合关联指向不存在的组合', facts.sourceAccounts, item => item.historicalPortfolioIds, facts.portfolioById, false);
   orphan('流水引用的导入批次不存在', facts.committed, tx => [idOf(tx.source?.importBatchId)], facts.batchById, false);
   orphan('导入批次引用的组合不存在', facts.batches, item => [idOf(item.portfolioId)], facts.portfolioById, false);

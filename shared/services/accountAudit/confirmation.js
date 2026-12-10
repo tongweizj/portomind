@@ -25,8 +25,8 @@ function buildDecisionsTemplate(mapping, previous) {
           reasons: item.reasons.map(reason => `${reason.code}：${reason.detail}`),
           portfolios: item.portfolioIds.map(id => ({ id, label: portfolios.get(id).label, name: portfolios.get(id).name })),
           sourceAccounts: item.sourceAccountIds.map(id => {
-            const { label, alias, broker, accountKeyLast4 } = accounts.get(id);
-            return { id, label, alias, broker, accountKeyLast4 };
+            const { label, alias, temporaryName, broker, accountKeyLast4, portfolioId } = accounts.get(id);
+            return { id, label, alias, temporaryName, broker, accountKeyLast4, portfolioId };
           }),
           scopes: item.scopes.map(({ scopeId, transactionCount, firstDate, lastDate }) => ({ scopeId, transactionCount, firstDate, lastDate }))
         },

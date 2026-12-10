@@ -54,7 +54,7 @@ node server/scripts/audit-brokerage-accounts.cjs \
 
 - 有来源账户：沿用它，该组合的无来源流水一并归入。
 - 全无来源：按所有者说明的「一个有流水的组合对应一个实际账户」新建待补账户。
-- 没有流水的来源账户：保留身份，归属为未分配。
+- 没有流水的来源账户：保留身份与已设定的当前归属，没有设定的留为未分配。
 
 其余情况都是例外，命令不会替用户选择：
 
@@ -65,7 +65,8 @@ node server/scripts/audit-brokerage-accounts.cjs \
 | `ORPHAN_PORTFOLIO` / `ORPHAN_SOURCE_ACCOUNT` | 流水缺组合，或引用的组合 / 账户已不存在 |
 | `DUPLICATE_ACCOUNT_IDENTITY` | 两条账户记录的账户标识相同 |
 | `POSSIBLE_DUPLICATE_ACCOUNT` | 末 4 位或别名相同，但不足以认定同一账户 |
-| `UNPROVEN_ACCOUNT_LINK` | 账户只有历史关联，不能证明无来源流水属于它 |
+| `UNPROVEN_ACCOUNT_LINK` | 账户与组合只有归属、批次或暂存记录上的关联，不能证明无来源流水属于它 |
+| `CURRENT_PORTFOLIO_CONFLICT` | 账户当前归属的组合与其流水所在组合不同 |
 | `BROKER_EVIDENCE_CONFLICT` / `SOURCE_EVIDENCE_CONFLICT` | 报表格式或导入批次与账户矛盾 |
 | `SELF_TRANSFER` | 划转两端记在同一账户，可能实为两个账户 |
 | `USER_FLAGGED` | 用户标记（见下节） |

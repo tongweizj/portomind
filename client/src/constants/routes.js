@@ -21,7 +21,12 @@ export const ROUTE_PATTERNS = Object.freeze({
   PORTFOLIO_TX_IMPORT: '/portfolios/:id/transactions/import',
   PORTFOLIO_VIEW: '/portfolios/view/:id',
   PORTFOLIO_TAB: '/portfolios/view/:id/:tab',
-  PORTFOLIO_EDIT: '/portfolios/edit/:id'
+  PORTFOLIO_EDIT: '/portfolios/edit/:id',
+  // TASK-117：券商账户（与 /account 登录账户设置无关）
+  BROKERAGE_ACCOUNT_LIST: '/brokerage-accounts',
+  BROKERAGE_ACCOUNT_NEW: '/brokerage-accounts/new',
+  BROKERAGE_ACCOUNT_DETAIL: '/brokerage-accounts/:id',
+  BROKERAGE_ACCOUNT_EDIT: '/brokerage-accounts/:id/edit'
 });
 
 export const ROUTES = Object.freeze({
@@ -41,6 +46,10 @@ export const ROUTES = Object.freeze({
   PORTFOLIO_VIEW: id => `/portfolios/view/${id}/basic`,
   PORTFOLIO_TAB: (id, tab) => `/portfolios/view/${id}/${tab}`,
   PORTFOLIO_EDIT: id => `/portfolios/edit/${id}`,
+  BROKERAGE_ACCOUNT_LIST: ROUTE_PATTERNS.BROKERAGE_ACCOUNT_LIST,
+  BROKERAGE_ACCOUNT_NEW: ROUTE_PATTERNS.BROKERAGE_ACCOUNT_NEW,
+  BROKERAGE_ACCOUNT_DETAIL: id => `/brokerage-accounts/${id}`,
+  BROKERAGE_ACCOUNT_EDIT: id => `/brokerage-accounts/${id}/edit`,
   ASSET_LIST: ROUTE_PATTERNS.ASSET_LIST,
   ASSET_EDIT: id => `/instruments/edit/${id}`,
   ASSET_DETAIL: id => `/instruments/${id}`,
