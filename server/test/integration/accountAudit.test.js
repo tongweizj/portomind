@@ -38,7 +38,7 @@ test('全无来源的组合：生成待创建账户并标明三项资料待补�
   const [item] = first.mappings;
   assert.equal(item.target.action, 'create');
   assert.equal(item.target.sourceAccountId, null);
-  assert.deepEqual(item.missingFields, ['broker', 'accountKey', 'name']);
+  assert.deepEqual(item.missingFields, ['broker', 'accountNumber', 'alias']);
   assert.equal(item.identityBasis.kind, 'owner_statement');
   assert.equal(second.mappings[0].target.createKey, item.target.createKey);
   assert.equal(second.mappingVersion, first.mappingVersion);
@@ -54,7 +54,15 @@ test('没有流水的来源账户进入映射：保留身份，归属留为未�
   assert.equal(item.target.sourceAccountId, A(1));
   assert.equal(item.transactionCount, 0);
   assert.equal(item.targetPortfolioId, null);
-  assert.deepEqual(item.missingFields, ['accountKey']);
+  assert.deepEqual(item.missingFields, ['accountNumber']);
+});
+
+test('已在新版设定归属的账户：没有流水时保留现有归属，资料待补口径与券商账户一致', async () => {
+  const { mapping } = await audit({
+    portfolios: [portfolio(1)],
+    sourceAccounts: [account(1, { portfolioId: P(1), alias: undefined, temporaryName: '券商账户 0001' }), account(2, { portfolioId: null })]
+  });
+  assert.deepEqual(mapping.mappings.map(item => [item.targetPortfolioId, item.missingFields]), [[P(1), ['alias']], [null, []]]);
 });
 
 // ── 歧义一律成为例外 ──
@@ -83,6 +91,12 @@ const ambiguous = [
   }, ['POSSIBLE_DUPLICATE_ACCOUNT']],
   ['历史关联的账户不能证明拥有无来源流水', {
     portfolios: [portfolio(1)], sourceAccounts: [account(1, { portfolioIds: [P(1)] })], transactions: [tx(1, 1, null)]
+  }, ['UNPROVEN_ACCOUNT_LINK']],
+  ['账户当前归属与其流水的组合不同', {
+    portfolios: [portfolio(1), portfolio(2)], sourceAccounts: [account(1, { portfolioId: P(2) })], transactions: [tx(1, 1, 1)]
+  }, ['CURRENT_PORTFOLIO_CONFLICT']],
+  ['组合的现有成员账户不能证明拥有无来源流水', {
+    portfolios: [portfolio(1)], sourceAccounts: [account(1, { portfolioId: P(1) })], transactions: [tx(1, 1, null)]
   }, ['UNPROVEN_ACCOUNT_LINK']],
   ['报表格式与账户券商矛盾', {
     portfolios: [portfolio(1)], sourceAccounts: [account(1)], transactions: [tx(1, 1, 1, { source: { format: 'wealthsimple' } })]

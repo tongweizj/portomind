@@ -9,6 +9,7 @@ const { spawnSync } = require('node:child_process');
 const { runAccountAudit } = require('@portomind/shared/services/accountAudit');
 const { parseDecisions } = require('@portomind/shared/services/accountAudit/mappingSchema');
 const { prepareOutputDirectory, writeOutputs } = require('@portomind/shared/services/accountAudit/output');
+const { accountKeyHash } = require('@portomind/shared/services/brokerageAccount.service');
 const { P, A, T, B, portfolio, account, tx, world, fakeDb } = require('../helpers/auditWorld');
 
 const SCRIPT = path.resolve(__dirname, '../../scripts/audit-brokerage-accounts.cjs');
@@ -46,6 +47,12 @@ test('摘要报告只含汇总、代号与掩码标识，不含任何可识别�
       assert.equal(report.includes(expected), true, `报告缺少 ${expected}`);
     }
   }
+});
+
+test('旧账户标识过短、末 4 位等于全文时，报告与产出都不显示它', async () => {
+  const short = account(1, { accountKeyLast4: '7391', accountKeyHash: accountKeyHash('questrade', '7391') });
+  const result = await audit(world({ portfolios: [portfolio(1)], sourceAccounts: [short], transactions: [tx(1, 1, 1)] }));
+  assert.equal(JSON.stringify(result).includes('7391'), false);
 });
 
 test('报告记录缺失的集合为数据缺口', async () => {

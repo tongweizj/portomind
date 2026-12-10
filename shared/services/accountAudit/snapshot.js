@@ -1,5 +1,5 @@
 // 只读读取目标快照（#116）。
-// 用原生驱动而不经 Mongoose 模型：模型在连接后会自动建集合 / 建索引（写操作）。
+// 用独立的原生驱动连接、从不打开 Mongoose 默认连接：模型在连接后会自动建集合 / 建索引（写操作）。
 // 只调用 listCollections / find / countDocuments；单机 MongoDB 没有快照会话，
 // 一致性靠首尾两次读取的内容摘要相同来证明。
 
@@ -7,7 +7,7 @@ const { digest } = require('./digest');
 const { AccountAuditError } = require('./errors');
 const { VISIBLE_FILTER } = require('../transaction/visibility');
 
-// 与 shared/models 的集合名一致（accountAudit.test.js 核对，不在此加载模型）
+// 与 shared/models 的集合名一致（accountAudit.test.js 核对）
 const COLLECTIONS = Object.freeze({
   portfolios: 'portfolios',
   sourceAccounts: 'sourceaccounts',

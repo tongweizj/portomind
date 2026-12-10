@@ -27,6 +27,7 @@ const { replayLedger, PREVIEW_BATCH_KEY } = require('../transaction/positionCalc
 const { visibleQuery } = require('../transaction/visibility');
 const { TRANSFER_PAIR_WINDOW_DAYS } = require('../../constants/import.constants');
 const { baseSymbol } = require('../../utils/symbol');
+const { displayName } = require('../brokerageAccount.service');
 const { mutualUniquePairs } = require('./pairing');
 const { businessError, sha256, markError, markReview, markSkip } = require('./common');
 
@@ -204,7 +205,7 @@ async function legNamesOf(stagedLegs, ctx) {
   ]);
   return {
     portfolios: new Map([...portfolios.map(item => [String(item._id), item.name]), [String(ctx.portfolioId), ctx.portfolioName || null]]),
-    accounts: new Map(accounts.map(item => [String(item._id), item.alias]))
+    accounts: new Map(accounts.map(item => [String(item._id), displayName(item)]))
   };
 }
 
