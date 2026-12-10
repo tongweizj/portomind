@@ -321,6 +321,14 @@ node server/scripts/verify-taskrun-lock.cjs
 
 验证内容：旧 TaskRun 兼容、部分唯一索引生效、同锁活跃冲突、终态释放、过期恢复。生产库索引变更需单独批准，不由该脚本执行。
 
+存量账户核验命令的端到端验证（#116；自启一次性 `mongod` 与合成数据，不连接已有数据库）：
+
+```bash
+node server/scripts/verify-account-audit.cjs
+```
+
+核验命令本身的用法见 [存量账户核验操作说明](./ACCOUNT_AUDIT.md)。
+
 > **不要把测试数量写进文档**：用例数随开发变动，以 `npm test` 实际输出为准。
 
 后端自动化测试覆盖 API 契约、资产与交易 CRUD、持仓移动平均成本、历史持仓、目标比例、价格分页与时区、再平衡闭环、任务防重和日志脱敏。
