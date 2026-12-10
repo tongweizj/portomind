@@ -64,6 +64,11 @@ export const SOURCE_BROKERS = Object.freeze([
   { value: 'other', label: '其他券商' },
 ]);
 
+/** 券商 → 展示名的唯一派生；权威来源是上面的 SOURCE_BROKERS。 */
+export const SOURCE_BROKER_LABELS = Object.freeze(
+  Object.fromEntries(SOURCE_BROKERS.map(({ value, label }) => [value, label]))
+);
+
 export const ASSET_TYPES = Object.freeze([
   { value: 'stock', label: '股票' },
   { value: 'etf', label: 'ETF' },
