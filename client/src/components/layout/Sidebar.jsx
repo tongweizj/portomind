@@ -1,7 +1,7 @@
 // src/components/layout/Sidebar.jsx
 // 3.0 原型（docs/prototypes/3.0/portomind-prototype.html）侧栏：
 //   - 宽 216px、灰底 #E4E4E4；Logo 为蓝底柱状图标 + "PortoMind"
-//   - 顶层 4 项：家庭总览 / 组合管理（可展开子项：组合列表、全部交易）/ 行情数据 / 运维中心
+//   - 顶层 4 项：家庭总览 / 组合管理（可展开子项：组合列表、全部交易、券商账户）/ 行情数据 / 运维中心
 //   - 图标统一品牌蓝；激活项用中灰底 + 主文字色
 //   - 底部只留分隔线与版本注记，不含任何账户入口（账户/登出唯一入口在顶栏头像下拉，TASK-058 U2）
 // 信息架构沿革：TASK-044 交易收拢为组合子资源；TASK-050 移除「家庭视图」；
@@ -36,6 +36,8 @@ const navItems = [
     children: [
       { to: ROUTES.PORTFOLIO_LIST, label: '组合列表', active: isPortfolioListPath },
       { to: ROUTES.PORTFOLIO_TX_ALL, label: '全部交易', active: (p) => p === ROUTES.PORTFOLIO_TX_ALL },
+      // TASK-117：最小入口；整体导航重组见 #122
+      { to: ROUTES.BROKERAGE_ACCOUNT_LIST, label: '券商账户', active: (p) => p.startsWith(ROUTES.BROKERAGE_ACCOUNT_LIST) },
     ],
   },
   // 行情数据频道：今日行情 + 标的列表 / 标的详情

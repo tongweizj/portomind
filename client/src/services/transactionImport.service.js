@@ -1,4 +1,4 @@
-// TASK-094：流水导入与来源账户 API。
+// TASK-094：流水导入 API（券商账户资料见 brokerageAccount.service.js）。
 // 客户端只读取文件文本并转交服务端；解析、列映射应用、匹配与校验全部在服务端（shared）完成。
 import { api } from './api.client';
 
@@ -17,11 +17,6 @@ export const commitImport = async (payload) =>
   (await api.post('/transactions/import/commit', payload, { timeout: IMPORT_TIMEOUT_MS })).data;
 
 export const getImportFormat = async () => (await api.get('/transactions/import/format')).data;
-
-export const listSourceAccounts = async () => (await api.get('/source-accounts')).data;
-
-export const renameSourceAccount = async (id, alias) =>
-  (await api.patch(`/source-accounts/${id}`, { alias })).data;
 
 // TASK-099：暂存待核对的证券划转一端（先到的一端）；放弃后需重新提供该端报表行
 export const listStagedTransfers = async (params = {}) =>

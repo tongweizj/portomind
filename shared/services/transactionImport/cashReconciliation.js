@@ -19,7 +19,7 @@ const ImportBatch = require('../../models/importBatch');
 const { ASSET_CURRENCIES } = require('../../constants/asset.constants');
 const { CASH_ACTIONS, PAIRED_ACTIONS } = require('../../constants/transaction.constants');
 const { visibleQuery, pendingQuery } = require('../transaction/visibility');
-const { toView } = require('./sourceAccount.service');
+const { toView } = require('../brokerageAccount.service');
 const { businessError } = require('./common');
 
 dayjs.extend(utc);
