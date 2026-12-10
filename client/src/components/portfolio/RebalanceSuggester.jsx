@@ -2,6 +2,8 @@ import { useContext, useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { EmptyState, ErrorState, LoadingState } from '../../components/DataState';
+import { useBrokerageAccounts } from '../../hooks/useBrokerageAccounts';
+import { getApiErrorMessage } from '../../services/api.client';
 import { getActualRatios } from '../../services/portfolio.service';
 import {
   checkRebalance,
@@ -12,7 +14,7 @@ import {
 import { RebalanceTabContext } from './rebalanceTabContext';
 import { DataTable } from '../DataTable';
 import { TRANSACTION_ACTION_LABELS } from '../../constants/enums';
-import { Banner, Button, Card, Input } from '../ui';
+import { Banner, Button, Card, Input, Select } from '../ui';
 
 export default function RebalanceSuggester() {
   const { id } = useParams();
@@ -31,6 +33,10 @@ export default function RebalanceSuggester() {
   const [loadError, setLoadError] = useState(false);
   const [action, setAction] = useState('');
   const [actionError, setActionError] = useState('');
+  // TASK-118：交易写入券商账户；组合有多个账户时由用户选择，只有一个时由服务端取它
+  const { data: accounts = [] } = useBrokerageAccounts();
+  const members = accounts.filter(account => account.portfolioId === id);
+  const [accountId, setAccountId] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -60,8 +66,8 @@ export default function RebalanceSuggester() {
     setActionError('');
     try {
       await operation();
-    } catch {
-      setActionError('操作失败，请稍后重试');
+    } catch (error) {
+      setActionError(getApiErrorMessage(error, '操作失败，请稍后重试'));
     } finally {
       setAction('');
     }
@@ -88,7 +94,7 @@ export default function RebalanceSuggester() {
   const handleExecute = () => {
     if (!window.confirm('确认按“先卖后买”创建这些交易吗？')) return;
     run('execute', async () => {
-      await executeSuggestions(id, recordId, suggestions, 'MANUAL');
+      await executeSuggestions(id, recordId, suggestions, { sourceAccountId: accountId || undefined });
       switchSubTab('history');
     });
   };
@@ -112,8 +118,17 @@ export default function RebalanceSuggester() {
         <Button variant="primary" onClick={handleSuggest} disabled={Boolean(action)}>
           {action === 'suggest' ? '生成中…' : '生成建议'}
         </Button>
-        <Button variant="primary" onClick={handleExecute} disabled={Boolean(action) || suggestions.length === 0 || !recordId}
-         >
+        {members.length > 1 && (
+          <Select size="sm" value={accountId} onChange={event => setAccountId(event.target.value)} aria-label="执行交易的券商账户">
+            <option value="">选择执行账户</option>
+            {members.map(account => <option key={account.id} value={account.id}>{account.alias}</option>)}
+          </Select>
+        )}
+        <Button
+          variant="primary"
+          onClick={handleExecute}
+          disabled={Boolean(action) || suggestions.length === 0 || !recordId || (members.length > 1 && !accountId)}
+        >
           {action === 'execute' ? '执行中…' : '执行建议'}
         </Button>
       </div>

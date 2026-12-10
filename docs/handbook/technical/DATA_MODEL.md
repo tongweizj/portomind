@@ -30,7 +30,7 @@ const Asset = require('@portomind/shared/models/asset');
 | 模型 | 集合职责 | 关键唯一索引 | 归属产品线 |
 |---|---|---|---|
 | **Asset** | 标的（资产）主数据 | `symbol` | [PL-1](../product/lines/PL-1-ledger.md) |
-| **Transaction** | 交易流水（唯一事实来源） | 无（两条复合查询索引） | [PL-1](../product/lines/PL-1-ledger.md) |
+| **Transaction** | 交易流水（唯一事实来源） | 无（账户、组合各两条复合查询索引） | [PL-1](../product/lines/PL-1-ledger.md) |
 | **Price** | 标的日价格 | `{symbol, timestamp}` | [PL-2](../product/lines/PL-2-market-data.md) |
 | **Valuation** | 指数估值分位 | `{indexCode, metric, date}` | [PL-2](../product/lines/PL-2-market-data.md) |
 | **Portfolio** | 组合（记账单元 + 目标配置） | 无 | [PL-3](../product/lines/PL-3-portfolio.md) |
@@ -44,6 +44,7 @@ const Asset = require('@portomind/shared/models/asset');
 | **SourceAccount** | 券商账户（TASK-094 的来源账户，TASK-117 起为账户身份） | `{broker, accountKeyHash}`（部分唯一） | [PL-1](../product/lines/PL-1-ledger.md) |
 | **ImportBatch** | 导入整批提交的锁与补偿记录（非长期历史） | 活跃 `lockKey` 部分唯一 | [PL-1](../product/lines/PL-1-ledger.md) |
 | **TransferLeg** | 证券划转先到一端的服务端暂存（TASK-099，不进账本） | 无 | [PL-1](../product/lines/PL-1-ledger.md) |
+| **LedgerLock** | 账户账本写入锁的租约（TASK-118，非业务数据） | `_id` 即锁键 | [PL-1](../product/lines/PL-1-ledger.md) |
 
 ---
 
@@ -54,7 +55,10 @@ Asset ──symbol──┬──> Transaction（快照：assetType/market/curre
                 ├──> Price（symbol 大写）
                 └──> AlertRule.symbol
 
-Portfolio ──_id──┬──> Transaction.portfolioId
+SourceAccount ──_id──> Transaction.sourceAccountId（账本归属）
+
+Portfolio ──_id──┬──> SourceAccount.portfolioId（当前归属，可空）
+                 ├──> Transaction.portfolioId（历史字段，可空）
                  ├──> RebalanceRecord.portfolioId
                  ├──> AlertRule.portfolioId（可空）
                  └──> AlertEvent.portfolioId（可空，冗余便于筛选）
@@ -129,7 +133,8 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 
 | 字段 | 定义 |
 |---|---|
-| `portfolioId` | ObjectId → Portfolio，required，`index: true` |
+| `sourceAccountId` | ObjectId → SourceAccount。**账本归属的唯一键**（TASK-118）：持仓、可售份额与现金都以它为界。迁移前的旧流水没有此字段，不能在账户中维护 |
+| `portfolioId` | ObjectId → Portfolio，可选，`index: true`。历史字段（原组合，供追溯）：手工录入不再写入；当前归属见 `SourceAccount.portfolioId` |
 | `assetType` | String，enum 同 Asset.type；持仓类动作或有标的时 required |
 | `symbol` | String，trim，**uppercase**；持仓类动作（`buy`/`sell`/`div_reinvest`/`split`）required，现金类可空（利息、划转、独立费用） |
 | `market` | String，enum 同 Asset.market；持仓类动作或有标的时 required |
@@ -141,7 +146,6 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `fee` | Number，= `0`，min 0。买入计入成本、卖出从净得扣除 |
 | `date` | Date，required，= now。**业务日期**，决定持仓重放的顺序。重放顺序 `(当地交易日, orderRank, date, 导入批次, sequence, _id)`（当地交易日：带时刻流水按其 `timeZone`（缺省 `MARKET_TIMEZONE`）取日历日，仅日期流水取存储的 UTC 日期；`positionCalculator.localTradeDay`）（`positionCalculator.compareTransactions`，预览 / 确认后重放 / 编辑共用；同一时刻手动流水在导入流水之前，字符串按码位比较） |
 | `notes` | String，trim，≤500 |
-| `sourceAccountId` | ObjectId → SourceAccount，可选（TASK-094：导入流水的来源账户） |
 | `source` | 子文档，可选：`{kind:'import', format:'standard'\|'wealthsimple'\|'questrade', fileName, rowNumber, rowNumberKind:'original'\|'file', externalId(券商原成交编号，无则 null，从不合成), importBatchId, rawHash}` |
 | `dateKind` | `datetime`（保留明确时刻，含午夜）/ `date`（仅日期，存当日 UTC 零点，同手动录入）；手动录入为空 |
 | `timeZone` / `timeZoneSource` | 成交时刻所用 IANA 时区；来源 `report`（报表自带）/ `user`（报表有时间无时区，用户确认北京或多伦多，TASK-096）。仅日期精度不记录 |
@@ -157,10 +161,10 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `status` | `pending`/`committed`，仅导入写入。`pending` 行对全部读取方不可见（统一经 `shared/services/transaction/visibility.js`），手动录入与旧数据无此字段 |
 | `createdAt` / `updatedAt` | 由 `timestamps: true` 自动维护 |
 
-- 索引：`{portfolioId: 1, date: -1, _id: -1}`（组合内倒序列表）、`{portfolioId: 1, symbol: 1, date: 1, _id: 1}`（组合内单标的重放）；TASK-094 新增部分索引 `{sourceAccountId, source.externalId}`（**非唯一**：跨组合同编号须可被发现）、`{sourceAccountId, source.rawHash}`、`{source.importBatchId}`。
+- 索引：`{sourceAccountId: 1, date: -1, _id: -1}`（账户内倒序列表）、`{sourceAccountId: 1, symbol: 1, date: 1, _id: 1}`（账户内单标的重放）（TASK-118）；`{portfolioId: 1, date: -1, _id: -1}`（组合内倒序列表）、`{portfolioId: 1, symbol: 1, date: 1, _id: 1}`（组合内单标的重放）；TASK-094 新增部分索引 `{sourceAccountId, source.externalId}`（**非唯一**：跨组合同编号须可被发现）、`{sourceAccountId, source.rawHash}`、`{source.importBatchId}`。
 - **无唯一索引**：允许同一 `(portfolioId, symbol, date, action, quantity, price)` 重复落库。CSV 导入的幂等**不靠数据库约束**，靠业务层判重（当前实现有缺陷，见 §5.2）。
 - `action` 语义：`div_reinvest` 转增持仓且成本含费；现金类（`div_cash`/`tax`/`interest`/`cash_in`/`cash_out`/`fee`/`fx`）不进持仓、不参与超卖重放，持仓计算直接跳过（现金余额核对见后续工单）。
-- 划转语义（TASK-099）：`transfer_out` 按转出前均价减记数量与成本、不产生已实现盈亏、不得超过当时持仓；`transfer_in` 按 `carryCost` 增加数量与成本（缺 `carryCost` 报 `INVALID_CARRY_COST`，不猜成本）。划转流水不支持经 `PUT /api/transactions/:id` 编辑（界面只对 `MANUAL_ACTIONS` 显示「编辑」，Human 决定 10）；删除划转或换汇的一端时，同一次导入确认写入的同组号另一端一并删除（可跨组合），不留单边。
+- 划转语义（TASK-099）：`transfer_out` 按转出前均价减记数量与成本、不产生已实现盈亏、不得超过当时持仓；`transfer_in` 按 `carryCost` 增加数量与成本（缺 `carryCost` 报 `INVALID_CARRY_COST`，不猜成本）。划转流水不可编辑（`400 TRANSACTION_NOT_EDITABLE`，界面只对 `MANUAL_ACTIONS` 显示「编辑」，Human 决定 10）；删除划转或换汇的一端时，同一次导入确认写入的同组号另一端一并删除（可跨账户，两端账户同时持锁并各自校验），不留单边。
 - `split` 语义（TASK-098）：份额按 `quantity` 变动、总成本与已实现盈亏不变、单位成本按新份额重算；拆股前须有持仓（否则重放报 `SPLIT_NO_POSITION`），比例与份额变动冲突或拆后份额不为正报 `SPLIT_RATIO_CONFLICT`（均为 `400`，删除 / 编辑使之后拆股失去依据的流水同样被拒）。
 
 ### 4.4 Price（`shared/models/price.js`）
@@ -362,7 +366,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 
 - 唯一索引：`{broker, accountKeyHash}`（`partialFilterExpression: accountKeyHash 为字符串`）。同账号跨批、跨组合识别为同一来源；新建、编辑、补齐资料都由它保证唯一。另有查询索引 `{portfolioId: 1}`。
 - **资料待补**：缺 `broker`、`accountKeyHash` 或 `alias` 任一项即为待补，由 `isProfilePending` 推导，不落库。待补账户可读、可汇总、可编辑，补齐后才能导入（导入侧拦截由 #119 落地）。
-- 删除仅限没有任何流水（含 `pending`）且没有暂存待配对划转的账户。
+- 删除仅限没有任何流水（含 `pending`）且没有暂存待配对划转的账户；判断与删除都在账户锁内完成。
 - 现金核对（TASK-103，`shared/services/transactionImport/cashReconciliation.js`）：按 `sourceAccountId` 读取跨组合可见流水，按 `cashCurrency` 分币种、按现金日期（成交用 `settlementDate`，`settlementStatus='unknown'` 的成交单列；现金类无结算日用活动日）归入期间；换汇两端按 `(source.importBatchId, pairGroupId)` 分组。期初 / 期末余额由请求提供，不落库，无新字段。接口见 [API_CONTRACT](API_CONTRACT.md)。
 
 ### 4.14 ImportBatch（`shared/models/importBatch.js`，TASK-094）
@@ -377,7 +381,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `phase` | `flipped`：pending→committed 翻转已完成，之后的故障只向前补完暂存一端状态，不回滚 |
 | `counts` / `updates` / `error` | 当次结果计数；更新类处置（TASK-095）改写前的原值 `[{transactionId, before, unset}]`（先写后改，回滚 / 崩溃回收时恢复）；失败原因 |
 
-- 部分唯一索引 `{lockKey}`（`status:'committing'`）：同组合并发确认只有一个成功；每次确认另取来源账户伴随锁 `source:<key>`，同一来源账户并发确认到不同组合时后到者 `409 IMPORT_IN_PROGRESS`（外部编号按来源账户跨组合匹配，pending 行互不可见，否则会重复入账）。手动新增 / 编辑 / 删除流水在该组合有 `committing` 批次时返回 `409 IMPORT_IN_PROGRESS`（只读检查，不取锁）。
+- 部分唯一索引 `{lockKey}`（`status:'committing'`）：同组合并发确认只有一个成功；每次确认另取来源账户伴随锁 `source:<key>`，同一来源账户并发确认到不同组合时后到者 `409 IMPORT_IN_PROGRESS`（外部编号按来源账户跨组合匹配，pending 行互不可见，否则会重复入账）。此外每次确认还持有所涉全部账户的账户锁（§4.16），期间手工写入与删除账户返回 `409 IMPORT_IN_PROGRESS`。
 - 整批写入：新行先以 `status:'pending'` 写入，单语句翻转为 `committed`；失败即删除本批 pending 行并标 `rolled_back`；超过 10 分钟仍为 `committing` 的批次在下一次确认前回收。单机 MongoDB 无多文档事务，故采用应用层方案。
 - 跨组合划转（TASK-099）：主锁之后按组合 id 顺序取对端伴随锁，任一被占 → `409 IMPORT_IN_PROGRESS`；两端流水同属一次翻转，不会单边可见。
 
@@ -400,6 +404,22 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 
 - 占用以条件更新 `staged → consuming` 实现，同一端只会被一次确认配对；失败回滚恢复为 `staged`。
 - 索引：`{status, direction, date}`、`{stagedBatchId}`（部分）、`{consumedBatchId}`（部分）。
+
+### 4.16 LedgerLock（`shared/models/ledgerLock.js`，TASK-118）
+
+账户账本的互斥租约，只在持有期间存在，不是业务数据。
+
+| 字段 | 定义 |
+|---|---|
+| `_id` | 锁键：`account:<账户 id>`；回收崩溃导入时为 `import-batch:<批次 id>` |
+| `owner` | 持有者随机令牌，续期与释放都以它为条件 |
+| `kind` | `manual` / `import` 等，决定占用时的错误码 |
+| `importBatchId` | 以导入批次名义持有时填写；持有者崩溃后，接管者先回收该批次 |
+| `expiresAt` | 租约到期时间（60 秒，每 15 秒心跳续期） |
+
+- 手工增删改、导入确认、删除账户都先取得锁，再在锁内「读账本 → 校验 → 续期确认 → 写入」。多账户按键排序取锁，最多等待 3 秒，仍被占用返回 `409`。
+- 持有者崩溃后最多 60 秒可被接管。**没有 TTL 索引**：过期记录上的 `importBatchId` 表示该导入尚未回收，自动删除会让半成品留在账本里。
+- 入口：`shared/services/transaction/accountLock.js`。真实 MongoDB 验证见 [DEPLOYMENT](../ops/DEPLOYMENT.md)。
 
 ## 5. 已知契约缺口（改之前先读这一节）
 
@@ -461,6 +481,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 |---|---|
 | 组合内交易列表（分页） | `find({portfolioId}).sort({date:-1, _id:-1})` —— 命中第一条复合索引，`_id` 参与排序以保证分页稳定 |
 | 单标的持仓重放 | `find({portfolioId, symbol}).sort({date:1, _id:1})` —— 命中第二条复合索引，`_id` 保证同日多笔顺序确定 |
+| 账户内列表 / 单标的重放 | 同上两行，以 `sourceAccountId` 代替 `portfolioId` —— 命中账户侧两条复合索引 |
 | 某日全市场行情 | `find({timestamp: {$gte, $lt}})` —— 命中 `{timestamp:-1, symbol:1}`；**必须用区间**，不能等值 |
 | 单标的行情序列 | `find({symbol}).sort({timestamp:1})` |
 | 汇率取最新 | `findOne({currency}).sort({date:-1})` —— 命中 unique 索引 |

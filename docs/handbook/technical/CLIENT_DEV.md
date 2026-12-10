@@ -72,12 +72,12 @@ client/src/
 | `/portfolios/view/:id` | `Portfolio/Detail` | 组合详情（无 tab 时 redirect 到默认 Tab） |
 | `/portfolios/view/:id/:tab` | `Portfolio/Detail` | 组合详情（非法 tab 也 redirect 到默认 Tab） |
 | `/portfolios/transactions` | `Transaction/TransactionList` | 跨组合「全部交易」聚合页（**只读**） |
-| `/portfolios/:id/transactions/new` | `Transaction/AddTransaction` | 新增交易（组合由路径锁定） |
-| `/portfolios/:id/transactions/edit/:txId` | `Transaction/EditTransaction` | 编辑交易 |
+| `/portfolios/:id/transactions/new`、`/portfolios/:id/transactions/edit/:txId` | `Transaction/RetiredPortfolioTransaction` | 已停写（TASK-118），只给出去券商账户操作的引导 |
 | `/portfolios/:id/transactions/import` | `Transaction/ImportTransactions` | CSV 导入向导 |
 | `/brokerage-accounts` | `BrokerageAccount/BrokerageAccountList` | 券商账户列表（掩码标识、资料待补标注） |
 | `/brokerage-accounts/new`、`/brokerage-accounts/:id/edit` | `BrokerageAccount/BrokerageAccountForm` | 新建 / 编辑 / 补齐资料；重复账户给出打开入口 |
-| `/brokerage-accounts/:id` | `BrokerageAccount/BrokerageAccountDetail` | 券商账户详情与删除入口 |
+| `/brokerage-accounts/:id` | `BrokerageAccount/BrokerageAccountDetail` | 券商账户详情：资料与删除入口；流水（增删改）/ 持仓 / 现金三个页签 |
+| `/brokerage-accounts/:id/transactions/new`、`/brokerage-accounts/:id/transactions/edit/:txId` | `BrokerageAccount/AccountTransactionForm` | 新增 / 编辑流水（账户由路径锁定，编辑只提交改动字段） |
 | `/instruments` | `Asset/AssetList` | 标的列表（从「今日行情」屏底进入，**不占顶层导航**） |
 | `/instruments/new`、`/instruments/edit/:id` | `Asset/AssetForm` | 标的表单 |
 | `/instruments/:id` | `Asset/AssetDetail` | 标的详情：属性 + 价格表现面板（纯客户端聚合） |
@@ -139,6 +139,7 @@ defaultOptions: { queries: { retry: 1, staleTime: 1000 * 60 } }
 | `useUnreadAlertCount()` | `['alert-unread-count']` | **`refetchInterval: 5000`** | 全局 5s 轮询；可选 `{ enabled }`（强制改密期间 AppLayout 传 `false`，避免必然 403 的请求） |
 | `useUsers({ enabled })` | `['users']` | 60s | admin 用户列表；`enabled` 由页面按 `isAdmin` 控制（非 admin 不请求） |
 | `useBrokerageAccounts()` / `useBrokerageAccount(id)` | `['source-accounts']` / `['source-accounts', id]` | 60s / 默认 | 券商账户列表（导入页、交易表来源列、现金核对共用）/ 详情（含流水数）；写操作 `useSaveBrokerageAccount` / `useDeleteBrokerageAccount` |
+| `useAccountTransactions` / `useAccountPositions` / `useAccountCash` | `['source-accounts', id, 'transactions' \| 'positions' \| 'cash']` | 0 | 账户账本（TASK-118）；写操作 `useSaveAccountTransaction` / `useDeleteAccountTransaction` 按 `['source-accounts']` 前缀整体失效 |
 
 mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `useUpdateAlertRule` / `useDeleteAlertRule` / `useMarkAlertEventRead` / `useEvaluateAlerts`，各自内部负责失效相关 key（见 §3.4）。
 
@@ -260,7 +261,7 @@ admin / member 的差异只在 UI 可见性（`useAuth().isAdmin`）；权限口
 
 `components/AddTransactionForm.jsx`、`components/layout/Header.jsx`、`components/common/Header.jsx`、`components/common/ErrorAlert.jsx`、`components/common/Loading.jsx`、`components/layout/MainLayout.jsx`、`pages/Portfolio/Basic.jsx`、`pages/Portfolio/TargetAllocation.jsx`、`utils/formatters.js`、`utils/helpers.js`、`utils/chartConfig.js`、`utils/marketUtils.js`、`utils/symbolUtils.js`、`models/portfolio.js`、`models/transaction.js`、`hooks/useTransactions.js`、`shared/fetchers/IFetcher.js`。
 
-替代物：错误/空/加载态用 `components/DataState`；组合基本视图用 `components/portfolio/PositionOverview`；目标配置用 `components/portfolio/Rebalance` + `PortfolioRebalanceSettings`；交易录入用 `pages/Transaction/AddTransaction`。
+替代物：错误/空/加载态用 `components/DataState`；组合基本视图用 `components/portfolio/PositionOverview`；目标配置用 `components/portfolio/Rebalance` + `PortfolioRebalanceSettings`；交易录入用 `pages/BrokerageAccount/AccountTransactionForm`。
 
 > 原 `utils/formatters.js` 中的 `processETFData` 涨跌幅算法本身是错误的——该文件已删除，若日后需要类似逻辑请新写并附测试，不要从历史提交中恢复。
 

@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 mongoose.set('strictQuery', true);
 const Asset = require('@portomind/shared/models/asset');
 const Portfolio = require('@portomind/shared/models/portfolio');
+const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const Transaction = require('@portomind/shared/models/transaction');
 const Price = require('@portomind/shared/models/price');
 const { ids } = require('./baselineData');
@@ -16,15 +17,16 @@ async function main() {
 
   await mongoose.connect(process.env.MONGO_URI);
 
-  const [assets, portfolios, transactions, prices] = await Promise.all([
+  const [assets, portfolios, accounts, transactions, prices] = await Promise.all([
     Asset.countDocuments({ _id: { $in: ids.assets } }),
     Portfolio.countDocuments({ _id: ids.portfolio }),
-    Transaction.countDocuments({ _id: { $in: ids.transactions } }),
+    SourceAccount.countDocuments({ _id: ids.account }),
+    Transaction.countDocuments({ _id: { $in: ids.transactions }, sourceAccountId: ids.account }),
     Price.countDocuments({ _id: { $in: ids.prices } })
   ]);
 
-  const actual = { assets, portfolios, transactions, prices };
-  const expected = { assets: 2, portfolios: 1, transactions: 4, prices: 6 };
+  const actual = { assets, portfolios, accounts, transactions, prices };
+  const expected = { assets: 2, portfolios: 1, accounts: 1, transactions: 4, prices: 6 };
   const mismatches = Object.keys(expected)
     .filter(key => actual[key] !== expected[key])
     .map(key => `${key}: expected ${expected[key]}, received ${actual[key]}`);

@@ -66,7 +66,7 @@
 | AS-02 | 资产属性 | 保留 | 字段够用，`active` 与 `watchlist` 语义已清晰区分 | 后续可选加「费率 / 分红率」等投资属性 | P3 |
 | AS-03 | 资产列表 | **强化** | 缺批量操作；存量资产需逐条补大类，是 CM-08 大类目标的前置痛点 | 增加批量分类 / 批量启用停用、「未分类」快捷筛选与一键补全 | **P1** |
 | AS-09 | 大类字段 | **强化** | 字段与正交语义到位，但**存量补分类缺工具**（与 AS-03 同一问题） | 与 AS-03 合并解决；提供「未分类资产」专列表 | P1 |
-| TR-01 | 交易 CRUD | 保留 | 交易已收拢为**组合子资源**：组合详情「交易记录」Tab 内可增 / 改 / 删 / 导入（portfolioId 由路径锁定），跨组合查阅走「组合管理 → 全部交易」聚合页；业务口径不变 | — | — |
+| TR-01 | 交易 CRUD | 保留 | 手工增 / 改 / 删在**券商账户**内完成（账户由路径锁定，TASK-118）；组合详情「交易记录」Tab 只读并保留导入，跨组合查阅走「组合管理 → 全部交易」聚合页 | — | — |
 | TR-02 | 交易字段 | **修改** | `fee` 单一字段无法区分佣金 / 税费；长期记账需要分列 | 评估拆分 `fee`（佣金）与 `tax`（税费），或增加可选备注字段 | P2 |
 | TR-03 | 超卖校验 | **强化** | 后端强校验已足够；前端缺少提交前的即时提示，报错才反查 | 表单侧实时计算「当日可用持仓」并提示；错误文案附可用数量 | P2 |
 | TR-06 | fee 字段 | 保留 | 成本含费、净得扣费、与再平衡费用口径统一，逻辑自洽 | — | — |
@@ -96,8 +96,8 @@
 
 | 编号 | 功能点 | 功能描述 | 入口 |
 |---|---|---|---|
-| TR-01 | 交易 CRUD | 组合内流水视图（增 / 改 / 删）+ 跨组合「全部交易」聚合页（只读、含组合与标的筛选），均分页；按 `date DESC, _id DESC` 排序；写操作路由一律携带组合 id | 组合详情「交易记录」Tab、`/portfolios/transactions` |
-| TR-02 | 交易字段 | `portfolioId` / `symbol` / `market` / `currency` / `assetType` / `action` / `quantity` / `price` / `fee` / `date` / `notes`；资产元数据由后端按资产回填 | `AddTransaction` / `EditTransaction` |
+| TR-01 | 交易 CRUD | 券商账户内流水（增 / 改 / 删，账户由路由锁定，TASK-118）；组合「交易记录」与跨组合「全部交易」只读，均分页；按 `date DESC, _id DESC` 排序 | 券商账户详情「流水」、组合详情「交易记录」Tab、`/portfolios/transactions` |
+| TR-02 | 交易字段 | `sourceAccountId` / `symbol` / `market` / `currency` / `assetType` / `action` / `quantity` / `price` / `fee` / `date` / `notes`；资产元数据由后端按资产回填 | `AccountTransactionForm` |
 | TR-03 | 超卖校验 | 账本重放时抛 `INSUFFICIENT_POSITION`（消息含 symbol 与发生日期）；**新增 / 修改 / 删除 / 导入全部校验**，禁止做空 | 前端错误提示 |
 | TR-06 | fee 费用字段 | 买入与分红再投**成本含费**；卖出所得**扣费**、已实现盈亏口径同步；不回溯漂移 | 交易表单 fee 输入 |
 | TR-07 | 分红类型 | `div_cash` 现金分红（不进持仓，数量/成本/已实现盈亏均不变）；`div_reinvest` 分红再投（等价买入，转增持仓、成本含费） | 表单 action 选择 + 动态提示 |
@@ -160,8 +160,8 @@
 
 | 功能 | 说明 | 前端入口 |
 |---|---|---|
-| TR-01 交易 CRUD | 组合内流水视图（增 / 改 / 删 / 导入，portfolioId 由路径锁定）+ 跨组合「全部交易」聚合页（只读，含组合/标的筛选与分页）；查询按 `date DESC, _id DESC`；表格为单一实现 | 组合详情「交易记录」Tab、`/portfolios/transactions` |
-| TR-02 交易字段 | `portfolioId` / `symbol` / `market` / `currency` / `assetType` / `action` / `quantity` / `price` / `fee` / `date` / `notes` | `AddTransaction`、`EditTransaction` |
+| TR-01 交易 CRUD | 券商账户内流水（增 / 改 / 删，账户由路径锁定，TASK-118）+ 组合「交易记录」（只读 + 导入）+ 跨组合「全部交易」聚合页（只读，含组合/标的筛选与分页）；查询按 `date DESC, _id DESC`；表格为单一实现 | 券商账户详情「流水」、组合详情「交易记录」Tab、`/portfolios/transactions` |
+| TR-02 交易字段 | `sourceAccountId` / `symbol` / `market` / `currency` / `assetType` / `action` / `quantity` / `price` / `fee` / `date` / `notes` | `AccountTransactionForm` |
 | TR-03 超卖校验 | 重放时 `INSUFFICIENT_POSITION` 报错（消息含 symbol 与发生日期）；新增/修改/删除/导入**全部**校验 | 前端错误提示 |
 | TR-06 fee 字段 | 买入 / 分红再投成本**含费**；卖出所得**扣费**、已实现盈亏口径同步 | 表单 fee 输入 |
 | TR-07 分红类型 | `div_cash`（现金分红，不进持仓）/ `div_reinvest`（分红再投，等价买入转增） | 表单 action 选择 + 动态提示 |

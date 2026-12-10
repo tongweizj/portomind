@@ -6,11 +6,12 @@ export const checkRebalance = async (portfolioId) =>
 export const getSuggestions = async (portfolioId, { feeModel = {}, cashBudget = 0 } = {}) =>
   (await api.post(`/portfolios/${portfolioId}/rebalance/suggestions`, { feeModel, cashBudget })).data;
 
-export const executeSuggestions = async (portfolioId, recordId, suggestions, mode = 'MANUAL') =>
+export const executeSuggestions = async (portfolioId, recordId, suggestions, { mode = 'MANUAL', sourceAccountId } = {}) =>
   (await api.post(`/portfolios/${portfolioId}/rebalance/execute`, {
     recordId,
     suggestions,
-    mode
+    mode,
+    sourceAccountId
   })).data;
 
 export async function getHistory(portfolioId, { page = 1, pageSize = 20 } = {}) {
