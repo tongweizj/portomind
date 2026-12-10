@@ -72,7 +72,7 @@ portfolioService.deletePortfolioCascade = async (id) => {
   portfolios.delete(String(id));
   return {
     portfolio: current,
-    deletedTransactions: 2,
+    unassignedAccounts: 2,
     deletedRebalanceRecords: 1
   };
 };
@@ -324,12 +324,12 @@ test('组合 CRUD 全链路：POST 201 → GET 200 → PUT 200 → DELETE 200 �
   assert.deepEqual(
     {
       portfolio: deleted.body.data.portfolio.name,
-      deletedTransactions: deleted.body.data.deletedTransactions,
+      unassignedAccounts: deleted.body.data.unassignedAccounts,
       deletedRebalanceRecords: deleted.body.data.deletedRebalanceRecords
     },
     {
       portfolio: '契约测试组合（改名）',
-      deletedTransactions: 2,
+      unassignedAccounts: 2,
       deletedRebalanceRecords: 1
     }
   );

@@ -234,6 +234,29 @@ function replayLedger(transactions, options = {}) {
   return positions;
 }
 
+/** 为一条持仓（数量 > 0）补上均价、市值与未实现盈亏；缺价时为 null。 */
+function valuePosition(position, latestPrices = {}) {
+  const avgCost = position.remainingCost / position.quantity;
+  const latestPrice = latestPriceFor(latestPrices, position.symbol);
+  const marketValue = latestPrice == null ? null : position.quantity * latestPrice;
+  const unrealizedPnl = marketValue == null ? null : marketValue - position.remainingCost;
+  const pnlPct = unrealizedPnl == null || position.remainingCost <= EPSILON
+    ? null
+    : unrealizedPnl / position.remainingCost * 100;
+  return {
+    ...position,
+    avgCost,
+    // totalCost/price/pnl 是现有前端字段的兼容别名。
+    totalCost: position.remainingCost,
+    latestPrice,
+    price: latestPrice,
+    marketValue,
+    unrealizedPnl,
+    pnl: unrealizedPnl,
+    pnlPct
+  };
+}
+
 /**
  * 持仓（仅数量 > 0）。重放口径见 replayLedger；
  * replayLedger 另返回已清仓标的（含已实现盈亏），供导入顺序核对比较同日结果。
@@ -243,27 +266,7 @@ function calculatePositions(transactions, latestPrices = {}) {
   return [...positions.values()]
     .filter(position => position.quantity > EPSILON)
     .sort((left, right) => left.symbol.localeCompare(right.symbol))
-    .map(position => {
-      const avgCost = position.remainingCost / position.quantity;
-      const latestPrice = latestPriceFor(latestPrices, position.symbol);
-      const marketValue = latestPrice == null ? null : position.quantity * latestPrice;
-      const unrealizedPnl = marketValue == null ? null : marketValue - position.remainingCost;
-      const pnlPct = unrealizedPnl == null || position.remainingCost <= EPSILON
-        ? null
-        : unrealizedPnl / position.remainingCost * 100;
-      return {
-        ...position,
-        avgCost,
-        // totalCost/price/pnl 是现有前端字段的兼容别名。
-        totalCost: position.remainingCost,
-        latestPrice,
-        price: latestPrice,
-        marketValue,
-        unrealizedPnl,
-        pnl: unrealizedPnl,
-        pnlPct
-      };
-    });
+    .map(position => valuePosition(position, latestPrices));
 }
 
 function periodKey(value, interval) {
@@ -274,8 +277,11 @@ function periodKey(value, interval) {
   return date.format('YYYY-MM-DD');
 }
 
-/** 每个快照仍调用 calculatePositions，确保概览与历史规则一致。 */
-function calculatePositionHistory(transactions, prices, interval = 'day') {
+/**
+ * 历史快照。每个时点以截至当时的流水与价格调用 positionsOf，确保概览与历史规则一致；
+ * 默认按单一账本重放，多账户汇总见 accountAggregate.js。positionsOf 给出 null 成本时该行金额为 null。
+ */
+function calculatePositionHistory(transactions, prices, interval = 'day', positionsOf = calculatePositions) {
   if (!['day', 'week', 'month'].includes(interval)) {
     throw calculationError('INVALID_INTERVAL', 'interval must be day, week, or month');
   }
@@ -319,17 +325,19 @@ function calculatePositionHistory(transactions, prices, interval = 'day') {
       }
     }
 
-    const positions = calculatePositions(ledger, latestPrices);
+    const positions = positionsOf(ledger, latestPrices);
     for (const currency of [...currenciesSeen].sort()) {
       const currencyPositions = positions.filter(
         position => (position.currency || 'UNKNOWN') === currency
       );
-      const remainingCost = currencyPositions.reduce((sum, item) => sum + item.remainingCost, 0);
+      const remainingCost = currencyPositions.some(item => item.remainingCost == null)
+        ? null
+        : currencyPositions.reduce((sum, item) => sum + item.remainingCost, 0);
       const hasMissingPrice = currencyPositions.some(item => item.marketValue == null);
       const marketValue = hasMissingPrice
         ? null
         : currencyPositions.reduce((sum, item) => sum + item.marketValue, 0);
-      const unrealizedPnl = marketValue == null ? null : marketValue - remainingCost;
+      const unrealizedPnl = marketValue == null || remainingCost == null ? null : marketValue - remainingCost;
       history.push({
         date: key,
         currency,
@@ -350,7 +358,9 @@ function calculatePositionHistory(transactions, prices, interval = 'day') {
 }
 
 module.exports = {
+  EPSILON,
   calculatePositions,
+  valuePosition,
   replayLedger,
   localTradeDay,
   calculatePositionHistory,

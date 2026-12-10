@@ -128,7 +128,15 @@ function installImportWorld(t, world = {}, hooks = {}) {
     return { ...created, toObject: () => ({ ...created }) };
   });
 
-  t.mock.method(Transaction, 'find', (filter) => query(() => transactions.filter(doc => matches(doc, filter))));
+  // 旧组合导入用例的夹具流水没有账户：组合读取（sourceAccountId $in 成员）时视为属于该组合的首个成员账户。
+  // #119 改为账户内导入后可删除。
+  const withLegacyOwner = (doc) => {
+    if (doc.sourceAccountId) return doc;
+    const owner = sourceAccounts.find(account => account.portfolioId && same(account.portfolioId, doc.portfolioId));
+    return owner ? { ...doc, sourceAccountId: owner._id } : doc;
+  };
+  t.mock.method(Transaction, 'find', (filter) => query(() =>
+    (filter?.sourceAccountId?.$in ? transactions.map(withLegacyOwner) : transactions).filter(doc => matches(doc, filter))));
   t.mock.method(Transaction, 'countDocuments', async (filter) => transactions.filter(doc => matches(doc, filter)).length);
   t.mock.method(Transaction, 'findById', (id) => single(() => transactions.find(doc => same(doc._id, id))));
   t.mock.method(Transaction, 'create', async (doc) => {
@@ -187,9 +195,18 @@ function installImportWorld(t, world = {}, hooks = {}) {
     }
   };
   t.mock.method(SourceAccount, 'init', async () => SourceAccount);
+  // 组合读数按当前成员汇总（TASK-120）。旧的组合导入不设置归属，测试里视为用户已把导入账户加入该组合，
+  // 使「导入后从组合回读」的断言成立；#119 改为账户内导入后本函数可删除。
+  const joinImportedPortfolio = (doc, portfolioId) => { if (portfolioId && !doc.portfolioId) doc.portfolioId = portfolioId; };
+  t.mock.method(SourceAccount, 'updateMany', async (filter, update) => {
+    const matched = sourceAccounts.filter(doc => matches(doc, filter));
+    matched.forEach(doc => applyUpdate(doc, update));
+    return { matchedCount: matched.length, modifiedCount: matched.length };
+  });
   t.mock.method(SourceAccount, 'create', async (doc) => {
     assertIdentityFree(doc);
     const created = { _id: nextId(), portfolioIds: [], createdAt: new Date(), updatedAt: new Date(), ...doc };
+    joinImportedPortfolio(created, doc.portfolioIds?.[0]);
     sourceAccounts.push(created);
     return { ...created, toObject: () => ({ ...created }) };
   });
@@ -211,6 +228,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
   t.mock.method(SourceAccount, 'updateOne', async (filter, update) => {
     const doc = sourceAccounts.find(item => matches(item, filter));
     if (doc) applyUpdate(doc, update);
+    if (doc) joinImportedPortfolio(doc, update.$addToSet?.portfolioIds);
     return { matchedCount: doc ? 1 : 0 };
   });
 
