@@ -62,8 +62,15 @@ async function commitImport(input) {
   // TASK-099：先做一次只读预演，取得需要一并加锁的对端组合（暂存一端所在组合）；锁内重算后再核对
   const rehearsal = await computePreview(input);
   const lockPortfolioIds = rehearsal.transferPlan.lockPortfolioIds;
+  // TASK-118：会写入的账户账本（本账户 + 暂存对端所在账户）；新建的账户由 commit.js 落库后补取
+  const ledgerAccountIds = preview => [...new Set([
+    preview.resolvedSource.existing?._id,
+    ...preview.transferPlan.partnerWrites.map(write => write.leg.sourceAccountId)
+  ].filter(Boolean).map(String))];
+  const lockAccountIds = ledgerAccountIds(rehearsal);
   return runAtomicCommit({
     portfolioId: input.portfolioId,
+    lockAccountIds,
     extraLockPortfolioIds: lockPortfolioIds,
     extraLockKeys: [sourceLockKey(rehearsal.sourceKey)],
     async prepare() {
@@ -71,7 +78,8 @@ async function commitImport(input) {
       if (preview.sourceKey !== rehearsal.sourceKey) {
         throw businessError(409, 'PREVIEW_STALE', '来源账户已变化，请重新预览并确认', { reason: 'INPUT_CHANGED' });
       }
-      if (preview.transferPlan.lockPortfolioIds.some(id => !lockPortfolioIds.includes(id))) {
+      if (preview.transferPlan.lockPortfolioIds.some(id => !lockPortfolioIds.includes(id)) ||
+          ledgerAccountIds(preview).some(id => !lockAccountIds.includes(id))) {
         throw businessError(409, 'PREVIEW_STALE', '划转对端已变化，请重新预览并确认', { reason: 'LEDGER_CHANGED' });
       }
       if (preview.previewToken !== input.previewToken) {

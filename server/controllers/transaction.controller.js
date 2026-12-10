@@ -1,25 +1,12 @@
 const mongoose = require('mongoose');
 const transactionService = require('@portomind/shared/services/transaction.service');
 const { success, failure, pagination, parsePagination } = require('../utils/apiResponse');
+const { validPagination } = require('../utils/pagination');
 
 function validId(req, res, id, label = 'transaction') {
   if (mongoose.Types.ObjectId.isValid(id)) return true;
   failure(req, res, 400, `Invalid ${label} ID`);
   return false;
-}
-
-function validPagination(req, res) {
-  for (const field of ['page', 'pageSize']) {
-    if (req.query[field] !== undefined && !/^[1-9]\d*$/.test(req.query[field])) {
-      failure(req, res, 400, `${field} must be a positive integer`);
-      return false;
-    }
-  }
-  if (Number(req.query.pageSize) > 100) {
-    failure(req, res, 400, 'pageSize cannot exceed 100');
-    return false;
-  }
-  return true;
 }
 
 function forwardBusinessError(error, next) {
@@ -71,42 +58,10 @@ exports.getTransactionById = async (req, res, next) => {
   }
 };
 
-exports.createTransaction = async (req, res, next) => {
-  try {
-    const transaction = await transactionService.createTransaction(req.body);
-    // TR-08：A股整手软警告（不阻断，附加到响应）
-    const asset = { market: transaction.market };
-    const warnings = transactionService.detectLotWarnings({
-      asset,
-      action: transaction.action,
-      quantity: transaction.quantity
-    });
-    return success(res, { ...transaction.toObject(), warnings }, { status: 201 });
-  } catch (error) {
-    forwardBusinessError(error, next);
-  }
-};
-
-exports.updateTransaction = async (req, res, next) => {
-  if (!validId(req, res, req.params.id)) return;
-  try {
-    const transaction = await transactionService.updateTransaction(req.params.id, req.body);
-    const warnings = transactionService.detectLotWarnings({
-      asset: { market: transaction.market },
-      action: transaction.action,
-      quantity: transaction.quantity
-    });
-    return success(res, { ...transaction.toObject(), warnings });
-  } catch (error) {
-    forwardBusinessError(error, next);
-  }
-};
-
-exports.deleteTransaction = async (req, res, next) => {
-  if (!validId(req, res, req.params.id)) return;
-  try {
-    return success(res, await transactionService.deleteTransaction(req.params.id));
-  } catch (error) {
-    forwardBusinessError(error, next);
-  }
-};
+// TASK-118：账本改由券商账户承载，按组合写流水的旧入口停写；写入见 /api/source-accounts/:id/transactions。
+exports.writeRetired = (req, res) => failure(
+  req, res, 410,
+  '按组合新增、修改、删除流水的入口已停用，请到流水所属的券商账户中操作',
+  undefined,
+  { code: 'PORTFOLIO_WRITE_RETIRED' }
+);

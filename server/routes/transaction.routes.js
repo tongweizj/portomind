@@ -15,9 +15,10 @@ router.post('/import/commit', importController.commit);
 router.get('/import/transfers', importController.listStagedTransfers);
 router.delete('/import/transfers/:id', importController.discardStagedTransfer);
 router.get('/', transactionController.getAllTransactions);
-router.post('/', transactionController.createTransaction);
 router.get('/:id', transactionController.getTransactionById);
-router.put('/:id', transactionController.updateTransaction);
-router.delete('/:id', transactionController.deleteTransaction);
+// TASK-118：旧组合写入口停写（410 PORTFOLIO_WRITE_RETIRED）
+router.post('/', transactionController.writeRetired);
+router.put('/:id', transactionController.writeRetired);
+router.delete('/:id', transactionController.writeRetired);
 
 module.exports = router;

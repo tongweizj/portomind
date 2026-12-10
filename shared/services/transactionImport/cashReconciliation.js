@@ -11,22 +11,22 @@
 const mongoose = require('mongoose');
 const dayjs = require('dayjs');
 const utc = require('dayjs/plugin/utc');
-const timezone = require('dayjs/plugin/timezone');
 const Transaction = require('../../models/transaction');
 const Portfolio = require('../../models/portfolio');
 const SourceAccount = require('../../models/sourceAccount');
 const ImportBatch = require('../../models/importBatch');
 const { ASSET_CURRENCIES } = require('../../constants/asset.constants');
-const { CASH_ACTIONS, PAIRED_ACTIONS } = require('../../constants/transaction.constants');
+const { PAIRED_ACTIONS } = require('../../constants/transaction.constants');
 const { visibleQuery, pendingQuery } = require('../transaction/visibility');
+const { localTradeDay } = require('../transaction/positionCalculator');
+const {
+  SETTLED_TRADE_ACTIONS, roundMoney, utcDay, cashCurrencyOf, hasCashAmount, settlementKnown, hasCashEffect, cashDateOf
+} = require('../transaction/cashFlow');
 const { toView } = require('../brokerageAccount.service');
 const { businessError } = require('./common');
 
 dayjs.extend(utc);
-dayjs.extend(timezone);
 
-// 有现金效果、须按结算日核对的成交动作（拆股、证券划转无现金效果，不参与）。
-const SETTLED_TRADE_ACTIONS = Object.freeze(['buy', 'sell', 'div_reinvest']);
 // 结算日未知的成交：成交日落在 [from − 回看天数, to] 内即可能在期间内结算，单列。
 const SETTLEMENT_LOOKBACK_DAYS = 10;
 
@@ -36,40 +36,12 @@ const CASH_DATE_RULES = Object.freeze([
   { code: 'CASH_ACTIVITY_DATE', text: '分红、税款、利息、现金划入划出、费用、换汇：报表有结算日用结算日，没有结算日按活动日（报表日期）计入，不视为结算日未知。' }
 ]);
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const DEFAULT_TIME_ZONE = process.env.MARKET_TIMEZONE || 'America/Toronto';
 
 const STATUS_LABELS = Object.freeze({ reconciled: '余额已核对', unreconciled: '未核对' });
 
 
-function roundMoney(value) {
-  return Math.round((value + Number.EPSILON) * 100) / 100 || 0;
-}
-
 function isDay(value) {
   return typeof value === 'string' && DAY_PATTERN.test(value) && dayjs.utc(value).format('YYYY-MM-DD') === value;
-}
-
-function utcDay(value) {
-  return value ? dayjs.utc(value).format('YYYY-MM-DD') : null;
-}
-
-// 活动日：仅日期的流水存当日 UTC 零点；有时刻的流水按其时区（缺省 MARKET_TIMEZONE）取本地日。
-function activityDay(tx) {
-  if (!tx.date) return null;
-  if (tx.dateKind === 'datetime') return dayjs(tx.date).tz(tx.timeZone || DEFAULT_TIME_ZONE).format('YYYY-MM-DD');
-  return utcDay(tx.date);
-}
-
-function cashCurrencyOf(tx) {
-  return tx.cashCurrency || tx.currency;
-}
-
-function hasCashAmount(tx) {
-  return typeof tx.cashAmount === 'number' && Number.isFinite(tx.cashAmount);
-}
-
-function settlementKnown(tx) {
-  return tx.settlementStatus !== 'unknown' && Boolean(tx.settlementDate);
 }
 
 function pairKeyOf(tx) {
@@ -110,11 +82,11 @@ function parseInput(input = {}) {
 function itemView(tx, extra, portfolioNames) {
   return {
     id: String(tx._id),
-    portfolioId: String(tx.portfolioId),
+    portfolioId: tx.portfolioId ? String(tx.portfolioId) : null,
     portfolioName: portfolioNames.get(String(tx.portfolioId)) ?? null,
     action: tx.action,
     symbol: tx.symbol || null,
-    tradeDate: activityDay(tx),
+    tradeDate: localTradeDay(tx),
     settlementDate: utcDay(tx.settlementDate),
     settlementStatus: tx.settlementStatus || null,
     cashAmount: hasCashAmount(tx) ? tx.cashAmount : null,
@@ -148,7 +120,7 @@ async function reconcileCash(sourceAccountId, input) {
     ImportBatch.find({ sourceAccountId }).lean()
   ]);
 
-  const portfolioIds = [...new Set(visible.map(tx => String(tx.portfolioId)))];
+  const portfolioIds = [...new Set(visible.filter(tx => tx.portfolioId).map(tx => String(tx.portfolioId)))];
   const portfolios = portfolioIds.length ? await Portfolio.find({ _id: { $in: portfolioIds } }).lean() : [];
   const portfolioNames = new Map(portfolios.map(doc => [String(doc._id), doc.name]));
 
@@ -170,12 +142,10 @@ async function reconcileCash(sourceAccountId, input) {
   const inPeriod = day => day !== null && day >= from && day <= to;
 
   for (const tx of visible) {
+    if (!hasCashEffect(tx)) continue;
     const isTrade = SETTLED_TRADE_ACTIONS.includes(tx.action);
-    if (!isTrade && !CASH_ACTIONS.includes(tx.action)) continue;
-    // 分红再投未记券商现金额：分红与再投抵消，无现金效果
-    if (tx.action === 'div_reinvest' && !hasCashAmount(tx)) continue;
     const currency = cashCurrencyOf(tx);
-    const tradeDay = activityDay(tx);
+    const tradeDay = localTradeDay(tx);
 
     if (isTrade && !settlementKnown(tx)) {
       if (tradeDay >= lookbackFrom && tradeDay <= to) {
@@ -183,8 +153,7 @@ async function reconcileCash(sourceAccountId, input) {
       }
       continue;
     }
-    const basis = settlementKnown(tx) ? 'settlement' : 'activity';
-    const cashDate = basis === 'settlement' ? utcDay(tx.settlementDate) : tradeDay;
+    const { day: cashDate, basis } = cashDateOf(tx);
     if (!inPeriod(cashDate)) continue;
 
     const target = bucket(currency);
