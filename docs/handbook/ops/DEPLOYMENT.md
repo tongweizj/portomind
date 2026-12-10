@@ -321,6 +321,14 @@ node server/scripts/verify-taskrun-lock.cjs
 
 验证内容：旧 TaskRun 兼容、部分唯一索引生效、同锁活跃冲突、终态释放、过期恢复。生产库索引变更需单独批准，不由该脚本执行。
 
+存量账户核验命令的端到端验证（#116；自启一次性 `mongod` 与合成数据，不连接已有数据库）：
+
+```bash
+node server/scripts/verify-account-audit.cjs
+```
+
+核验命令本身的用法见 [存量账户核验操作说明](./ACCOUNT_AUDIT.md)。
+
 券商账户唯一索引、并发新建 / 补齐与删除规则的真实 MongoDB 验证（TASK-117；不读取 `.env`，须显式指向一次性实例，数据写入随机命名的临时库并在结束时删除）：
 
 ```bash
