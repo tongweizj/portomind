@@ -63,17 +63,6 @@ function freshWorld(t, extra = {}) {
     assets: [{ _id: '64b000000000000000000b01', symbol: 'VTI.US', type: 'etf', market: 'US', currency: 'USD', active: true }],
     ...extra
   });
-  // 编辑链路（PUT /api/transactions/:id）所需的更新替身
-  t.mock.method(Transaction, 'findByIdAndUpdate', async (id, update) => {
-    const doc = world.transactions.find(item => String(item._id) === String(id));
-    if (!doc) return null;
-    for (const [key, value] of Object.entries(update)) {
-      if (key === '$unset') for (const field of Object.keys(value)) delete doc[field];
-      else if (key === '$set') Object.assign(doc, value);
-      else doc[key] = value;
-    }
-    return { ...doc, toObject: () => ({ ...doc }) };
-  });
   t.mock.method(marketData, 'getLatestPrices', async () => ({}));
   return world;
 }
@@ -285,19 +274,21 @@ test('同报表混合精度（带时刻与仅日期同日）且结果不同：�
   assert.equal(await positionOf(), null);
 
   // 后续编辑（改佣金）：超卖校验必须沿用已确认的顺序，否则仅日期卖出会被排到 10:00 买入之前
-  const edit = await call('PUT', `/api/transactions/${sell._id}`, { fee: 1 });
+  const edit = await call('PUT', `/api/source-accounts/${sell.sourceAccountId}/transactions/${sell._id}`, { fee: 1 });
   assert.equal(edit.status, 200, JSON.stringify(edit.body));
   assert.equal(sell.orderRank, 1, '编辑不改变确认过的顺序');
 });
 
 test('编辑改动成交日期后，原交易日上确认的顺序不再沿用', async (t) => {
+  const sourceAccountId = '64b000000000000000000f01';
   const world = freshWorld(t, {
+    sourceAccounts: [{ _id: sourceAccountId, alias: '合成账户', portfolioIds: [] }],
     transactions: [
-      existingTx({ date: new Date('2026-03-01T00:00:00Z'), dateKind: 'date' }),
-      existingTx({ _id: '64b000000000000000000e02', action: 'sell', quantity: 5, price: 120, date: new Date('2026-03-02T00:00:00Z'), dateKind: 'date', orderRank: 1 })
+      existingTx({ sourceAccountId, date: new Date('2026-03-01T00:00:00Z'), dateKind: 'date' }),
+      existingTx({ _id: '64b000000000000000000e02', sourceAccountId, action: 'sell', quantity: 5, price: 120, date: new Date('2026-03-02T00:00:00Z'), dateKind: 'date', orderRank: 1 })
     ]
   });
-  const edit = await call('PUT', '/api/transactions/64b000000000000000000e02', { date: '2026-03-05' });
+  const edit = await call('PUT', `/api/source-accounts/${sourceAccountId}/transactions/64b000000000000000000e02`, { date: '2026-03-05' });
   assert.equal(edit.status, 200, JSON.stringify(edit.body));
   assert.equal(world.transactions[1].orderRank, undefined);
 });

@@ -271,14 +271,20 @@ test('多账户报表按账户拆分：未选择时阻塞，选择后其他账�
   assert.equal(world.sourceAccounts[0].accountKeyLast4, '1111');
 });
 
-test('过期预览：预览后账本变化（手动录入同标的）→ 409 PREVIEW_STALE，不写入', async (t) => {
-  const world = freshWorld(t);
-  const body = importBody(csv([{ external_id: 'S-1' }]));
-  const preview = await call('POST', '/api/transactions/import/preview', body);
-  const manual = await call('POST', '/api/transactions', {
-    portfolioId: PORTFOLIO_A, symbol: 'VTI.US', action: 'buy', quantity: 1, price: 99, date: '2026-01-02'
+test('过期预览：预览后账本变化（同标的流水被编辑）→ 409 PREVIEW_STALE，不写入', async (t) => {
+  const ACCOUNT = '64b000000000000000000a21';
+  const OWN = '64b000000000000000000a22';
+  const world = freshWorld(t, {
+    sourceAccounts: [{ _id: ACCOUNT, broker: 'other', alias: '合成账户', portfolioIds: [PORTFOLIO_A] }],
+    transactions: [{
+      _id: OWN, portfolioId: PORTFOLIO_A, sourceAccountId: ACCOUNT, symbol: 'VTI.US', assetType: 'etf', market: 'US', currency: 'USD',
+      action: 'buy', quantity: 1, price: 99, fee: 0, date: new Date('2026-01-02'), updatedAt: new Date('2026-01-02')
+    }]
   });
-  assert.equal(manual.status, 201, JSON.stringify(manual.body));
+  const body = importBody(csv([{ external_id: 'S-1' }]), { sourceAccount: { id: ACCOUNT } });
+  const preview = await call('POST', '/api/transactions/import/preview', body);
+  const manual = await call('PUT', `/api/source-accounts/${ACCOUNT}/transactions/${OWN}`, { quantity: 2 });
+  assert.equal(manual.status, 200, JSON.stringify(manual.body));
   const commit = await call('POST', '/api/transactions/import/commit', {
     ...body,
     previewToken: preview.body.data.previewToken,
@@ -468,10 +474,11 @@ test('崩溃遗留的超时批次在下一次确认前回收：pending 行删除
 
 test('pending 行对手动录入的超卖校验不可见（回归：手动录入沿用现行规则）', async (t) => {
   freshWorld(t, {
-    transactions: [{ _id: '64b000000000000000000d02', portfolioId: PORTFOLIO_A, symbol: 'VTI.US', assetType: 'etf', market: 'US', currency: 'USD', action: 'buy', quantity: 10, price: 1, fee: 0, date: new Date('2026-01-01'), status: 'pending' }]
+    sourceAccounts: [{ _id: '64b000000000000000000a21', alias: '合成账户', portfolioIds: [] }],
+    transactions: [{ _id: '64b000000000000000000d02', sourceAccountId: '64b000000000000000000a21', symbol: 'VTI.US', assetType: 'etf', market: 'US', currency: 'USD', action: 'buy', quantity: 10, price: 1, fee: 0, date: new Date('2026-01-01'), status: 'pending' }]
   });
-  const sell = await call('POST', '/api/transactions', {
-    portfolioId: PORTFOLIO_A, symbol: 'VTI.US', action: 'sell', quantity: 1, price: 1, date: '2026-01-05'
+  const sell = await call('POST', '/api/source-accounts/64b000000000000000000a21/transactions', {
+    symbol: 'VTI.US', action: 'sell', quantity: 1, price: 1, date: '2026-01-05'
   });
   assert.equal(sell.status, 400);
   assert.equal(sell.body.code, 'INSUFFICIENT_POSITION');
@@ -487,15 +494,18 @@ test('S9 旧版 POST /api/transactions/import 已移除：404', async () => {
 
 // 代码审查 T6：按 id 读取 / 编辑 / 删除同样只看已入账流水（pending 行不可见）
 test('T6 导入未翻转的 pending 行：按 id 读取、编辑、删除均 404', async (t) => {
-  const world = freshWorld(t);
+  const accountId = '64b000000000000000000a21';
+  const world = freshWorld(t, { sourceAccounts: [{ _id: accountId, alias: '合成账户', portfolioIds: [] }] });
   const pendingId = '64b0000000000000000f0001';
   world.transactions.push({
-    _id: pendingId, portfolioId: PORTFOLIO_A, symbol: 'VTI.US', assetType: 'etf', market: 'US', currency: 'USD',
+    _id: pendingId, sourceAccountId: accountId, symbol: 'VTI.US', assetType: 'etf', market: 'US', currency: 'USD',
     action: 'buy', quantity: 1, price: 100, fee: 0, date: new Date('2026-01-05T00:00:00Z'), status: 'pending'
   });
   assert.equal((await call('GET', `/api/transactions/${pendingId}`)).status, 404);
-  assert.equal((await call('PUT', `/api/transactions/${pendingId}`, { quantity: 2 })).status, 404);
-  assert.equal((await call('DELETE', `/api/transactions/${pendingId}`)).status, 404);
+  const inAccount = `/api/source-accounts/${accountId}/transactions/${pendingId}`;
+  assert.equal((await call('GET', inAccount)).status, 404);
+  assert.equal((await call('PUT', inAccount, { quantity: 2 })).status, 404);
+  assert.equal((await call('DELETE', inAccount)).status, 404);
   assert.equal(world.transactions.length, 1);
 });
 

@@ -109,7 +109,7 @@ test('同编号券商更正：显示新旧值差异待核对；确认更新后�
   const world = freshWorld(t);
   const { sourceAccount, result } = await seedImport([{ external_id: 'C-1', quantity: '10', unit_price: '100' }]);
   const txId = result.rows[0].transactionId;
-  const edited = await call('PUT', `/api/transactions/${txId}`, { notes: '手工备注：长期持有' });
+  const edited = await call('PUT', `/api/source-accounts/${sourceAccount.id}/transactions/${txId}`, { notes: '手工备注：长期持有' });
   assert.equal(edited.status, 200, JSON.stringify(edited.body));
 
   const corrected = csv([{ external_id: 'C-1', quantity: '10', unit_price: '101', notes: '券商更正' }]);
@@ -336,7 +336,7 @@ test('混合新增 + 更新：预览后目标旧流水被改动 → 409 PREVIEW_
   const { world, sourceAccount, content, resolutions, targetId } = await mixedSetup(t);
   const data = await preview(body(content, { sourceAccount, resolutions }));
   assert.equal(data.blocking, false);
-  const edit = await call('PUT', `/api/transactions/${targetId}`, { notes: '预览后改动' });
+  const edit = await call('PUT', `/api/source-accounts/${sourceAccount.id}/transactions/${targetId}`, { notes: '预览后改动' });
   assert.equal(edit.status, 200);
   const commit = await call('POST', '/api/transactions/import/commit', {
     ...body(content, { sourceAccount, resolutions }), previewToken: data.previewToken, ledgerFingerprint: data.ledgerFingerprint
@@ -407,23 +407,58 @@ test('S3 同一来源账户同时确认到两个组合：后到者 409 IMPORT_IN
   assert.equal(copies.length, 1);
 });
 
-test('S3 导入确认进行中：手动新增 / 修改 / 删除同组合流水返回 409 IMPORT_IN_PROGRESS', async (t) => {
+test('S3 / TASK-118 导入确认写入期间：该账户的手工新增、编辑、删除与删除账户都返回 409，导入照常完成', async (t) => {
+  let inside = null;
+  const world = freshWorld(t, { hooks: { beforeFlip: async () => { if (inside) { const run = inside; inside = null; await run(); } } } });
+  const { sourceAccount } = await seedImport([{ external_id: 'S3-2' }]);
+  const [existing] = world.transactions;
+  const account = `/api/source-accounts/${sourceAccount.id}`;
+  const manual = { symbol: 'VTI.US', action: 'buy', quantity: 1, price: 100, date: '2026-01-07' };
+  let responses;
+  inside = async () => {
+    responses = await Promise.all([
+      call('POST', `${account}/transactions`, manual),
+      call('PUT', `${account}/transactions/${existing._id}`, { quantity: 2 }),
+      call('DELETE', `${account}/transactions/${existing._id}`),
+      call('DELETE', account)
+    ]);
+  };
+  const { commit } = await previewAndCommit(body(csv([{ external_id: 'S3-3', trade_date: '2026-01-08' }]), { sourceAccount }));
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+  for (const response of responses) {
+    assert.equal(response.status, 409, JSON.stringify(response.body));
+    assert.equal(response.body.code, 'IMPORT_IN_PROGRESS');
+  }
+  assert.deepEqual(world.transactions.map(tx => tx.source.externalId), ['S3-2', 'S3-3']);
+  assert.deepEqual(world.ledgerLocks, [], '结束后释放账户锁');
+  assert.equal((await call('POST', `${account}/transactions`, manual)).status, 201);
+});
+
+test('TASK-118 账户正在被手工修改：确认导入返回 409，不写入并释放组合锁', async (t) => {
   const world = freshWorld(t);
-  await seedImport([{ external_id: 'S3-2' }]);
-  const existing = world.transactions[0];
-  world.importBatches.push({
-    _id: '64b0000000000000000d0009', portfolioId: PORTFOLIO_A, status: 'committing',
-    lockKey: `portfolio:${PORTFOLIO_A}`, createdAt: new Date(), updatedAt: new Date()
-  });
-  const manual = { portfolioId: PORTFOLIO_A, symbol: 'VTI.US', action: 'buy', quantity: 1, price: 100, date: '2026-01-07' };
-  const created = await call('POST', '/api/transactions', manual);
-  assert.equal(created.status, 409, JSON.stringify(created.body));
-  assert.equal(created.body.code, 'IMPORT_IN_PROGRESS');
-  const updated = await call('PUT', `/api/transactions/${existing._id}`, { ...manual, quantity: 2 });
-  assert.equal(updated.status, 409);
-  const removed = await call('DELETE', `/api/transactions/${existing._id}`);
-  assert.equal(removed.status, 409);
+  const { sourceAccount } = await seedImport([{ external_id: 'S3-4' }]);
+  world.ledgerLocks.push({ _id: `account:${sourceAccount.id}`, owner: 'manual', kind: 'manual', expiresAt: new Date(Date.now() + 60_000) });
+  const { commit } = await previewAndCommit(body(csv([{ external_id: 'S3-5', trade_date: '2026-01-08' }]), { sourceAccount }));
+  assert.equal(commit.status, 409);
+  assert.equal(commit.body.code, 'ACCOUNT_LEDGER_BUSY');
   assert.equal(world.transactions.length, 1);
+  assert.equal(world.importBatches.filter(batch => batch.status === 'committing').length, 0);
+});
+
+test('TASK-118 失去账户锁的导入不再翻转：整批不可见，接管者的回滚只生效一次', async (t) => {
+  let seized = false;
+  const world = freshWorld(t, { hooks: { beforeUpdate: async () => {
+    // 写旧流水时租约已被其他写入者接管
+    if (!seized) { seized = true; world.ledgerLocks.forEach(lock => { lock.owner = 'someone-else'; }); }
+  } } });
+  const { sourceAccount, result } = await seedImport([{ external_id: 'S3-6', unit_price: '100' }]);
+  const content = csv([{ external_id: 'S3-6', unit_price: '101' }, { external_id: 'S3-7', trade_date: '2026-01-08' }]);
+  const first = await preview(body(content, { sourceAccount }));
+  const resolutions = { [first.rows[0].rowKey]: { action: 'update', targetId: result.rows[0].transactionId } };
+  const { commit } = await previewAndCommit(body(content, { sourceAccount, resolutions }));
+  assert.equal(commit.status, 409, JSON.stringify(commit.body));
+  assert.equal(world.transactions.length, 1);
+  assert.equal(world.transactions[0].price, 100, '旧流水恢复原值');
 });
 
 // ─────────────────────────────────────────────────────────────
