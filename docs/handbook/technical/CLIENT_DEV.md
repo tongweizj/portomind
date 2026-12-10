@@ -75,6 +75,9 @@ client/src/
 | `/portfolios/:id/transactions/new` | `Transaction/AddTransaction` | 新增交易（组合由路径锁定） |
 | `/portfolios/:id/transactions/edit/:txId` | `Transaction/EditTransaction` | 编辑交易 |
 | `/portfolios/:id/transactions/import` | `Transaction/ImportTransactions` | CSV 导入向导 |
+| `/brokerage-accounts` | `BrokerageAccount/BrokerageAccountList` | 券商账户列表（掩码标识、资料待补标注） |
+| `/brokerage-accounts/new`、`/brokerage-accounts/:id/edit` | `BrokerageAccount/BrokerageAccountForm` | 新建 / 编辑 / 补齐资料；重复账户给出打开入口 |
+| `/brokerage-accounts/:id` | `BrokerageAccount/BrokerageAccountDetail` | 券商账户详情与删除入口 |
 | `/instruments` | `Asset/AssetList` | 标的列表（从「今日行情」屏底进入，**不占顶层导航**） |
 | `/instruments/new`、`/instruments/edit/:id` | `Asset/AssetForm` | 标的表单 |
 | `/instruments/:id` | `Asset/AssetDetail` | 标的详情：属性 + 价格表现面板（纯客户端聚合） |
@@ -135,6 +138,7 @@ defaultOptions: { queries: { retry: 1, staleTime: 1000 * 60 } }
 | `useAlertEvents(params)` | `['alert-events', query]` | **30s** | `enabled` 被单独摘出，不进 key |
 | `useUnreadAlertCount()` | `['alert-unread-count']` | **`refetchInterval: 5000`** | 全局 5s 轮询；可选 `{ enabled }`（强制改密期间 AppLayout 传 `false`，避免必然 403 的请求） |
 | `useUsers({ enabled })` | `['users']` | 60s | admin 用户列表；`enabled` 由页面按 `isAdmin` 控制（非 admin 不请求） |
+| `useBrokerageAccounts()` / `useBrokerageAccount(id)` | `['source-accounts']` / `['source-accounts', id]` | 60s / 默认 | 券商账户列表（导入页、交易表来源列、现金核对共用）/ 详情（含流水数）；写操作 `useSaveBrokerageAccount` / `useDeleteBrokerageAccount` |
 
 mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `useUpdateAlertRule` / `useDeleteAlertRule` / `useMarkAlertEventRead` / `useEvaluateAlerts`，各自内部负责失效相关 key（见 §3.4）。
 
@@ -189,7 +193,7 @@ mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `
 
 ### 4.2 领域 service
 
-`auth.service`（登录/登出/会话/改密/资料）/ `user.service`（管理员用户管理）/ `asset` / `portfolio`（含持仓概览与持仓历史）/ `price` / `transaction` / `rebalance` / `alert` / `family` / `log` / `cron-status` / `ops-center`（资产总表、四类白名单任务、task-run 详情与采集记录列表）各一个文件，每个只负责「拼 URL + 传参 + 返回 data」。基础设施两件不带 `.service` 后缀：`api.client.js`（axios 单实例）、`auth-session.bus.js`（拦截器 ↔ Provider 事件桥）。
+`auth.service`（登录/登出/会话/改密/资料）/ `user.service`（管理员用户管理）/ `asset` / `portfolio`（含持仓概览与持仓历史）/ `price` / `transaction` / `rebalance` / `alert` / `family` / `brokerageAccount`（资源路径 `/source-accounts`）/ `log` / `cron-status` / `ops-center`（资产总表、四类白名单任务、task-run 详情与采集记录列表）各一个文件，每个只负责「拼 URL + 传参 + 返回 data」。基础设施两件不带 `.service` 后缀：`api.client.js`（axios 单实例）、`auth-session.bus.js`（拦截器 ↔ Provider 事件桥）。
 
 **service 层不做业务计算、不做字段改名**——口径在 `shared/` 服务端实现（前后端共用同一份业务内核），前端二次计算会造成两套口径。
 
@@ -203,7 +207,7 @@ mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `
 |---|---|
 | `layout/AppLayout` | 主框架：Sidebar(232px) + 顶栏(64px，含未读铃铛 + 用户下拉) + 强制改密闸门 + `<Outlet/>` |
 | `layout/UserMenu` | 顶栏头像下拉：身份行（用户名 + 角色同一行、角色弱化）+ 账户设置 + 系统设置（仅 admin）+ 提醒规则 + 退出登录（末位）；点击外部 / `Esc` 关闭；`aria-haspopup/expanded/controls` 齐全；强制改密态除「系统设置」disabled 外均可用（`D11`/`D12`/`D13`） |
-| `layout/Sidebar` | **4 项**顶层导航：Dashboard / 组合管理〔二级：组合列表 / 全部交易〕/ 今日行情 / 运维中心（`/logs`）。激活态紫底紫字，`active` 用**显式判定函数**而非前缀匹配；展开态不持久化；底部只有版本号。**无任何账户入口、无「退出登录」**（`D12`：账户与登出唯一入口在顶栏下拉） |
+| `layout/Sidebar` | **4 项**顶层导航：Dashboard / 组合管理〔二级：组合列表 / 全部交易 / 券商账户〕/ 今日行情 / 运维中心（`/logs`）。激活态紫底紫字，`active` 用**显式判定函数**而非前缀匹配；展开态不持久化；底部只有版本号。**无任何账户入口、无「退出登录」**（`D12`：账户与登出唯一入口在顶栏下拉） |
 
 ### 5.2 通用
 
