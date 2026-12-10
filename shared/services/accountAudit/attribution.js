@@ -32,26 +32,26 @@ const knownBroker = broker => (broker && broker !== 'other' ? broker : null);
 const normalizedAlias = alias => String(alias || '').normalize('NFKC').toLowerCase().replace(/[\s\-_·.]/g, '');
 
 /** 两个账户记录的身份关系：same 同一标识 / possible 迹象相同但无法证明 / null 可证明不同或无迹象。 */
-function identityRelation(a, b, hashes) {
-  const [hashA, hashB] = [hashes.get(a.id), hashes.get(b.id)];
+function identityRelation(a, b, identityById) {
+  const [{ hash: hashA, last4: last4A }, { hash: hashB, last4: last4B }] = [identityById.get(a.id), identityById.get(b.id)];
   if (hashA && hashA === hashB) return 'same';
-  const sameLast4 = Boolean(a.accountKeyLast4) && a.accountKeyLast4 === b.accountKeyLast4;
+  const sameLast4 = Boolean(last4A) && last4A === last4B;
   const sameAlias = Boolean(normalizedAlias(a.alias)) && normalizedAlias(a.alias) === normalizedAlias(b.alias);
   if (!sameLast4 && !sameAlias) return null;
-  if (a.accountKeyLast4 && b.accountKeyLast4 && !sameLast4) return null;
+  if (last4A && last4B && !sameLast4) return null;
   if (knownBroker(a.broker) && knownBroker(b.broker) && a.broker !== b.broker) return null;
   // 哈希含券商前缀：同券商的两个不同哈希即两个不同账号
   if (a.broker && a.broker === b.broker && hashA && hashB) return null;
   return 'possible';
 }
 
-/** 没有流水支撑、只见于历史关联 / 批次 / 暂存端的「账户 × 组合」联系。 */
+/** 没有流水支撑、只见于现有或历史归属 / 批次 / 暂存端的「账户 × 组合」联系。 */
 function historicalLinks(facts) {
   const links = new Map();
   const add = (portfolioId, accountId) => {
     if (facts.portfolioById.has(portfolioId) && facts.accountById.has(accountId)) links.set(`${portfolioId}|${accountId}`, { portfolioId, accountId });
   };
-  for (const account of facts.sourceAccounts) account.historicalPortfolioIds.forEach(pid => add(pid, account.id));
+  for (const account of facts.sourceAccounts) [account.portfolioId, ...account.historicalPortfolioIds].forEach(pid => add(pid, account.id));
   for (const record of [...facts.batches, ...facts.legs]) add(idOf(record.portfolioId), idOf(record.sourceAccountId));
   return [...links.values()];
 }
@@ -85,6 +85,8 @@ function findAmbiguities(facts, flags) {
   for (const [accountId, scopes] of byAccount) {
     const portfolioIds = scopes.map(scope => scope.portfolioId).filter(Boolean);
     if (!facts.accountById.has(accountId)) add('ORPHAN_SOURCE_ACCOUNT', '流水引用的来源账户已不存在', portfolioIds, [accountId]);
+    const current = facts.accountById.get(accountId)?.portfolioId;
+    if (current && portfolioIds.some(id => id !== current)) add('CURRENT_PORTFOLIO_CONFLICT', '账户当前归属的组合与其流水所在组合不同', portfolioIds, [accountId]);
     if (scopes.length > 1) add('SHARED_SOURCE_ACCOUNT', `同一来源账户的流水分布在 ${scopes.length} 个组合`, portfolioIds, [accountId]);
   }
   for (const scope of facts.scopes) {
@@ -109,10 +111,10 @@ function findAmbiguities(facts, flags) {
   for (const { portfolioId, accountId } of historicalLinks(facts)) {
     const scopes = byPortfolio.get(portfolioId) || [];
     if (scopes.some(scope => scope.sourceAccountId === accountId) || !scopes.some(scope => !scope.sourceAccountId)) continue;
-    add('UNPROVEN_ACCOUNT_LINK', '来源账户与组合有历史关联，但该组合的无来源流水不能证明属于它', [portfolioId], [accountId]);
+    add('UNPROVEN_ACCOUNT_LINK', '来源账户与组合有归属、批次或暂存记录上的关联，但该组合的无来源流水不能证明属于它', [portfolioId], [accountId]);
   }
   facts.sourceAccounts.forEach((a, index) => facts.sourceAccounts.slice(index + 1).forEach(b => {
-    const relation = identityRelation(a, b, facts.accountKeyHashById);
+    const relation = identityRelation(a, b, facts.identityById);
     if (relation === 'same') add('DUPLICATE_ACCOUNT_IDENTITY', '两条来源账户记录的账户标识相同', [], [a.id, b.id]);
     if (relation === 'possible') add('POSSIBLE_DUPLICATE_ACCOUNT', '两条来源账户记录的末 4 位或别名相同，不足以认定同一账户', [], [a.id, b.id]);
   }));

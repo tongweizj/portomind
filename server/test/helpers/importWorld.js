@@ -30,6 +30,8 @@ function same(left, right) {
 function matches(doc, filter = {}) {
   return Object.entries(filter).every(([path, expected]) => {
     const actual = readPath(doc, path);
+    // 与 MongoDB 一致：{ field: null } 同时匹配显式 null 与缺字段
+    if (expected === null) return actual == null;
     if (expected && typeof expected === 'object' && !(expected instanceof Date) &&
         Object.keys(expected).some(key => key.startsWith('$'))) {
       if ('$in' in expected && !expected.$in.some(item => actual !== undefined && same(actual, item))) return false;
@@ -170,10 +172,16 @@ function installImportWorld(t, world = {}, hooks = {}) {
   t.mock.method(SourceAccount, 'find', (filter = {}) => query(() => sourceAccounts.filter(doc => matches(doc, filter))));
   t.mock.method(SourceAccount, 'findById', (id) => single(() => sourceAccounts.find(doc => same(doc._id, id))));
   t.mock.method(SourceAccount, 'findOne', (filter) => single(() => sourceAccounts.find(doc => matches(doc, filter))));
-  t.mock.method(SourceAccount, 'create', async (doc) => {
-    if (doc.accountKeyHash && sourceAccounts.some(item => item.broker === doc.broker && item.accountKeyHash === doc.accountKeyHash)) {
+  // 模拟唯一索引 (broker, accountKeyHash)；真实索引由 scripts/verify-brokerage-account.cjs 验证
+  const assertIdentityFree = (doc, selfId) => {
+    if (doc.accountKeyHash && sourceAccounts.some(item => !same(item._id, selfId) &&
+        item.broker === doc.broker && item.accountKeyHash === doc.accountKeyHash)) {
       throw duplicateKeyError();
     }
+  };
+  t.mock.method(SourceAccount, 'init', async () => SourceAccount);
+  t.mock.method(SourceAccount, 'create', async (doc) => {
+    assertIdentityFree(doc);
     const created = { _id: nextId(), portfolioIds: [], createdAt: new Date(), updatedAt: new Date(), ...doc };
     sourceAccounts.push(created);
     return { ...created, toObject: () => ({ ...created }) };
@@ -182,6 +190,17 @@ function installImportWorld(t, world = {}, hooks = {}) {
     const doc = sourceAccounts.find(item => same(item._id, id));
     return doc ? applyUpdate(doc, update) : null;
   }));
+  t.mock.method(SourceAccount, 'findOneAndUpdate', (filter, update) => single(() => {
+    const doc = sourceAccounts.find(item => matches(item, filter));
+    if (!doc) return null;
+    assertIdentityFree({ ...doc, ...update.$set }, doc._id);
+    return applyUpdate(doc, update);
+  }));
+  t.mock.method(SourceAccount, 'deleteOne', async (filter) => {
+    const index = sourceAccounts.findIndex(doc => matches(doc, filter));
+    if (index >= 0) sourceAccounts.splice(index, 1);
+    return { deletedCount: index >= 0 ? 1 : 0 };
+  });
   t.mock.method(SourceAccount, 'updateOne', async (filter, update) => {
     const doc = sourceAccounts.find(item => matches(item, filter));
     if (doc) applyUpdate(doc, update);
@@ -203,6 +222,10 @@ function installImportWorld(t, world = {}, hooks = {}) {
   });
 
   t.mock.method(TransferLeg, 'find', (filter = {}) => query(() => transferLegs.filter(doc => matches(doc, filter))));
+  t.mock.method(TransferLeg, 'exists', async (filter) => {
+    const doc = transferLegs.find(item => matches(item, filter));
+    return doc ? { _id: doc._id } : null;
+  });
   t.mock.method(TransferLeg, 'insertMany', async (docs) => {
     const created = docs.map(doc => ({ _id: nextId(), createdAt: new Date(), updatedAt: new Date(), ...structuredClone(doc) }));
     transferLegs.push(...created);

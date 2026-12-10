@@ -329,6 +329,12 @@ node server/scripts/verify-account-audit.cjs
 
 核验命令本身的用法见 [存量账户核验操作说明](./ACCOUNT_AUDIT.md)。
 
+券商账户唯一索引、并发新建 / 补齐与删除规则的真实 MongoDB 验证（TASK-117；不读取 `.env`，须显式指向一次性实例，数据写入随机命名的临时库并在结束时删除）：
+
+```bash
+VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-brokerage-account.cjs
+```
+
 > **不要把测试数量写进文档**：用例数随开发变动，以 `npm test` 实际输出为准。
 
 后端自动化测试覆盖 API 契约、资产与交易 CRUD、持仓移动平均成本、历史持仓、目标比例、价格分页与时区、再平衡闭环、任务防重和日志脱敏。

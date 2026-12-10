@@ -1,16 +1,20 @@
 const mongoose = require('mongoose');
 const { SOURCE_BROKERS } = require('../constants/import.constants');
 
-// 来源账户（TASK-094）：流水的券商账户来源身份。
+// 券商账户（TASK-094 建立的来源账户，TASK-117 起作为账本的账户身份）。
 // - 身份是 _id；alias 仅为用户标签，可改，不参与识别。
 // - 不存完整账号（Human 决定）：只存 sha256(broker + 账号) 与末 4 位用于展示。
-// - 一个来源账户可关联多个组合（portfolioIds 仅作信息记录）；每笔流水仍只归属一个组合。
+// - 归属的唯一事实是 portfolioId（可空 = 未分配，单值）；portfolioIds 是旧导入留下的历史信息，只读，不参与汇总。
+// - 迁移产生的账户可缺 broker / accountKeyHash / alias：「资料待补」由这些字段是否齐备推导，不单独存状态
+//   （见 services/brokerageAccount.service.js）。temporaryName 只在 alias 未经用户确认时用于显示。
 const SourceAccountSchema = new mongoose.Schema({
-  broker: { type: String, enum: SOURCE_BROKERS, required: true },
+  broker: { type: String, enum: SOURCE_BROKERS, default: undefined },
   accountKeyHash: { type: String, trim: true, default: undefined },
   accountKeyLast4: { type: String, trim: true, maxlength: 4, default: undefined },
-  alias: { type: String, required: true, trim: true, maxlength: 60 },
+  alias: { type: String, trim: true, maxlength: 60, default: undefined },
+  temporaryName: { type: String, trim: true, maxlength: 60, default: undefined },
   accountType: { type: String, trim: true, maxlength: 60 },
+  portfolioId: { type: mongoose.Schema.Types.ObjectId, ref: 'Portfolio', default: null },
   portfolioIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Portfolio' }]
 }, { timestamps: true, versionKey: false });
 
@@ -22,5 +26,6 @@ SourceAccountSchema.index(
     partialFilterExpression: { accountKeyHash: { $type: 'string' } }
   }
 );
+SourceAccountSchema.index({ portfolioId: 1 });
 
 module.exports = mongoose.model('SourceAccount', SourceAccountSchema);

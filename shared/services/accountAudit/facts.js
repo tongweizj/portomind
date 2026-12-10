@@ -2,6 +2,7 @@
 
 const { isVisible } = require('../transaction/visibility');
 const { TRANSFER_ACTIONS, PAIRED_ACTIONS } = require('../../constants/transaction.constants');
+const { accountKeyHash, missingProfileFields } = require('../brokerageAccount.service');
 const { digest } = require('./digest');
 
 const idOf = value => (value === undefined || value === null || value === '' ? null : String(value));
@@ -56,6 +57,9 @@ function pairsOf(committed) {
   });
 }
 
+/** 早期记录可能以 4 位以内的标识建档，此时「末 4 位」就是全文：不输出。 */
+const isFullIdentifier = doc => Boolean(doc.accountKeyLast4) && accountKeyHash(doc.broker, doc.accountKeyLast4) === doc.accountKeyHash;
+
 function collectFacts({ data, databaseCommittedCount }) {
   const portfolios = data.portfolios.map((doc, index) => ({
     id: String(doc._id), label: label('P', index), name: doc.name ?? null, archived: doc.archived === true
@@ -64,10 +68,12 @@ function collectFacts({ data, databaseCommittedCount }) {
     id: String(doc._id),
     label: label('A', index),
     broker: doc.broker || null,
-    accountKeyLast4: doc.accountKeyLast4 || null,
-    hasAccountKey: Boolean(doc.accountKeyHash),
+    accountKeyLast4: isFullIdentifier(doc) ? null : doc.accountKeyLast4 || null,
+    missingFields: missingProfileFields(doc),
     alias: doc.alias || null,
+    temporaryName: doc.temporaryName || null,
     accountType: doc.accountType || null,
+    portfolioId: idOf(doc.portfolioId),
     historicalPortfolioIds: (doc.portfolioIds || []).map(String).sort()
   }));
   const committed = data.transactions.filter(isVisible);
@@ -79,7 +85,8 @@ function collectFacts({ data, databaseCommittedCount }) {
     sourceAccounts,
     portfolioById: new Map(portfolios.map(item => [item.id, item])),
     accountById: new Map(sourceAccounts.map(item => [item.id, item])),
-    accountKeyHashById: new Map(data.sourceAccounts.map(doc => [String(doc._id), doc.accountKeyHash || null])),
+    // 仅供身份比对，不写入任何产出
+    identityById: new Map(data.sourceAccounts.map(doc => [String(doc._id), { hash: doc.accountKeyHash || null, last4: doc.accountKeyLast4 || null }])),
     batches: data.importBatches,
     batchById: new Map(data.importBatches.map(doc => [String(doc._id), doc])),
     legs: data.transferLegs,

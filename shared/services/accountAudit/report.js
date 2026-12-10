@@ -63,8 +63,8 @@ function renderReport(mapping) {
     ].join('\n')],
     ['各组合流水来源', table(['组合', '来源账户', '流水数', '最早', '最晚', '归类'], scopeRows)],
     ['空组合', labels(mapping.emptyPortfolioIds, portfolioOf)],
-    ['来源账户', table(['账户', '券商', '标识', '账户标识资料'], mapping.sourceAccounts.map(item => [
-      item.label, item.broker || '缺失', mask(item.accountKeyLast4), item.hasAccountKey ? '有' : '待补'
+    ['来源账户', table(['账户', '券商', '标识', '待补资料'], mapping.sourceAccounts.map(item => [
+      item.label, item.broker || '缺失', mask(item.accountKeyLast4), item.missingFields.join('、') || '完整'
     ]))],
     ['映射', table(['目标账户', '原组合', '目标组合', '流水数', '待补资料', '身份依据', '确认'], mapping.mappings.map(item => [
       targetOf(item),

@@ -14,7 +14,7 @@ const DECISIONS_KIND = 'portomind.account-mapping-decisions';
 
 const EXCEPTION_REASONS = Object.freeze([
   'MULTIPLE_ACCOUNTS_IN_PORTFOLIO', 'SHARED_SOURCE_ACCOUNT', 'ORPHAN_PORTFOLIO', 'ORPHAN_SOURCE_ACCOUNT',
-  'DUPLICATE_ACCOUNT_IDENTITY', 'POSSIBLE_DUPLICATE_ACCOUNT', 'UNPROVEN_ACCOUNT_LINK',
+  'DUPLICATE_ACCOUNT_IDENTITY', 'POSSIBLE_DUPLICATE_ACCOUNT', 'UNPROVEN_ACCOUNT_LINK', 'CURRENT_PORTFOLIO_CONFLICT',
   'BROKER_EVIDENCE_CONFLICT', 'SOURCE_EVIDENCE_CONFLICT', 'SELF_TRANSFER', 'USER_FLAGGED'
 ]);
 const FINDING_CODES = Object.freeze([
@@ -61,6 +61,8 @@ const scope = record({
   scopeId: string, portfolioId: nullable(string), sourceAccountId: nullable(string), transactionCount: count,
   firstDate: nullable(dateTime), lastDate: nullable(dateTime), transactionIds: ids, contentHash: sha256
 });
+// 取值与 brokerageAccount.service 的 missingProfileFields 一致
+const missingFields = list(oneOf(['broker', 'accountNumber', 'alias']));
 const reason = record({ code: oneOf(EXCEPTION_REASONS), detail: string, portfolioIds: ids, sourceAccountIds: ids });
 const confirmation = record({
   status: oneOf(['not_required', 'confirmed']), exceptionId: nullable(string), confirmedBy: nullable(string), confirmedAt: nullable(dateTime), note: nullable(text)
@@ -87,8 +89,8 @@ const mappingShape = record({
   summary: record(Object.fromEntries(Object.entries(SUMMARY_FIELDS).map(([key, fields]) => [key, counts(fields)]))),
   portfolios: list(record({ id: string, label: string, name: nullable(text), archived: bool })),
   sourceAccounts: list(record({
-    id: string, label: string, broker: nullable(string), accountKeyLast4: nullable(string), hasAccountKey: bool,
-    alias: nullable(text), accountType: nullable(text), historicalPortfolioIds: ids
+    id: string, label: string, broker: nullable(string), accountKeyLast4: nullable(string), missingFields,
+    alias: nullable(text), temporaryName: nullable(text), accountType: nullable(text), portfolioId: nullable(string), historicalPortfolioIds: ids
   })),
   emptyPortfolioIds: ids,
   mappings: list(record({
@@ -97,7 +99,7 @@ const mappingShape = record({
       action: oneOf(['reuse', 'create']), sourceAccountId: nullable(string), createKey: nullable(string), mergedSourceAccountIds: ids
     }),
     targetPortfolioId: nullable(string),
-    missingFields: list(oneOf(['broker', 'accountKey', 'name'])),
+    missingFields,
     identityBasis: record({ kind: oneOf(IDENTITY_BASES), detail: string }),
     confirmation,
     transactionCount: count,
