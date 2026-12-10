@@ -41,7 +41,7 @@ const Asset = require('@portomind/shared/models/asset');
 | **TaskRun** | 定时任务运行记录 | `{taskName, runKey}`；活跃 `lockKey` 部分唯一 | [PL-0](../product/lines/PL-0-platform-foundation.md) |
 | **User** | 登录账号（单租户多账号；`admin`/`member`） | `username` | [PL-0](../product/lines/PL-0-platform-foundation.md)（认证内核） |
 | **Session** | 服务端会话（绝对 7 天 TTL，存 Mongo） | `sid` | [PL-0](../product/lines/PL-0-platform-foundation.md)（认证内核） |
-| **SourceAccount** | 流水导入来源账户（TASK-094） | `{broker, accountKeyHash}`（部分唯一） | [PL-1](../product/lines/PL-1-ledger.md) |
+| **SourceAccount** | 券商账户（TASK-094 的来源账户，TASK-117 起为账户身份） | `{broker, accountKeyHash}`（部分唯一） | [PL-1](../product/lines/PL-1-ledger.md) |
 | **ImportBatch** | 导入整批提交的锁与补偿记录（非长期历史） | 活跃 `lockKey` 部分唯一 | [PL-1](../product/lines/PL-1-ledger.md) |
 | **TransferLeg** | 证券划转先到一端的服务端暂存（TASK-099，不进账本） | 无 | [PL-1](../product/lines/PL-1-ledger.md) |
 
@@ -345,18 +345,24 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 
 ---
 
-### 4.13 SourceAccount（`shared/models/sourceAccount.js`，TASK-094）
+### 4.13 SourceAccount（`shared/models/sourceAccount.js`，TASK-094 / TASK-117）
+
+界面一律称「券商账户」，身份是 `_id`。增删改查在 `shared/services/brokerageAccount.service.js`。
 
 | 字段 | 定义 |
 |---|---|
-| `broker` | enum `wealthsimple`/`questrade`/`other`（与 client `SOURCE_BROKERS` 同步） |
-| `accountKeyHash` | `sha256(broker + ':' + 规范化账号)`；**不存完整账号**。无账号的来源为空 |
+| `broker` | enum `wealthsimple`/`questrade`/`other`（与 client `SOURCE_BROKERS` 同步）。新建必填；仅迁移产生的待补账户可缺 |
+| `accountKeyHash` | `sha256(broker + ':' + 规范化账号)`；**不存完整账号**。哈希含券商，换券商必须重填标识。待补账户为空 |
 | `accountKeyLast4` | 账号末 4 位，仅展示 |
-| `alias` | 用户别名，必填，≤60，可改，**不参与身份识别** |
-| `accountType` | 报表中的账户类型（可选） |
-| `portfolioIds` | 曾导入过的组合（信息记录；一个账户可关联多个组合，每笔流水仍只属一个组合） |
+| `alias` | 用户确认过的账户名称，≤60，可改，**不参与身份识别**。新建必填；缺失 = 名称未确认 |
+| `temporaryName` | 迁移写入的临时名称（如「券商账户 4827」），仅在 `alias` 缺失时显示；两者都缺时由 `_id` 稳定推出 |
+| `accountType` | 账户类型（自由文本，≤60，可后补） |
+| `portfolioId` | 当前归属组合，单值，`null` / 缺失 = 未分配。**归属的唯一事实** |
+| `portfolioIds` | 旧导入流程留下的历史组合，不推断归属、不参与汇总 |
 
-- 唯一索引：`{broker, accountKeyHash}`（`partialFilterExpression: accountKeyHash 为字符串`）。同账号跨批、跨组合识别为同一来源。
+- 唯一索引：`{broker, accountKeyHash}`（`partialFilterExpression: accountKeyHash 为字符串`）。同账号跨批、跨组合识别为同一来源；新建、编辑、补齐资料都由它保证唯一。另有查询索引 `{portfolioId: 1}`。
+- **资料待补**：缺 `broker`、`accountKeyHash` 或 `alias` 任一项即为待补，由 `isProfilePending` 推导，不落库。待补账户可读、可汇总、可编辑，补齐后才能导入（导入侧拦截由 #119 落地）。
+- 删除仅限没有任何流水（含 `pending`）且没有暂存待配对划转的账户。
 - 现金核对（TASK-103，`shared/services/transactionImport/cashReconciliation.js`）：按 `sourceAccountId` 读取跨组合可见流水，按 `cashCurrency` 分币种、按现金日期（成交用 `settlementDate`，`settlementStatus='unknown'` 的成交单列；现金类无结算日用活动日）归入期间；换汇两端按 `(source.importBatchId, pairGroupId)` 分组。期初 / 期末余额由请求提供，不落库，无新字段。接口见 [API_CONTRACT](API_CONTRACT.md)。
 
 ### 4.14 ImportBatch（`shared/models/importBatch.js`，TASK-094）
