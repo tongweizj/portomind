@@ -9,6 +9,7 @@
 // - 账户内保持原币种记账，折算仅在此处发生（裁决 #1）；汇率取最新 FxRate（对 CNY），CNY 恒为 1；
 // - 合计以（账户, 币种）为最小单位：其中任一持仓缺最新价或账本不成立，或该币种缺汇率，
 //   则该单位不计入总额并列入 missing（宁可少报不可错报）。最小单位与组合无关，因此调整归属不改变家庭总额；
+// - 有持仓却没有任何可计入的金额时，总额、该币种的金额或折算值为 null，不给出 0；
 // - 组合贡献只要含一个缺项，折算值即为 null。
 
 const Portfolio = require('../models/portfolio');
@@ -45,12 +46,13 @@ const money = value => (value === null ? null : Number(value.toFixed(2)));
  * @param {Array} options.portfolios [{ portfolioId, name, currency, archived? }]：要列出贡献的组合，顺序即输出顺序
  * @param {Object} options.rates { USD?, CAD?, HKD? }（缺失 = 无汇率）
  * @returns {Object} { totalCny, buckets, fxRates, portfolioContributions, missing }
+ *   buckets[币种] = { amount, cnyValue, rate }：金额只含可估值的账户，全部缺项时 amount 为 null；缺汇率时 cnyValue / rate 为 null。
  *   不属于任何在列组合的账户合并为一项 { portfolioId: null, name: '未分配账户' }。
  */
 function buildFamilySummary({ accounts = [], portfolios = [], rates = {} }) {
   const buckets = {}; // 各币种：{ amount, cnyValue, rate }
   const missing = []; // 未计入总额的（账户, 币种）
-  let totalCny = 0;
+  let totalCny = null;
   const contributionOf = fields => ({ ...fields, marketValueByCurrency: {}, cnyValue: 0 });
   const contributions = new Map(portfolios.map(item => [String(item.portfolioId), contributionOf(item)]));
   const listed = key => {
@@ -72,21 +74,20 @@ function buildFamilySummary({ accounts = [], portfolios = [], rates = {} }) {
           code: amount === null ? 'VALUE_MISSING' : 'FX_RATE_MISSING'
         });
       } else {
-        totalCny += amount * rate;
+        totalCny = (totalCny ?? 0) + amount * rate;
         if (contribution.cnyValue !== null) contribution.cnyValue += amount * rate;
       }
       byCurrency[currency] = amount === null || byCurrency[currency] === null ? null : (byCurrency[currency] || 0) + amount;
-      if (amount === null) continue;
-      const bucket = buckets[currency] ??= { amount: 0, cnyValue: 0, rate };
-      bucket.amount += amount;
-      if (rate !== null) bucket.cnyValue += amount * rate;
+      const bucket = buckets[currency] ??= { amount: null, rate };
+      if (amount !== null) bucket.amount = (bucket.amount ?? 0) + amount;
     }
   }
 
+  if (!missing.length) totalCny ??= 0;
   return {
     totalCny: money(totalCny),
-    buckets: Object.fromEntries(Object.entries(buckets).map(([currency, { amount, cnyValue, rate }]) =>
-      [currency, { amount: money(amount), cnyValue: money(cnyValue), rate }])),
+    buckets: Object.fromEntries(Object.entries(buckets).map(([currency, { amount, rate }]) =>
+      [currency, { amount: money(amount), cnyValue: money(amount === null || rate === null ? null : amount * rate), rate }])),
     fxRates: rates,
     portfolioContributions: [...contributions.values()].map(({ cnyValue, marketValueByCurrency, ...fields }) => ({
       ...fields,
@@ -98,15 +99,23 @@ function buildFamilySummary({ accounts = [], portfolios = [], rates = {} }) {
   };
 }
 
-/** 各券商账户的市值分桶，每户一项；一次读流水、一次取价。 */
+/** 各券商账户的市值分桶，每户一项，unvalued 为无法估值的标的及原因；一次读流水、一次取价。 */
 async function valueAccounts(accounts) {
   const ledgers = await readAccountLedgers(accounts.map(account => account._id));
   const symbols = symbolsOf([...ledgers.values()].flat());
   const latestPrices = symbols.length ? await marketData.getLatestPrices(symbols) : {};
   return accounts.map(account => {
     const accountId = String(account._id);
-    const { positions } = aggregateAccounts(new Map([[accountId, ledgers.get(accountId)]]), latestPrices);
-    return { accountId, portfolioId: account.portfolioId ? String(account.portfolioId) : null, buckets: buildCurrencyBuckets(positions) };
+    const { positions, issues } = aggregateAccounts(new Map([[accountId, ledgers.get(accountId)]]), latestPrices);
+    const broken = new Set(issues.map(issue => issue.symbol));
+    return {
+      accountId,
+      portfolioId: account.portfolioId ? String(account.portfolioId) : null,
+      buckets: buildCurrencyBuckets(positions),
+      unvalued: positions.filter(item => item.marketValue == null).map(({ symbol, currency }) => ({
+        symbol, currency: currency || 'UNKNOWN', reason: broken.has(symbol) ? 'LEDGER_INVALID' : 'PRICE_MISSING'
+      }))
+    };
   });
 }
 
@@ -131,16 +140,27 @@ async function computeFamilySummary({ now = new Date() } = {}) {
     RebalanceRecord.find().sort({ timestamp: -1, _id: -1 }).limit(RECENT_LIMIT).lean()
   ]);
 
+  const summary = buildFamilySummary({
+    accounts: accountValues,
+    // 归档组合仅在仍有成员账户时列出，使各项贡献与总额对得上
+    portfolios: portfolios
+      .filter(item => !item.archived || occupied.has(String(item._id)))
+      .map(item => ({ portfolioId: String(item._id), name: item.name, currency: item.currency, archived: Boolean(item.archived) })),
+    rates
+  });
+  const unvaluedByAccount = new Map(accountValues.map(item => [item.accountId, item.unvalued]));
+
   return {
     asOf: now,
-    ...buildFamilySummary({
-      accounts: accountValues,
-      // 归档组合仅在仍有成员账户时列出，使各项贡献与总额对得上
-      portfolios: portfolios
-        .filter(item => !item.archived || occupied.has(String(item._id)))
-        .map(item => ({ portfolioId: String(item._id), name: item.name, currency: item.currency, archived: Boolean(item.archived) })),
-      rates
-    }),
+    ...summary,
+    // 缺项附账户名，以及导致 VALUE_MISSING 的标的与原因
+    missing: summary.missing.map(item => ({
+      ...item,
+      accountName: displayName(accountById.get(item.accountId)),
+      symbols: unvaluedByAccount.get(item.accountId)
+        .filter(({ currency }) => currency === item.currency)
+        .map(({ symbol, reason }) => ({ symbol, reason }))
+    })),
     // 归属以账户当前所属组合为准，不看流水上的历史组合字段
     recentTransactions: recentTransactions.map(item => {
       const account = accountById.get(String(item.sourceAccountId));

@@ -410,7 +410,9 @@ test('家庭汇总覆盖全部券商账户，含未分配与归档组合；归�
   const first = await ok('GET', '/api/family/summary');
   // USD (5 + 10)×120×7 = 12600，CAD (10 + 2)×30×5 = 1800；缺价的 CNY 列为缺项
   assert.equal(first.totalCny, 14400);
-  assert.deepEqual(first.missing, [{ accountId: ONE, portfolioId: A, currency: 'CNY', code: 'VALUE_MISSING' }]);
+  assert.deepEqual(first.missing, [{
+    accountId: ONE, portfolioId: A, currency: 'CNY', code: 'VALUE_MISSING', accountName: '合成账户 一', symbols: [{ symbol: 'NOPRICE.SH', reason: 'PRICE_MISSING' }]
+  }]);
   const byId = Object.fromEntries(first.portfolioContributions.map(item => [item.portfolioId, item]));
   assert.equal(byId[A].cnyValue, null, '含缺价持仓的组合不给折算值');
   assert.deepEqual([byId[B].cnyValue, byId[B].archived], [9900, true]);
@@ -436,4 +438,101 @@ test('最近交易显示当前归属与所属账户，不看流水上的旧组�
     recentTransactions.map(item => [item.portfolioName, item.accountName]),
     [['合成组合 B', '合成账户 一'], [null, '券商账户 4827']]
   );
+});
+
+test('删除组合前后家庭总资产与分桶不变，成员改列未分配', async (t) => {
+  freshWorld(t, { accounts: { ONE: A, TWO: B }, transactions: twoLedgers() });
+  const before = await ok('GET', '/api/family/summary');
+  await ok('DELETE', `/api/portfolios/${A}`);
+  const after = await ok('GET', '/api/family/summary');
+  assert.ok(before.totalCny > 0);
+  assert.equal(after.totalCny, before.totalCny);
+  assert.deepEqual(after.buckets, before.buckets);
+  const valueOf = (summary, id) => summary.portfolioContributions.find(item => item.portfolioId === id)?.cnyValue;
+  // FREE 持有 999 × 120 × 7；A 的成员 ONE 持有 5 × 120 × 7
+  assert.equal(valueOf(before, null), 839160);
+  assert.equal(valueOf(after, null), 839160 + 4200);
+  assert.equal(valueOf(after, A), undefined);
+});
+
+test('缺汇率或整币种缺价时该币种给空值并说明原因，不显示为 0；全部缺项时总额为空值', async (t) => {
+  const world = freshWorld(t, {
+    accounts: { ONE: A },
+    transactions: [
+      tx(ONE, '2026-01-05', { quantity: 5, price: 100 }),
+      tx(FREE, '2026-01-06', { symbol: 'NOPRICE.SH', market: 'CN-SH', currency: 'CNY', quantity: 1, price: 9 }),
+      // 卖出超过持有：账本不成立
+      tx(TWO, '2026-01-07', { ...XEQ, action: 'sell', quantity: 1, price: 20 })
+    ]
+  });
+  fxRateService.getLatestRates.mock.mockImplementation(async () => ({ CAD: 5 }));
+  const summary = await ok('GET', '/api/family/summary');
+  assert.equal(summary.totalCny, null);
+  assert.deepEqual(summary.buckets, {
+    USD: { amount: 600, cnyValue: null, rate: null },
+    CAD: { amount: null, cnyValue: null, rate: 5 },
+    CNY: { amount: null, cnyValue: null, rate: 1 }
+  });
+  assert.deepEqual(
+    summary.missing.map(item => [item.accountName, item.currency, item.code, item.symbols]).sort(),
+    [
+      ['券商账户 4827', 'CNY', 'VALUE_MISSING', [{ symbol: 'NOPRICE.SH', reason: 'PRICE_MISSING' }]],
+      ['合成账户 一', 'USD', 'FX_RATE_MISSING', []],
+      ['合成账户 二', 'CAD', 'VALUE_MISSING', [{ symbol: 'XEQ.TO', reason: 'LEDGER_INVALID' }]]
+    ]
+  );
+  // 没有任何流水时是确定的 0，不是缺项
+  world.transactions.splice(0);
+  assert.equal((await ok('GET', '/api/family/summary')).totalCny, 0);
+});
+
+// ── 全部交易 ──
+
+test('全部交易覆盖已分配与未分配账户；组合、账户、标的筛选取交集，组合按当前归属', async (t) => {
+  freshWorld(t, {
+    accounts: { ONE: A, TWO: B },
+    transactions: [
+      tx(ONE, '2026-01-05', { quantity: 1, price: 100, portfolioId: B }),
+      tx(ONE, '2026-01-06', { ...XEQ, quantity: 2, price: 20 }),
+      tx(TWO, '2026-01-07', { quantity: 3, price: 100 }),
+      tx(FREE, '2026-01-08', { quantity: 4, price: 100 })
+    ]
+  });
+  const list = async (params) => {
+    const { status, body } = await call('GET', `/api/transactions?${new URLSearchParams(params)}`);
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.equal(body.pagination.total, body.data.length);
+    return body.data.map(item => item.quantity).sort();
+  };
+  assert.deepEqual(await list({}), [1, 2, 3, 4]);
+  assert.deepEqual(await list({ sourceAccountId: FREE }), [4], '未分配账户可单独筛选');
+  assert.deepEqual(await list({ portfolioId: A }), [1, 2], '按账户当前归属，不看流水上的历史组合');
+  assert.deepEqual(await list({ portfolioId: A, sourceAccountId: ONE, symbol: 'vti.us' }), [1]);
+  assert.deepEqual(await list({ portfolioId: B, sourceAccountId: ONE }), [], '账户不属于该组合时没有结果');
+
+  assert.equal((await join(B, ONE, A)).status, 200);
+  assert.deepEqual(await list({ portfolioId: B, sourceAccountId: ONE }), [1, 2]);
+  assert.deepEqual(await list({ portfolioId: A }), []);
+
+  const invalid = await call('GET', '/api/transactions?sourceAccountId=nope');
+  assert.equal(invalid.status, 400);
+});
+
+test('组合概览给出最近一次调仓时间：取已调仓记录中 executedAt 最新者，没有则为空', async (t) => {
+  const record = (fields) => ({ portfolioId: A, status: 'EXECUTED', timestamp: new Date('2026-01-01'), executedAt: null, ...fields });
+  const records = [
+    // 建议生成较晚，但标记较早
+    record({ timestamp: new Date('2026-03-01'), executedAt: new Date('2026-03-02') }),
+    record({ timestamp: new Date('2026-02-01'), executedAt: new Date('2026-04-05') }),
+    record({ status: 'PENDING', timestamp: new Date('2026-05-01') })
+  ];
+  freshWorld(t, { records });
+  RebalanceRecord.findOne.mock.mockImplementation(filter => ({
+    sort: order => ({
+      lean: async () => records.filter(doc => matches(doc, filter))
+        .sort((a, b) => Object.entries(order).map(([key, dir]) => dir * (a[key] - b[key])).find(Boolean) || 0)[0] ?? null
+    })
+  }));
+  assert.equal((await overview(A)).lastExecutedAt, '2026-04-05T00:00:00.000Z');
+  assert.equal((await overview(B)).lastExecutedAt, null);
 });
