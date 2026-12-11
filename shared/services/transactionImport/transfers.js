@@ -1,14 +1,16 @@
 // 导入中的跨账户证券划转（TASK-099 / Spec #93 AC-07、AC-09、AC-10；TASK-119 起账本、配对与重复识别都以券商账户为界）。
-// 从账户页面直接发起的划转由 #121 交付，不在这里。
+// 从账户页面直接发起的划转在 ../transaction/accountTransfer.js，成本核算共用这里的 settleTransfer（TASK-121）。
 //
 // Human 决定（2026-11-25）：先到的一端在服务端暂存（TransferLeg，status=staged），不进任何账本；
 // 另一端在后续导入中到达时自动配对，两端在同一次确认中写入各自账户（app 级整批提交，commit.js）。
 //
 // 预览流程（resolveTransfers）：
-// 1. 显式跳过 / 重复识别：同账户同内容已入账 → skip ALREADY_IMPORTED；已暂存 → skip TRANSFER_ALREADY_STAGED。
+// 1. 显式跳过 / 重复识别：同账户同内容已入账 → skip ALREADY_IMPORTED；已暂存 → skip TRANSFER_ALREADY_STAGED
+//    （若另一端也已暂存，则本行顶替自己的暂存记录参与配对）；与账户内直接发起的划转相符 → review TRANSFER_ALREADY_RECORDED。
 // 2. 配对：候选 = 同文件反方向的划转行 + 服务端已暂存的反方向一端，且须是同一证券（sameSecurity）。
 //    两端都有 pair_group → 组号一致即候选（组号一致但证券不同 → 错误 TRANSFER_PAIR_INVALID）；
-//    否则数量一致且成交日相差 ≤ TRANSFER_PAIR_WINDOW_DAYS 天。
+//    否则数量一致且成交日相差 ≤ TRANSFER_PAIR_WINDOW_DAYS 天；暂存端不与同账户同标的的行配对（先后两次导入的一出一入不是同一笔）。
+//    没有归属账户的旧暂存记录无法入账，不参与配对，只在列表与原因中提示。
 //    用户 pairWith 指定优先；其余互为唯一候选 → 自动配对；仍有候选 → review TRANSFER_PAIR_AMBIGUOUS；
 //    没有候选 → stage TRANSFER_AWAITING_COUNTERPART（确认时暂存，不阻塞整批）。
 // 3. 核对：两端份额必须一致（TRANSFER_QUANTITY_MISMATCH）；转出端按其账户账本重放取得转出前移动平均成本
@@ -26,6 +28,7 @@ const SourceAccount = require('../../models/sourceAccount');
 const { replayLedger, PREVIEW_BATCH_KEY } = require('../transaction/positionCalculator');
 const { visibleQuery } = require('../transaction/visibility');
 const { TRANSFER_PAIR_WINDOW_DAYS } = require('../../constants/import.constants');
+const { TRANSFER_ACTIONS } = require('../../constants/transaction.constants');
 const { baseSymbol } = require('../../utils/symbol');
 const { displayName, isProfilePending } = require('../brokerageAccount.service');
 const { mutualUniquePairs } = require('./pairing');
@@ -65,7 +68,7 @@ function legOfStaged(leg) {
     id: String(leg._id),
     leg,
     direction: leg.direction,
-    accountId: String(leg.sourceAccountId),
+    accountId: leg.sourceAccountId ? String(leg.sourceAccountId) : null,
     symbol: leg.symbol,
     mappedFrom: leg.mappedFrom || null,
     currency: leg.currency,
@@ -94,6 +97,12 @@ function sameSecurity(left, right) {
 function compatible(left, right) {
   if (left.direction === right.direction || !sameSecurity(left, right)) return false;
   if (left.pairGroup && right.pairGroup) return left.pairGroup === right.pairGroup;
+  if ([left.kind, right.kind].includes('staged') && left.accountId && left.accountId === right.accountId && left.symbol === right.symbol) return false;
+  return sameMovement(left, right);
+}
+
+/** 份额一致且日期在配对窗口内。 */
+function sameMovement(left, right) {
   if (Math.abs(left.quantity - right.quantity) > EPSILON * Math.max(1, left.quantity)) return false;
   return Math.abs(new Date(left.date).getTime() - new Date(right.date).getTime()) <= TRANSFER_PAIR_WINDOW_DAYS * DAY_MS;
 }
@@ -151,9 +160,14 @@ function positiveNumber(value) {
   return Number.isFinite(number) && number > 0 ? number : NaN;
 }
 
-/** 用户跳过、本账户同内容（rawHash）已入账或已暂存的划转行：直接跳过。 */
+/**
+ * 已知的划转行：用户跳过、本账户同内容（rawHash）已入账或已暂存 → 跳过；
+ * 已暂存而另一端也已暂存 → 记下 ownStagedLeg，照常参与配对，入账时一并占用自己的暂存记录；
+ * 与本账户直接发起的划转相符 → 待用户核对是否同一笔。
+ */
 async function skipKnownTransfers(transfers, staged, ctx, result) {
   const { accountId, resolutions = {} } = ctx;
+  const stagedLegs = staged.map(legOfStaged);
   for (const row of transfers) {
     if (resolutions[row.rowKey]?.action === 'skip') {
       markSkip(row, 'TRANSFER_SKIPPED', '用户选择跳过此划转行');
@@ -175,10 +189,35 @@ async function skipKnownTransfers(transfers, staged, ctx, result) {
       continue;
     }
     const kept = staged.find(leg => String(leg.sourceAccountId) === accountId && leg.source?.rawHash === row.rawHash);
-    if (kept) {
-      markSkip(row, 'TRANSFER_ALREADY_STAGED', '该划转一端已暂存待核对，等待另一端到达');
-      row.transfer = { direction: row.candidate.direction, stagedLegId: String(kept._id) };
-    }
+    if (kept && stagedLegs.some(leg => compatible(legOfRow(row, ctx), leg))) row.ownStagedLeg = kept;
+    else if (kept) skipStaged(row, kept);
+  }
+  await reviewRecordedTransfers(transfers, ctx, result);
+}
+
+function skipStaged(row, leg) {
+  markSkip(row, 'TRANSFER_ALREADY_STAGED', '该划转一端已暂存待核对，等待另一端到达');
+  row.transfer = { direction: row.candidate.direction, stagedLegId: String(leg._id) };
+}
+
+/** 账户内直接发起的划转没有报表来源，无法认定与报表行是同一笔：同标的同方向同份额、日期相近即请用户核对。 */
+async function reviewRecordedTransfers(transfers, ctx, result) {
+  const { accountId, resolutions = {} } = ctx;
+  const active = transfers.filter(row => row.disposition === 'transfer');
+  if (!active.length) return;
+  const recorded = await Transaction.find(visibleQuery({
+    sourceAccountId: accountId, 'source.kind': 'manual', action: { $in: [...TRANSFER_ACTIONS] },
+    symbol: { $in: [...new Set(active.map(row => row.candidate.symbol))] }
+  })).lean();
+  result.fingerprintKeys.push(...recorded.map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`));
+  for (const row of active) {
+    const hits = recorded.filter(tx => tx.action === row.candidate.action && tx.symbol === row.candidate.symbol && sameMovement(tx, row.candidate));
+    if (!hits.length || resolutions[row.rowKey]?.action === 'add') continue;
+    markReview(row, 'TRANSFER_ALREADY_RECORDED', '本账户已有直接录入的相同划转：是同一笔请跳过，确为另一笔再新增', ['skip', 'add']);
+    row.transfer = {
+      direction: row.candidate.direction,
+      recorded: hits.map(tx => ({ id: String(tx._id), symbol: tx.symbol, quantity: tx.quantity, date: tx.date }))
+    };
   }
 }
 
@@ -314,14 +353,17 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
   const result = { fingerprintKeys: [], counterpartAccountIds: [], extraProbes: [], partnerWrites: [] };
   if (!transfers.length) return result;
 
-  // 没有账户的旧暂存记录无法入账，不参与配对
-  const staged = (await TransferLeg.find({ status: 'staged' }).lean()).filter(leg => leg.sourceAccountId);
+  // 没有账户的旧暂存记录无法入账，不参与配对，只用于提示
+  const allStaged = await TransferLeg.find({ status: 'staged' }).lean();
+  const staged = allStaged.filter(leg => leg.sourceAccountId);
+  const unowned = allStaged.filter(leg => !leg.sourceAccountId).map(legOfStaged);
   result.fingerprintKeys.push(...staged.map(leg => `leg:${leg._id}:${new Date(leg.updatedAt || 0).getTime()}`));
   await skipKnownTransfers(transfers, staged, ctx, result);
 
   const active = transfers.filter(row => row.disposition === 'transfer');
   const rowLegs = new Map(active.map(row => [row.rowKey, legOfRow(row, ctx)]));
-  const stagedLegs = staged.map(legOfStaged);
+  const replaced = new Set(active.filter(row => row.ownStagedLeg).map(row => String(row.ownStagedLeg._id)));
+  const stagedLegs = staged.map(legOfStaged).filter(leg => !replaced.has(leg.id));
 
   const accounts = (await accountsOfLegs(staged)).set(accountId, account);
   const names = new Map([...accounts].map(([id, item]) => [id, displayName(item)]));
@@ -352,10 +394,18 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
     if (row.disposition !== 'transfer' || handled.has(row.rowKey)) continue;
     const partner = pairedWith.get(row.rowKey);
     const self = rowLegs.get(row.rowKey);
+    if (!partner && row.ownStagedLeg) {
+      // 另一端已被本文件的其他行配走：本端保持原有暂存
+      skipStaged(row, row.ownStagedLeg);
+      continue;
+    }
     if (!partner) {
       row.disposition = 'stage';
       row.code = 'TRANSFER_AWAITING_COUNTERPART';
       row.reason = `${self.direction === 'out' ? '转出' : '转入'}端先到：确认后暂存待核对（两边账本均不变），另一端导入后自动配对并共同确认`;
+      if (unowned.some(leg => compatible(self, leg))) {
+        row.reason += '。另有一条没有归属账户的旧暂存记录可能就是另一端：它归入账户之前不能配对，也可以放弃它，再从所属账户重新导入那一端';
+      }
       row.transfer = { direction: self.direction, partner: null };
       continue;
     }
@@ -443,7 +493,8 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
       }
       item.transferWrite = {
         direction: leg.direction,
-        counterpartAccountId: counterpart.accountId
+        counterpartAccountId: counterpart.accountId,
+        stagedLegId: item.ownStagedLeg?._id
       };
       item.transfer = transferInfo(item);
     }
@@ -494,7 +545,8 @@ function transferFieldsOfRow(row) {
     transferFxRate: row.candidate.transferFxRate ?? undefined,
     transfer: {
       direction: write.direction,
-      counterpartSourceAccountId: write.counterpartAccountId
+      counterpartSourceAccountId: write.counterpartAccountId,
+      stagedLegId: write.stagedLegId
     }
   };
 }
@@ -579,7 +631,17 @@ function stagedLegDocument(row, preview, ctx) {
 
 // ── 暂存一端的查询与放弃 ──
 
-function publicLeg(leg, accounts) {
+/**
+ * 暂存一端的配对状态：WAITING 等待另一端；READY 另一端也已暂存，重新导入任一端的报表即可配对入账；
+ * ACCOUNT_MISSING 旧记录没有归属账户，归入账户（迁移）之前不能配对，也可放弃后从所属账户重新导入。
+ */
+function pairingOf(leg, staged) {
+  if (!leg.sourceAccountId) return 'ACCOUNT_MISSING';
+  const self = legOfStaged(leg);
+  return staged.some(other => other.sourceAccountId && compatible(self, legOfStaged(other))) ? 'READY' : 'WAITING';
+}
+
+function publicLeg(leg, accounts, staged) {
   const account = accounts.get(String(leg.sourceAccountId));
   return {
     id: String(leg._id),
@@ -599,19 +661,19 @@ function publicLeg(leg, accounts) {
     rowNumberKind: leg.source?.rowNumberKind || null,
     fileName: leg.source?.fileName || null,
     status: leg.status,
+    pairing: pairingOf(leg, staged),
     createdAt: leg.createdAt
   };
 }
 
 async function listStagedTransfers({ sourceAccountId } = {}) {
-  const filter = { status: 'staged' };
-  if (sourceAccountId !== undefined && sourceAccountId !== '') {
-    if (!mongoose.Types.ObjectId.isValid(sourceAccountId)) throw businessError(400, 'INVALID_SOURCE_ACCOUNT_ID', '券商账户 id 无效');
-    filter.sourceAccountId = sourceAccountId;
-  }
-  const legs = await TransferLeg.find(filter).sort({ date: 1 }).lean();
+  const scoped = sourceAccountId !== undefined && sourceAccountId !== '';
+  if (scoped && !mongoose.Types.ObjectId.isValid(sourceAccountId)) throw businessError(400, 'INVALID_SOURCE_ACCOUNT_ID', '券商账户 id 无效');
+  // 配对状态取决于全部暂存端，读出后再按账户筛选
+  const staged = await TransferLeg.find({ status: 'staged' }).sort({ date: 1 }).lean();
+  const legs = scoped ? staged.filter(leg => String(leg.sourceAccountId) === String(sourceAccountId)) : staged;
   const accounts = await accountsOfLegs(legs);
-  return legs.map(leg => publicLeg(leg, accounts));
+  return legs.map(leg => publicLeg(leg, accounts, staged));
 }
 
 /** 放弃暂存的一端（之后需重新提供该端的报表行）。只能放弃仍处于 staged 的一端。 */

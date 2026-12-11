@@ -227,6 +227,24 @@ test('多账户报表：只取当前账户的行，其余标记为其他账户',
   assert.deepEqual((await accountRows(ASSIGNED)).map(tx => tx.source.externalId), ['A-1']);
 });
 
+test('多账户报表：其他账户的错误行与待核对行按账户跳过，不阻塞当前账户；本账户与无法判断归属的错误行仍阻塞', async (t) => {
+  freshWorld(t);
+  const { preview: data } = await importRows(ASSIGNED, [
+    { external_id: 'A-1' },
+    { external_id: 'B-1', account_number: OTHER_NUMBER, activity_type: 'mystery' },
+    { external_id: 'B-2', account_number: OTHER_NUMBER, quantity: 'abc' },
+    { external_id: 'B-3', account_number: OTHER_NUMBER, symbol: 'NONE' }
+  ]);
+  assert.deepEqual(codesOf(data), [['add', null], ...Array(3).fill(['skip', 'OTHER_SOURCE_ACCOUNT'])]);
+  assert.deepEqual(data.accountCheck.otherAccounts, [{ accountKeyLast4: '9135', rowCount: 3 }]);
+
+  for (const number of [NUMBER, '', 'x1']) {
+    const blocked = await preview(ASSIGNED, file([{ external_id: 'A-2' }, { account_number: number, activity_type: 'mystery' }]));
+    assert.deepEqual([blocked.rows[1].disposition, blocked.rows[1].code, blocked.blocking], ['error', 'UNKNOWN_ACTIVITY', true], number);
+    assert.equal(blocked.accountCheck.status, 'matched');
+  }
+});
+
 for (const [label, number, reason] of [
   ['没有账户标识', '', /没有账户标识/],
   ['掩码标识且末尾一致', '****4827', /不完整/],
