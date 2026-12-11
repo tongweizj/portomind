@@ -12,6 +12,7 @@ const assert = require('node:assert/strict');
 const app = require('../../app');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
 const { installImportWorld } = require('../helpers/importWorld');
+const { completeAccount, importPath, commitBody } = require('../helpers/accountImport');
 const marketData = require('@portomind/shared/services/marketData.service');
 
 const PORTFOLIO_A = '64b000000000000000000a11';
@@ -62,7 +63,7 @@ function freshWorld(t, extra = {}) {
     assets: [
       { _id: '64b000000000000000000a31', symbol: 'VTI.US', type: 'etf', market: 'US', currency: 'USD', active: true }
     ],
-    sourceAccounts: [{ _id: SOURCE_ID, broker: 'other', alias: '合成换汇账户', portfolioIds: [PORTFOLIO_A] }],
+    sourceAccounts: [completeAccount(SOURCE_ID, { alias: '合成换汇账户', accountNumber: 'SYN00001', portfolioId: PORTFOLIO_A })],
     ...extra
   }, extra.hooks);
   t.mock.method(marketData, 'getLatestPrices', async () => ({}));
@@ -71,30 +72,26 @@ function freshWorld(t, extra = {}) {
 
 function body(content, overrides = {}) {
   return {
-    portfolioId: PORTFOLIO_A,
     format: 'standard',
     file: { name: 'synthetic-fx.csv', content },
-    sourceAccount: { id: SOURCE_ID },
     ...overrides
   };
 }
 
 async function preview(input) {
-  const response = await call('POST', '/api/transactions/import/preview', input);
+  const response = await call('POST', importPath(SOURCE_ID, 'preview'), input);
   assert.equal(response.status, 200, JSON.stringify(response.body));
   return response.body.data;
 }
 
 async function previewAndCommit(input) {
   const data = await preview(input);
-  const commit = await call('POST', '/api/transactions/import/commit', {
-    ...input, previewToken: data.previewToken, ledgerFingerprint: data.ledgerFingerprint
-  });
+  const commit = await call('POST', importPath(SOURCE_ID, 'commit'), commitBody(SOURCE_ID, input, data));
   return { preview: data, commit };
 }
 
 async function ledger() {
-  const list = await call('GET', `/api/portfolios/${PORTFOLIO_A}/transactions`);
+  const list = await call('GET', `/api/source-accounts/${SOURCE_ID}/transactions`);
   assert.equal(list.status, 200, JSON.stringify(list.body));
   return list.body.data;
 }
@@ -162,9 +159,7 @@ test('同账户同日多种可能：两端均待核对并列出候选，未指�
   assert.deepEqual(first.rows[2].pairCandidates.map(item => item.rowKey), [first.rows[0].rowKey, first.rows[1].rowKey]);
   assert.deepEqual(first.rows[0].options, ['pairWith', 'skip']);
   assert.equal(first.blocking, true);
-  const blocked = await call('POST', '/api/transactions/import/commit', {
-    ...body(content), previewToken: first.previewToken, ledgerFingerprint: first.ledgerFingerprint
-  });
+  const blocked = await call('POST', importPath(SOURCE_ID, 'commit'), commitBody(SOURCE_ID, body(content), first));
   assert.equal(blocked.status, 422);
   assert.equal(world.transactions.length, 0, '未配对时两端均不入账');
 

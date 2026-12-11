@@ -1,7 +1,7 @@
 // server/test/integration/cashReconciliation.api.test.js
 //
-// TASK-103（#103，Spec #93 AC-02 / AC-08）：按来源账户与实际币种核对已结算现金。
-// 同一来源账户的流水经两个组合分别导入（标准 CSV），再从
+// TASK-103（#103，Spec #93 AC-02 / AC-08）：按券商账户与实际币种核对已结算现金。
+// 同一账户的流水分两份报表导入（标准 CSV），再从
 // POST /api/source-accounts/:id/cash-reconciliation 按币种读回变动、缺项与差额。
 // 起真实 Express + 认证闸门；模型层用 helpers/importWorld 内存替身。全部为合成数据。
 
@@ -13,10 +13,10 @@ const assert = require('node:assert/strict');
 const app = require('../../app');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
 const { installImportWorld } = require('../helpers/importWorld');
+const { completeAccount, importPath, commitBody } = require('../helpers/accountImport');
 const marketData = require('@portomind/shared/services/marketData.service');
 
 const PORTFOLIO_A = '64b000000000000000000c11';
-const PORTFOLIO_B = '64b000000000000000000c12';
 const SOURCE_ID = '64b000000000000000000c21';
 const OTHER_SOURCE_ID = '64b000000000000000000c22';
 const PERIOD = { from: '2026-03-01', to: '2026-03-31' };
@@ -59,15 +59,14 @@ function csv(rows) {
 function freshWorld(t, extra = {}) {
   const world = installImportWorld(t, {
     portfolios: [
-      { _id: PORTFOLIO_A, name: '合成组合 甲', currency: 'CAD' },
-      { _id: PORTFOLIO_B, name: '合成组合 乙', currency: 'CAD' }
+      { _id: PORTFOLIO_A, name: '合成组合 甲', currency: 'CAD' }
     ],
     assets: [
       { _id: '64b000000000000000000c31', symbol: 'VTI.US', type: 'etf', market: 'US', currency: 'USD', active: true }
     ],
     sourceAccounts: [
-      { _id: SOURCE_ID, broker: 'other', alias: '合成核对账户', portfolioIds: [PORTFOLIO_A, PORTFOLIO_B] },
-      { _id: OTHER_SOURCE_ID, broker: 'other', alias: '合成其他账户', portfolioIds: [PORTFOLIO_A] }
+      completeAccount(SOURCE_ID, { alias: '合成核对账户', portfolioId: PORTFOLIO_A }),
+      completeAccount(OTHER_SOURCE_ID, { alias: '合成其他账户', portfolioId: PORTFOLIO_A })
     ],
     ...extra
   });
@@ -75,23 +74,19 @@ function freshWorld(t, extra = {}) {
   return world;
 }
 
-async function importInto(portfolioId, rows, { sourceId = SOURCE_ID, fileName = 'synthetic-cash.csv' } = {}) {
+async function importRows(rows, { sourceId = SOURCE_ID, fileName = 'synthetic-cash.csv' } = {}) {
   const input = {
-    portfolioId,
     format: 'standard',
-    file: { name: fileName, content: csv(rows) },
-    sourceAccount: { id: sourceId }
+    file: { name: fileName, content: csv(rows) }
   };
-  const preview = await call('POST', '/api/transactions/import/preview', input);
+  const preview = await call('POST', importPath(sourceId, 'preview'), input);
   assert.equal(preview.status, 200, JSON.stringify(preview.body));
-  const commit = await call('POST', '/api/transactions/import/commit', {
-    ...input, previewToken: preview.body.data.previewToken, ledgerFingerprint: preview.body.data.ledgerFingerprint
-  });
+  const commit = await call('POST', importPath(sourceId, 'commit'), commitBody(sourceId, input, preview.body.data));
   assert.equal(commit.status, 201, JSON.stringify(commit.body));
   return commit.body.data;
 }
 
-// 甲组合：CAD 划入、CAD→USD 换汇两端、USD 买入（已知结算日 3-04）；乙组合：CAD 利息、USD 利息。
+// 第一份报表：CAD 划入、CAD→USD 换汇两端、USD 买入（已知结算日 3-04）；第二份：CAD 利息、USD 利息。
 // CAD 变动 = 1000 − 1370 + 5 = −365；USD 变动 = 1000 − 100 + 2 = 902。
 const ROWS_A = [
   { activity_type: 'cash_in', trade_date: '2026-03-02', cash_amount: '1000', cash_currency: 'CAD' },
@@ -107,9 +102,9 @@ const ROWS_B = [
   { activity_type: 'interest', trade_date: '2026-03-21', cash_amount: '2', cash_currency: 'USD' }
 ];
 
-async function seedTwoPortfolios() {
-  await importInto(PORTFOLIO_A, ROWS_A);
-  await importInto(PORTFOLIO_B, ROWS_B);
+async function seedTwoReports() {
+  await importRows(ROWS_A);
+  await importRows(ROWS_B, { fileName: 'synthetic-cash-2.csv' });
 }
 
 async function reconcile(body, sourceId = SOURCE_ID) {
@@ -126,9 +121,9 @@ function codes(entry) {
   return entry.missing.map(item => item.code).sort();
 }
 
-test('资料齐备且期末一致：同一账户两个组合、两种币种各自标记「余额已核对」', async (t) => {
+test('资料齐备且期末一致：同一账户两份报表、两种币种各自标记「余额已核对」', async (t) => {
   freshWorld(t);
-  await seedTwoPortfolios();
+  await seedTwoReports();
 
   const data = await reconcile({
     ...PERIOD,
@@ -147,10 +142,7 @@ test('资料齐备且期末一致：同一账户两个组合、两种币种各�
   assert.equal(CAD.difference, 0);
   assert.deepEqual(CAD.missing, []);
   assert.deepEqual(CAD.unknownSettlement, []);
-  assert.deepEqual(
-    CAD.portfolios.map(entry => [entry.portfolioId, entry.portfolioName, entry.knownChange, entry.count]).sort(),
-    [[PORTFOLIO_A, '合成组合 甲', -370, 2], [PORTFOLIO_B, '合成组合 乙', 5, 1]]
-  );
+  assert.deepEqual(CAD.items.map(item => item.cashAmount), [1000, -1370, 5]);
 
   assert.equal(USD.status, 'reconciled');
   assert.equal(USD.knownChange, 902);
@@ -174,7 +166,7 @@ test('资料齐备且期末一致：同一账户两个组合、两种币种各�
 
 test('期初缺失：仍展示各币种已知变动，缺项列出期初余额，计算期末与差额为 null', async (t) => {
   freshWorld(t);
-  await seedTwoPortfolios();
+  await seedTwoReports();
 
   const data = await reconcile({ ...PERIOD, balances: { CAD: { closing: 1635 }, USD: { opening: 0, closing: 902 } } });
 
@@ -194,14 +186,14 @@ test('期初缺失：仍展示各币种已知变动，缺项列出期初余额�
 
 test('结算日未知：成交单列且不计入已知变动，该币种不标记已核对', async (t) => {
   freshWorld(t);
-  await importInto(PORTFOLIO_A, [
+  await importRows([
     ...ROWS_A,
     {
       activity_type: 'buy', trade_date: '2026-03-25', external_id: 'T-2',
       symbol: 'VTI', market: 'US', quantity: '1', unit_price: '50', commission: '0', cash_amount: '-50', cash_currency: 'USD'
     }
   ]);
-  await importInto(PORTFOLIO_B, ROWS_B);
+  await importRows(ROWS_B, { fileName: 'synthetic-cash-2.csv' });
 
   const data = await reconcile({
     ...PERIOD,
@@ -226,7 +218,7 @@ test('结算日未知：成交单列且不计入已知变动，该币种不标�
 
 test('期末与券商不一致：给出计算期末与差额，不标记已核对', async (t) => {
   freshWorld(t);
-  await seedTwoPortfolios();
+  await seedTwoReports();
 
   const data = await reconcile({
     ...PERIOD,
@@ -244,16 +236,16 @@ test('期末与券商不一致：给出计算期末与差额，不标记已核�
 
 test('期间流水不完整：未提交的 pending 行不计入变动但列为缺项；其他账户与期间外流水不计入', async (t) => {
   const world = freshWorld(t);
-  await seedTwoPortfolios();
-  // 其他来源账户同组合、同币种的流水
-  await importInto(PORTFOLIO_A, [{ activity_type: 'interest', trade_date: '2026-03-05', cash_amount: '7', cash_currency: 'CAD' }],
+  await seedTwoReports();
+  // 其他账户同组合、同币种的流水
+  await importRows([{ activity_type: 'interest', trade_date: '2026-03-05', cash_amount: '7', cash_currency: 'CAD' }],
     { sourceId: OTHER_SOURCE_ID, fileName: 'synthetic-other.csv' });
   // 期间外的流水
-  await importInto(PORTFOLIO_B, [{ activity_type: 'interest', trade_date: '2026-04-01', cash_amount: '9', cash_currency: 'CAD' }],
+  await importRows([{ activity_type: 'interest', trade_date: '2026-04-01', cash_amount: '9', cash_currency: 'CAD' }],
     { fileName: 'synthetic-april.csv' });
   // 提交中断残留的 pending 行（对所有读取方不可见）
   world.transactions.push({
-    _id: '64b000000000000000000c99', portfolioId: PORTFOLIO_B, sourceAccountId: SOURCE_ID, action: 'interest',
+    _id: '64b000000000000000000c99', sourceAccountId: SOURCE_ID, action: 'interest',
     currency: 'CAD', cashAmount: 11, cashCurrency: 'CAD', date: new Date('2026-03-15T00:00:00Z'), dateKind: 'date', status: 'pending'
   });
 
@@ -272,7 +264,7 @@ test('期间流水不完整：未提交的 pending 行不计入变动但列为�
 
 test('换汇缺另一端：该端仍计入本币种变动，标记换汇不完整', async (t) => {
   const world = freshWorld(t);
-  await seedTwoPortfolios();
+  await seedTwoReports();
   // 模拟换汇一端被删除
   const index = world.transactions.findIndex(tx => tx.action === 'fx' && tx.cashCurrency === 'USD');
   world.transactions.splice(index, 1);
@@ -304,7 +296,7 @@ test('入参校验：期间无效 400，未知币种 400，来源账户不存在
 // 决定 7 / 代码审查 S6：无结算日的现金类流水按活动日计入，规则随结果返回供界面展示
 test('S6 现金日期规则：无结算日的现金类流水按活动日计入并标注依据，响应附带规则说明', async (t) => {
   freshWorld(t);
-  await seedTwoPortfolios();
+  await seedTwoReports();
   const data = await reconcile({ ...PERIOD });
   assert.ok(Array.isArray(data.cashDateRules) && data.cashDateRules.length >= 2, JSON.stringify(data.cashDateRules));
   assert.ok(data.cashDateRules.some(rule => rule.code === 'CASH_ACTIVITY_DATE' && rule.text.includes('活动日')));

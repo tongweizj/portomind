@@ -1,4 +1,4 @@
-// 流水导入（TASK-094 / Spec #93）：完整批次预览 + 整批确认。
+// 流水导入（TASK-094 / Spec #93）：完整批次预览 + 整批确认。目标账户由路由给出（TASK-119 / Spec #115）。
 //
 // 设计要点（见 docs/handbook/technical/API_CONTRACT.md「流水导入」）：
 // - 无状态预览：确认请求重新携带文件、映射与决议，服务端重算预览；
@@ -6,7 +6,7 @@
 //   两者都返回 409 PREVIEW_STALE，用户须重新预览并确认。
 // - 错误行或未决 review 行阻塞整批（422 IMPORT_BLOCKED），不写任何记录。
 // - 每次确认最多写入 IMPORT_COMMIT_LIMIT 条来源流水；超出时只提交第 1 批，成对流水（pair_group）不拆开。
-// - 单机 MongoDB 无多文档事务：ImportBatch 锁 + pending 写入 + 单语句翻转 committed + 故障补偿（commit.js）。
+// - 单机 MongoDB 无多文档事务：账户锁 + pending 写入 + 单语句翻转 committed + 故障补偿（commit.js）。
 //
 // 扩展点：PARSERS（#100 Wealthsimple / #102 Questrade）、matchRows（#95）、resolutions（#95–#99）。
 

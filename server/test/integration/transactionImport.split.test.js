@@ -13,7 +13,9 @@ const app = require('../../app');
 const marketData = require('@portomind/shared/services/marketData.service');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
 const { installImportWorld } = require('../helpers/importWorld');
+const { completeAccount, importPath, commitBody } = require('../helpers/accountImport');
 
+const ACCOUNT = '64b000000000000000000d01';
 const PORTFOLIO_A = '64b000000000000000000a01';
 const EXISTING_ID = '64b000000000000000000e01';
 
@@ -65,6 +67,7 @@ function freshWorld(t, extra = {}) {
   const world = installImportWorld(t, {
     portfolios: [{ _id: PORTFOLIO_A, name: '合成组合 A', currency: 'USD' }],
     assets: [{ _id: '64b000000000000000000b01', symbol: 'VTI.US', type: 'etf', market: 'US', currency: 'USD', active: true }],
+    sourceAccounts: [completeAccount(ACCOUNT, { portfolioId: PORTFOLIO_A })],
     ...extra
   });
   t.mock.method(marketData, 'getLatestPrices', async () => ({}));
@@ -73,7 +76,7 @@ function freshWorld(t, extra = {}) {
 
 function existingBuy(overrides = {}) {
   return {
-    _id: EXISTING_ID, portfolioId: PORTFOLIO_A, symbol: 'VTI.US', assetType: 'etf', market: 'US', currency: 'USD',
+    _id: EXISTING_ID, portfolioId: PORTFOLIO_A, sourceAccountId: ACCOUNT, symbol: 'VTI.US', assetType: 'etf', market: 'US', currency: 'USD',
     action: 'buy', quantity: 10, price: 100, fee: 0, date: new Date('2026-03-02T00:00:00Z'), dateKind: 'date',
     updatedAt: new Date('2026-01-01'), ...overrides
   };
@@ -81,23 +84,19 @@ function existingBuy(overrides = {}) {
 
 function body(content, overrides = {}) {
   return {
-    portfolioId: PORTFOLIO_A,
     format: 'standard',
     file: { name: 'synthetic-split.csv', content },
-    sourceAccount: { broker: 'other', alias: '合成券商账户' },
     ...overrides
   };
 }
 
-const preview = input => call('POST', '/api/transactions/import/preview', input);
-const commit = (input, data) => call('POST', '/api/transactions/import/commit', {
-  ...input, previewToken: data.previewToken, ledgerFingerprint: data.ledgerFingerprint
-});
+const preview = input => call('POST', importPath(ACCOUNT, 'preview'), input);
+const commit = (input, data) => call('POST', importPath(ACCOUNT, 'commit'), commitBody(ACCOUNT, input, data));
 
 async function positionOf(symbol = 'VTI.US') {
-  const response = await call('GET', `/api/portfolios/${PORTFOLIO_A}/stats/positions`);
+  const response = await call('GET', `/api/source-accounts/${ACCOUNT}/positions`);
   assert.equal(response.status, 200, JSON.stringify(response.body));
-  return response.body.data.find(item => item.symbol === symbol) || null;
+  return response.body.data.positions.find(item => item.symbol === symbol) || null;
 }
 
 function closeTo(actual, expected, message) {
