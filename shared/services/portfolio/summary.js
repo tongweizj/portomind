@@ -14,6 +14,7 @@ const AlertEvent = require('../../models/alertEvent');
 const tracker = require('./positionTracker');
 const aggregator = require('./assetClassAggregator');
 const { evaluateThresholds } = require('../rebalance/thresholdChecker');
+const { getLastExecutedAt } = require('../rebalance/recorder');
 const { getVisiblePortfolioIds, visibleAlertFilter } = require('../alertVisibility');
 
 const DRIFT_THRESHOLDS = ['absoluteDeviation', 'relativeDeviation'];
@@ -123,12 +124,9 @@ async function computeSummary({ includeArchived = false } = {}) {
     );
   }
   return Promise.all(portfolios.map(async (portfolio) => {
-    const [positions, lastExecuted] = await Promise.all([
+    const [positions, lastExecutedAt] = await Promise.all([
       tracker.aggregate(portfolio._id),
-      RebalanceRecord
-        .findOne({ portfolioId: portfolio._id, status: 'EXECUTED' })
-        .sort({ executedAt: -1, timestamp: -1 })
-        .lean()
+      getLastExecutedAt(portfolio._id)
     ]);
     // CM-08：大类目标模式下，drift 按大类伪持仓计算（组合卡片徽标口径一致）
     let classPositions = null;
@@ -145,7 +143,7 @@ async function computeSummary({ includeArchived = false } = {}) {
           portfolio,
           positions,
           classPositions,
-          lastExecutedAt: lastExecuted?.executedAt || lastExecuted?.timestamp || null,
+          lastExecutedAt,
           pendingRebalanceCount: pendingByPortfolio.get(portfolio._id.toString()) ?? 0
         }),
         unreadAlertCount: unreadByPortfolio.get(portfolio._id.toString()) || 0

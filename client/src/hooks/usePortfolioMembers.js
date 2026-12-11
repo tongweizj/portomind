@@ -40,5 +40,10 @@ export function useRemoveAccount(portfolioId) {
 }
 
 export function useDeletePortfolio() {
-  return useMembershipMutation(deletePortfolio);
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: deletePortfolio,
+    // 成功时详情页仍挂载：只标记过期，避免对已删除的组合再发一次必然 404 的请求
+    onSettled: (data, error) => invalidateLedgerReadings(queryClient, error ? undefined : { refetchType: 'none' }),
+  });
 }
