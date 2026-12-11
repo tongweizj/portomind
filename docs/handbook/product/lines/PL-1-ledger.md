@@ -66,7 +66,7 @@
 | AS-02 | 资产属性 | 保留 | 字段够用，`active` 与 `watchlist` 语义已清晰区分 | 后续可选加「费率 / 分红率」等投资属性 | P3 |
 | AS-03 | 资产列表 | **强化** | 缺批量操作；存量资产需逐条补大类，是 CM-08 大类目标的前置痛点 | 增加批量分类 / 批量启用停用、「未分类」快捷筛选与一键补全 | **P1** |
 | AS-09 | 大类字段 | **强化** | 字段与正交语义到位，但**存量补分类缺工具**（与 AS-03 同一问题） | 与 AS-03 合并解决；提供「未分类资产」专列表 | P1 |
-| TR-01 | 交易 CRUD | 保留 | 手工增 / 改 / 删在**券商账户**内完成（账户由路径锁定，TASK-118）；组合详情「交易记录」Tab 只读并保留导入，跨组合查阅走「组合管理 → 全部交易」聚合页 | — | — |
+| TR-01 | 交易 CRUD | 保留 | 手工增 / 改 / 删在**券商账户**内完成（账户由路径锁定，TASK-118）；组合详情「交易记录」Tab 只读，跨组合查阅走「组合管理 → 全部交易」聚合页 | — | — |
 | TR-02 | 交易字段 | **修改** | `fee` 单一字段无法区分佣金 / 税费；长期记账需要分列 | 评估拆分 `fee`（佣金）与 `tax`（税费），或增加可选备注字段 | P2 |
 | TR-03 | 超卖校验 | **强化** | 后端强校验已足够；前端缺少提交前的即时提示，报错才反查 | 表单侧实时计算「当日可用持仓」并提示；错误文案附可用数量 | P2 |
 | TR-06 | fee 字段 | 保留 | 成本含费、净得扣费、与再平衡费用口径统一，逻辑自洽 | — | — |
@@ -102,7 +102,7 @@
 | TR-06 | fee 费用字段 | 买入与分红再投**成本含费**；卖出所得**扣费**、已实现盈亏口径同步；不回溯漂移 | 交易表单 fee 输入 |
 | TR-07 | 分红类型 | `div_cash` 现金分红（不进持仓，数量/成本/已实现盈亏均不变）；`div_reinvest` 分红再投（等价买入，转增持仓、成本含费） | 表单 action 选择 + 动态提示 |
 | TR-08 | A 股整手提示 | CN-SH / CN-SZ **买入**非 100 股整数倍 → **软警告不阻断**（前端 `confirm` + 后端 `warnings:['CN_LOT_SIZE:symbol']`）；卖出与基金不受限 | 提交时提示 |
-| TR-09 | CSV 批量导入 | 上传 → 解析 → 自动列映射 → 人工校正 → 预览校验 → 提交 → 结果报告；失败**整批回滚**（`422`）、幂等去重、超卖重放、≤500 行 / 批；**入口仅在组合内** | `/portfolios/:id/transactions/import` |
+| TR-09 | CSV 批量导入 | 上传 → 解析 → 自动列映射 → 人工校正 → 预览校验 → 提交 → 结果报告；失败**整批回滚**（`422`）、幂等去重、超卖重放、≤500 行 / 批；**入口仅在券商账户内**（TASK-119） | `/brokerage-accounts/:id/transactions/import` |
 | — | 导入解析 | 解析、列映射、判重与校验全部在服务端完成，前端只上传文件并展示预览 | `shared/services/transactionImport/` |
 
 **组合列表页职责扩展（TASK-050，2026-10-21）**：`/portfolios` 除组合卡片外，同一页还承接家庭横向汇总——币种分桶、组合占比条（点图例直达该组合持仓）、**最近交易 5 条预览**（全量走 `查看全部 →` `/portfolios/transactions`）、最近再平衡 10 条、家庭汇率折叠面板。原独立「家庭视图」页已下线；这些区块的数据仍来自 `GET /api/family/summary`，**口径归 [PL-6](./PL-6-household.md)**，本线只负责其中的交易与再平衡展示（交易类型标签走 `constants/enums.js` 的 `TRANSACTION_ACTION_LABELS`，再平衡状态标签走 `REBALANCE_STATUS_LABELS`）。
@@ -160,13 +160,13 @@
 
 | 功能 | 说明 | 前端入口 |
 |---|---|---|
-| TR-01 交易 CRUD | 券商账户内流水（增 / 改 / 删，账户由路径锁定，TASK-118）+ 组合「交易记录」（只读 + 导入）+ 跨组合「全部交易」聚合页（只读，含组合/标的筛选与分页）；查询按 `date DESC, _id DESC`；表格为单一实现 | 券商账户详情「流水」、组合详情「交易记录」Tab、`/portfolios/transactions` |
+| TR-01 交易 CRUD | 券商账户内流水（增 / 改 / 删，账户由路径锁定，TASK-118）+ 组合「交易记录」（只读）+ 跨组合「全部交易」聚合页（只读，含组合/标的筛选与分页）；查询按 `date DESC, _id DESC`；表格为单一实现 | 券商账户详情「流水」、组合详情「交易记录」Tab、`/portfolios/transactions` |
 | TR-02 交易字段 | `sourceAccountId` / `symbol` / `market` / `currency` / `assetType` / `action` / `quantity` / `price` / `fee` / `date` / `notes` | `AccountTransactionForm` |
 | TR-03 超卖校验 | 重放时 `INSUFFICIENT_POSITION` 报错（消息含 symbol 与发生日期）；新增/修改/删除/导入**全部**校验 | 前端错误提示 |
 | TR-06 fee 字段 | 买入 / 分红再投成本**含费**；卖出所得**扣费**、已实现盈亏口径同步 | 表单 fee 输入 |
 | TR-07 分红类型 | `div_cash`（现金分红，不进持仓）/ `div_reinvest`（分红再投，等价买入转增） | 表单 action 选择 + 动态提示 |
 | TR-08 A 股整手 | `CN-SH` / `CN-SZ` **买入**非 100 股整数倍 → **软警告不阻断**（前端 `confirm`，后端 `warnings:['CN_LOT_SIZE:symbol']`）；卖出与基金不受限 | 表单提交时提示 |
-| TR-09 CSV 批量导入 | 上传 → 解析 → 自动列映射 → 人工校正 → 预览校验 → 提交 → 结果报告；≤500 行/批；仅组合内发起，目标组合由路径锁定（无组合下拉） | `/portfolios/:id/transactions/import` |
+| TR-09 CSV 批量导入 | 上传 → 解析 → 自动列映射 → 人工校正 → 预览校验 → 提交 → 结果报告；≤500 行/批；仅在券商账户内发起，目标账户由路径锁定，不在导入中新建或选择账户 | `/brokerage-accounts/:id/transactions/import` |
 
 **action 枚举**：`buy | sell | div_cash | div_reinvest`（小写）。
 
@@ -178,13 +178,13 @@
 
 #### TR-09 CSV 导入功能细节
 
-流水导入（Spec #93，TASK-094~103）只经 **预览 → 整批确认** 两个端点完成：服务端解析标准 CSV / Wealthsimple CSV / Questrade XLSX，按来源账户识别重复、核对时区与同日顺序、配对换汇与证券划转，错误或未决待核对行阻塞整批；每次确认最多写入 500 条来源流水，超出部分重新上传同一文件续传（已入账的报表行按「来源账户 + 行号 + 内容」自动跳过）。旧版逐行 JSON 导入 `POST /api/transactions/import` 已移除（Human 决定 9）。字段、处置码与错误码以 [API 契约「流水导入」](../../technical/API_CONTRACT.md) 为准，本节不重复。
+流水导入（Spec #93，TASK-094~103）只经 **预览 → 整批确认** 两个端点完成：服务端解析标准 CSV / Wealthsimple CSV / Questrade XLSX，核对报表标识与当前券商账户（冲突不入账，无法核对时由用户确认），在本账户内识别重复、核对时区与同日顺序、配对换汇与证券划转，错误或未决待核对行阻塞整批；每次确认最多写入 500 条来源流水，超出部分重新上传同一文件续传（已入账的报表行按「账户 + 行号 + 内容」自动跳过）。旧版逐行 JSON 导入 `POST /api/transactions/import` 已移除（Human 决定 9）。字段、处置码与错误码以 [API 契约「流水导入」](../../technical/API_CONTRACT.md) 为准，本节不重复。
 
 **API**
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/transactions/import/preview`、`/api/transactions/import/commit` | 流水导入预览 / 整批确认（见 API 契约） |
+| POST | `/api/source-accounts/:id/import/preview`、`/api/source-accounts/:id/import/commit` | 流水导入预览 / 整批确认（见 API 契约） |
 | GET | `/api/transactions` | 全局列表：`page,pageSize,portfolioId,symbol` |
 | POST | `/api/transactions` | 新建（返回 `warnings`） |
 | GET / PUT / DELETE | `/api/transactions/:id` | 详情 / 更新 / 删除（均重放校验账本） |
