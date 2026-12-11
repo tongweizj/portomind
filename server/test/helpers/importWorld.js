@@ -42,6 +42,8 @@ function matches(doc, filter = {}) {
     const actual = readPath(doc, path);
     // 与 MongoDB 一致：{ field: null } 同时匹配显式 null 与缺字段
     if (expected === null) return actual == null;
+    // 与 MongoDB 一致：标量条件匹配包含它的数组字段
+    if (Array.isArray(actual) && typeof expected !== 'object') return actual.some(item => same(item, expected));
     if (expected && typeof expected === 'object' && !(expected instanceof Date) &&
         Object.keys(expected).some(key => key.startsWith('$'))) {
       if ('$in' in expected && !expected.$in.some(item => actual !== undefined && same(actual, item))) return false;

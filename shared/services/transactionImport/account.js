@@ -66,17 +66,25 @@ async function mismatchError(account, groups, brokerReason) {
   return businessError(400, 'SOURCE_ACCOUNT_MISMATCH', `${found}，没有入账。${next}`, { accounts: await describeAccounts(others) });
 }
 
+/** 行的报表账户标识。解析失败的行没有 candidate，取原字段；只在标识完整时采信，错列产生的短值不作依据。 */
+function reportNumberOf(row) {
+  if (row.candidate) return normalizeAccountNumber(row.candidate.accountNumber);
+  const number = row.fields?.account_number;
+  return isCompleteAccountNumber(number) ? normalizeAccountNumber(number) : '';
+}
+
 /**
- * 核对报表标识并把不属于本账户的行标记为跳过（就地修改 rows）。
+ * 核对报表标识并把不属于本账户的行（含错误行与待核对行）标记为跳过（就地修改 rows）。
  * 返回 { status:'matched'|'unverifiable', requiresConfirmation, reason, otherAccounts }。
  */
 async function checkReportAccount(rows, account, format) {
   const groups = new Map();
   for (const row of rows) {
-    const number = normalizeAccountNumber(row.candidate?.accountNumber);
+    const number = reportNumberOf(row);
     if (!number) continue;
-    if (!groups.has(number)) groups.set(number, { number, complete: isCompleteAccountNumber(number), rows: [] });
+    if (!groups.has(number)) groups.set(number, { number, complete: isCompleteAccountNumber(number), rows: [], parsed: false });
     groups.get(number).rows.push(row);
+    if (row.candidate) groups.get(number).parsed = true;
   }
   const all = [...groups.values()];
 
@@ -90,13 +98,16 @@ async function checkReportAccount(rows, account, format) {
   // 不完整的标识：露出的末几位与账户一致才可能是本账户；单一且无从比较的值（如账户别称）留给用户确认
   const sameTail = all.filter(group => !group.complete && visibleTail(group.number) &&
     String(account.accountKeyLast4 || '').endsWith(visibleTail(group.number)));
-  const only = all.length === 1 && !all[0].complete && !visibleTail(all[0].number) ? all[0] : null;
+  const parsed = all.filter(group => group.parsed);
+  const only = parsed.length === 1 && !parsed[0].complete && !visibleTail(parsed[0].number) ? parsed[0] : null;
   const own = matched || (sameTail.length === 1 && sameTail[0]) || only;
   if (!own) throw await mismatchError(account, all);
 
   for (const row of rows) {
-    if (row.disposition !== 'pending') continue;
-    const number = normalizeAccountNumber(row.candidate.accountNumber);
+    if (!['pending', 'review', 'error'].includes(row.disposition)) continue;
+    const number = reportNumberOf(row);
+    // 本身已有错误或待核对的行：只在能确定属于其他账户时跳过，否则保留原有原因
+    if (row.disposition !== 'pending' && (!number || sameTail.includes(groups.get(number)))) continue;
     if (!number) markError(row, 'MISSING_FIELD', '同一文件中其他行有账号，此行缺少账号（account_number）');
     else if (number !== own.number && sameTail.includes(groups.get(number))) {
       markError(row, 'MISSING_FIELD', '此行的账号（account_number）不完整，无法判断是否属于当前账户');

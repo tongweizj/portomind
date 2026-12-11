@@ -273,3 +273,186 @@ test('对方账户正被占用：不写入任何一端，也不留下本账户�
   assert.equal(legsIn(world).length, 0);
   assert.deepEqual(world.ledgerLocks, [peer]);
 });
+
+// ── 成对删除 ──
+
+const remove = (accountId, txId) => call('DELETE', `/api/source-accounts/${accountId}/transactions/${txId}`);
+
+test('删除划转的一端：两端一起删除并留下日志；重复删除返回同一结果', async (t) => {
+  const world = freshWorld(t, [buy(A)]);
+  const { result } = await transfer(A, B);
+  const [out, inn] = result.transactions.map(tx => tx._id);
+  const first = await remove(B, inn);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.deepEqual([first.body.data.deletedIds.sort(), first.body.data.accountIds.sort()], [[out, inn].sort(), [A, B]]);
+  assert.equal(legsIn(world).length, 0);
+  // 响应丢失后重试：任一端都得到「已删除」，不是 404
+  for (const [accountId, id] of [[B, inn], [A, out]]) {
+    const again = await remove(accountId, id);
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.deepEqual(again.body.data.deletedIds.sort(), [out, inn].sort());
+  }
+  // 不能借此探得其他账户的流水
+  assert.equal((await remove(C, inn)).status, 404);
+  assert.equal((await positionOf(A)).quantity, 10);
+});
+
+for (const [label, survivor] of [['只剩转出端', 'out'], ['只剩转入端', 'in'], ['两端都还在', null]]) {
+  test(`成对删除中断（${label}）：从任一账户重试都补完删除，不留单边`, async (t) => {
+    const world = freshWorld(t, [buy(A)]);
+    const { result } = await transfer(A, B);
+    const ids = { out: result.transactions[0]._id, in: result.transactions[1]._id };
+    // 日志已落库、删除只完成一部分时数据库或进程崩溃，租约已到期
+    const batchId = '64b000000000000000000f01';
+    world.importBatches.push({ _id: batchId, kind: 'deletion', status: 'committing', sourceAccountId: A, accountIds: [A, B], deletes: [ids.out, ids.in] });
+    for (const id of [A, B]) {
+      world.ledgerLocks.push({ _id: `account:${id}`, owner: 'dead', kind: 'deletion', importBatchId: batchId, expiresAt: new Date(Date.now() - 1) });
+    }
+    if (survivor) world.transactions.splice(world.transactions.findIndex(tx => tx._id === ids[survivor === 'out' ? 'in' : 'out']), 1);
+
+    const retried = await remove(B, ids.in);
+    assert.equal(retried.status, 200, JSON.stringify(retried.body));
+    assert.equal(legsIn(world).length, 0);
+    assert.equal(world.importBatches.find(item => item._id === batchId).status, 'committed');
+    assert.deepEqual(world.ledgerLocks, []);
+  });
+}
+
+test('成对删除中断后不重试：下一次对任一账户的写入先补完删除', async (t) => {
+  const world = freshWorld(t, [buy(A)]);
+  const { result } = await transfer(A, B);
+  const [out, inn] = result.transactions.map(tx => tx._id);
+  const batchId = '64b000000000000000000f02';
+  world.importBatches.push({ _id: batchId, kind: 'deletion', status: 'committing', sourceAccountId: A, accountIds: [A, B], deletes: [out, inn] });
+  world.ledgerLocks.push({ _id: `account:${B}`, owner: 'dead', kind: 'deletion', importBatchId: batchId, expiresAt: new Date(Date.now() - 1) });
+  const written = await call('POST', `/api/source-accounts/${B}/transactions`, { symbol: 'VTI.US', action: 'buy', quantity: 1, price: 1, date: '2026-04-01' });
+  assert.equal(written.status, 201, JSON.stringify(written.body));
+  assert.equal(legsIn(world).length, 0);
+});
+
+test('删除一端会使对方账户超卖：拒绝，两端保留，不登记删除', async (t) => {
+  const world = freshWorld(t, [buy(A)]);
+  const { result } = await transfer(A, B);
+  world.transactions.push(buy(B, { action: 'sell', quantity: 4, date: new Date('2026-04-01') }));
+  const refused = await remove(A, result.transactions[0]._id);
+  assert.deepEqual([refused.status, refused.body.code], [400, 'INSUFFICIENT_POSITION']);
+  assert.equal(legsIn(world).length, 2);
+  assert.equal(world.importBatches.filter(item => item.kind === 'deletion').length, 0);
+});
+
+// ── 导入的一端：按账户配对 ──
+
+const HEADER = 'activity_type,trade_date,source_row,symbol,market,quantity,unit_price,cash_currency,transfer_cost';
+function report(row) {
+  const base = { activity_type: 'transfer_out', trade_date: '2026-03-02', source_row: '7', symbol: 'VTI', market: 'US', cash_currency: 'USD' };
+  return { format: 'standard', file: { name: 'synthetic.csv', content: [HEADER, HEADER.split(',').map(key => ({ ...base, ...row })[key] ?? '').join(',')].join('\n') } };
+}
+const OUT_ROW = { quantity: '-4' };
+const IN_ROW = { activity_type: 'transfer_in', trade_date: '2026-03-03', source_row: '3', quantity: '4' };
+
+async function previewReport(accountId, row, extra = {}) {
+  const input = { ...report(row), ...extra };
+  const { status, body } = await call('POST', importPath(accountId, 'preview'), input);
+  assert.equal(status, 200, JSON.stringify(body));
+  return { input, data: body.data, row: body.data.rows[0] };
+}
+
+async function importReport(accountId, row, extra) {
+  const { input, data } = await previewReport(accountId, row, extra);
+  const response = await call('POST', importPath(accountId, 'commit'), commitBody(accountId, input, data));
+  assert.equal(response.status, 201, JSON.stringify([response.body, data.blockingReasons]));
+  return response.body.data;
+}
+const stagedLegs = async () => (await call('GET', '/api/transactions/import/transfers')).body.data;
+
+for (const [label, first, second] of [['转出端先到', [A, OUT_ROW], [D, IN_ROW]], ['转入端先到', [D, IN_ROW], [A, OUT_ROW]]]) {
+  test(`${label}（对方未分配）：先到端暂存不入账，后到端确认时两端从各自账户成对写入并保留各自来源`, async (t) => {
+    const world = freshWorld(t, [buy(A)]);
+    Object.assign(world.sourceAccounts[3], completeAccount(D, { alias: '合成账户 丁' }));
+    await importReport(...first);
+    assert.equal(legsIn(world).length, 0);
+    assert.deepEqual((await stagedLegs()).map(leg => [leg.sourceAccountId, leg.pairing]), [[first[0], 'WAITING']]);
+    await importReport(...second);
+    const [out, inn] = ['transfer_out', 'transfer_in'].map(action => legsIn(world).find(tx => tx.action === action));
+    assert.deepEqual([String(out.sourceAccountId), out.source.rowNumber, String(inn.sourceAccountId), inn.source.rowNumber], [A, 7, D, 3]);
+    assert.equal(inn.carryCost, 400);
+    assert.equal(legsIn(world).length, 2);
+    assert.deepEqual(await stagedLegs(), []);
+  });
+}
+
+test('同账户同标的的一出一入不是一笔划转：没有组号时不互相配对', async (t) => {
+  freshWorld(t, [buy(A)]);
+  await importReport(A, OUT_ROW);
+  const { row } = await previewReport(A, IN_ROW);
+  assert.deepEqual([row.disposition, row.code], ['stage', 'TRANSFER_AWAITING_COUNTERPART']);
+});
+
+test('没有归属账户的旧暂存端：照常列出并说明处理，导入另一端时给出提示；补上账户后重新导入即可配对', async (t) => {
+  const world = freshWorld(t, [buy(A)]);
+  await importReport(A, OUT_ROW);
+  delete world.transferLegs[0].sourceAccountId; // 迁移前的旧记录
+  const [legacy] = await stagedLegs();
+  assert.deepEqual([legacy.sourceAccountId, legacy.pairing], [null, 'ACCOUNT_MISSING']);
+
+  const waiting = await previewReport(B, IN_ROW);
+  assert.equal(waiting.row.disposition, 'stage');
+  assert.match(waiting.row.reason, /没有归属账户的旧暂存/);
+  await importReport(B, IN_ROW);
+
+  world.transferLegs[0].sourceAccountId = A; // 迁移补上归属
+  assert.deepEqual((await stagedLegs()).map(leg => leg.pairing), ['READY', 'READY']);
+  const ready = await previewReport(B, IN_ROW);
+  assert.deepEqual([ready.row.disposition, ready.row.transfer.partner.sourceAccountId], ['add', A], JSON.stringify(ready.row));
+  await importReport(B, IN_ROW);
+  assert.deepEqual(legsIn(world).map(tx => [tx.action, String(tx.sourceAccountId)]).sort(), [['transfer_in', B], ['transfer_out', A]]);
+  assert.deepEqual(world.transferLegs.map(leg => leg.status), ['committed', 'committed']);
+  assert.deepEqual(await stagedLegs(), []);
+  assert.equal((await previewReport(B, IN_ROW)).row.code, 'ALREADY_IMPORTED');
+});
+
+test('两端都已暂存、配对入账时中断：两条暂存都恢复，重试后恰好一对', async (t) => {
+  let fail = false;
+  const world = freshWorld(t, [buy(A)], { beforeFlip: async () => { if (fail) throw new Error('injected interruption'); } });
+  await importReport(A, OUT_ROW);
+  world.transferLegs[0].status = 'discarded';
+  await importReport(B, IN_ROW);
+  world.transferLegs[0].status = 'staged'; // 两个账户同时各自导入时可能两端都进了暂存
+  const { input, data } = await previewReport(B, IN_ROW);
+  fail = true;
+  assert.equal((await call('POST', importPath(B, 'commit'), commitBody(B, input, data))).status, 500);
+  assert.deepEqual(world.transferLegs.map(leg => leg.status), ['staged', 'staged']);
+  assert.equal(legsIn(world).length, 0);
+  fail = false;
+  await importReport(B, IN_ROW);
+  assert.equal(legsIn(world).length, 2);
+});
+
+// ── 直接划转与报表导入指向同一笔 ──
+
+test('直接划转后再导入含同一笔的报表：要求核对，跳过则不重复，确认是另一笔才继续', async (t) => {
+  const world = freshWorld(t, [buy(A)]);
+  await transfer(A, B);
+  for (const [accountId, row] of [[A, OUT_ROW], [B, IN_ROW]]) {
+    const checked = await previewReport(accountId, row);
+    assert.deepEqual([checked.row.disposition, checked.row.code, checked.row.options], ['review', 'TRANSFER_ALREADY_RECORDED', ['skip', 'add']]);
+    assert.equal(checked.row.transfer.recorded.length, 1);
+    const key = checked.row.rowKey;
+    assert.equal((await previewReport(accountId, row, { resolutions: { [key]: { action: 'skip' } } })).row.disposition, 'skip');
+    assert.equal((await previewReport(accountId, row, { resolutions: { [key]: { action: 'add' } } })).row.disposition, 'stage');
+  }
+  assert.equal(legsIn(world).length, 2);
+  // 份额不同或日期相距较远的不是同一笔
+  assert.equal((await previewReport(A, { quantity: '-3' })).row.disposition, 'stage');
+  assert.equal((await previewReport(A, { ...OUT_ROW, trade_date: '2026-05-02' })).row.disposition, 'stage');
+});
+
+test('直接划转前已有相同的暂存端：预览给出提示，避免之后重复入账', async (t) => {
+  const world = freshWorld(t, [buy(A)]);
+  await importReport(A, OUT_ROW);
+  assert.deepEqual((await prepared(A, B)).preview.warnings.map(item => item.code), ['TRANSFER_STAGED_EXISTS']);
+  assert.deepEqual((await prepared(A, B, { quantity: 3 })).preview.warnings, []);
+  // 反方向的划转与它无关
+  world.transactions.push(buy(B));
+  assert.deepEqual((await prepared(B, A)).preview.warnings, []);
+});
