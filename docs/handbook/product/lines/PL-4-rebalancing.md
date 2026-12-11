@@ -12,13 +12,13 @@
 
 > 产品是什么、三条硬边界、价值主线：见 [PRODUCT_LINES.md §1](../PRODUCT_LINES.md)（唯一权威定义）。本节只写本线专属的定位与价值。
 
-**价值主张：偏离阈值 → 给出先卖后买的可执行建议 → 确认后生成内部交易 → 可撤销 / 重做；永不自动交易。**
+**价值主张：偏离阈值 → 给出先卖后买的可执行建议 → 用户在券商成交后标记为已调仓；系统不下单、不写交易。**
 
 本线是产品最核心的差异化：它把「我该不该动、怎么动」从人的判断变成系统的可执行清单。同时它有一条清晰的**安全边界**——AUTO 调度只生成建议与提醒，绝不自动下单。
 
 - **上游依赖**：PL-2 价格（缺价即无法生成建议）、PL-3 目标配置与阈值声明。
-- **下游影响**：生成内部交易回写 PL-1 账本；产出提醒写入 PL-5 通知中心（`RB-12`）。
-- **硬约束**：`executeRebalance` 强制 `mode=MANUAL`，AUTO 传入即 `AUTO_EXECUTION_DISABLED`。
+- **下游影响**：产出提醒写入 PL-5 通知中心（`RB-12`）。不再回写 PL-1 账本（TASK-120，2026-12-10 用户决定），成交由用户在券商账户中录入或导入。
+- **硬约束**：任何再平衡路径都不写交易流水；旧的执行 / 撤销 / 重做接口恒返回 `410 REBALANCE_EXECUTION_RETIRED`。
 - **归属边界**：阈值/频率的**值**是配置声明（PL-3，变更频率低、无副作用）；**判定与动作**是本线运行时（有资金后果、有安全边界、有独立状态机）。合并会把「改一个数字」和「动一笔钱」放进同一条产品线，安全边界的表达随之消失。
 
 ---
@@ -27,9 +27,9 @@
 
 | 维度 | 评价 | 说明 |
 |---|---|---|
-| 功能覆盖 | 高 | 检测 → 建议 → 执行 → 撤销 / 重做 → AUTO 巡检全闭环 |
+| 功能覆盖 | 高 | 检测 → 建议 → 标记已调仓 → AUTO 巡检 |
 | 用户体验 | 中 | 双环饼图直观，但建议不可手动微调 |
-| 数据可信 | 高 | 纯函数引擎、建议与记录严格比对、费用可对账 |
+| 数据可信 | 高 | 纯函数引擎；账本只记录真实成交 |
 
 **主要短板**：① 建议缺「整手 / 最小金额」约束，**差一步可执行**；② 建议不可行内微调。
 
@@ -41,7 +41,7 @@
 |---|---|---|---|
 | **M4.1 偏离检测** | RB-01 阈值检测 | 客观回答「现在偏不偏」（判定口径唯一实现 `evaluateThresholds`） | 完整；阈值/频率的**声明**归 PL-3 `CM-09/10` |
 | **M4.2 建议生成** | RB-02 建议生成、RB-03 建议输入、RB-04 警告体系、RB-10 费用模型、RB-11 大类层 | 给出「先卖后买」的具体交易清单 | 完整；缺整手 / 最小金额约束 |
-| **M4.3 执行闭环** | RB-05 执行、RB-06 撤销、RB-07 重做、RB-09 前端可视化 | 一键落账 + 后悔药 | 完整；建议不可手动微调；子视图不可深链 |
+| **M4.3 调仓闭环** | RB-05 标记已调仓、RB-06 取消标记、RB-09 前端可视化 | 记住「上次调仓是什么时候」，间隔阈值据此重新计时 | 完整；建议不可手动微调；子视图不可深链 |
 | **M4.4 自动巡检** | RB-08 AUTO 调度 | 自动发现偏离并提醒（**永不自动交易**） | 完整，安全边界清晰 |
 | **M4.5 通知出口** | **RB-12 再平衡通知（异步投递）** | 把「到期 / 偏离」变成一条可行动的站内信号 | 完整但**无归属**（本文此前只写到 RB-11，PL-5 的规则体系也不认领它）——本次登记 |
 
@@ -57,12 +57,12 @@
 | RB-02 | 建议生成 | **强化** | 「先卖后买 + 资金池」逻辑正确，但**建议数量未按整手 / 最小金额取整**，A股 / 部分券商不可直接执行 | 增加「整手取整」与「最小交易金额」选项，输出可直接抄单的清单 | **P1** |
 | RB-03 | 建议输入 | 保留 | 可投入现金 + 费率假设 | — | — |
 | RB-04 | 警告体系 | 保留 | 缺价跳过、资金不足、总值为零三类告警清晰 | — | — |
-| RB-05 | 执行 | 保留 | 建议与记录严格比对、生成本地交易，防误操作 | — | — |
-| RB-06 | 撤销 | 保留 | 倒序生成反向交易，可回退 | — | — |
-| RB-07 | 重做 | 保留 | `sourceRecordId` 链，闭环完整 | — | — |
+| RB-05 | 标记为已调仓 | 已改造 | 原「执行」会在本系统生成假设成交，与券商导入的真实成交重复；改为只改状态（TASK-120） | — | — |
+| RB-06 | 取消标记 | 已改造 | 替代原「撤销」，不再生成反向交易 | — | — |
+| RB-07 | 重做 | 已移除 | 取消标记后记录即回到待确认，无需另建记录 | — | — |
 | RB-08 | AUTO 调度 | 保留 | 「只生成建议、绝不自动交易」的安全边界是产品亮点 | — | — |
 | RB-09 | 前端可视化 | **强化** | 双环饼图直观，但 ① 建议**不可手动微调**（改数量 / 跳过某条）后再执行；② 3 个子 Tab 状态是 `useState`，刷新回「建议」、不可深链，通知只能落到默认子 Tab | ① 建议项行内编辑与勾选后再提交（P1）；② 子 Tab 改 URL `?sub=`，阈值设置移出（见 FS-portfolio-ia-cleanup）| **P1** |
-| RB-10 | 费用口径 | 保留 | 建议费用 = 执行 fee，可对账 | — | — |
+| RB-10 | 费用口径 | 保留 | 建议费用为估算，实际费用以账户流水为准 | — | — |
 | RB-11 | 大类层再平衡 | 保留 | 类内摊分保持结构，边界告警到位 | 同样依赖资产补分类 | — |
 | RB-12 | 再平衡通知（异步投递） | **补归属** | AUTO 巡检产出的 `AlertEvent`（`ruleId = null`）**不属于 PL-5 的规则体系**：无 `active` / `cooldownDays` / 静默能力，不可配、不可静音。三份文档（本文 §5 止于 RB-11、PL-5 的 `AL-01~10`、PRD §4.4）都不认领 | ① 正式登记为本线出口（载体 PL-5 `AlertEvent`）；② **不纳入 `AlertRule`**（避免两套触发源）写为 Non-goal；③ 是否支持静音需重新评估 | P2 |
 
@@ -86,24 +86,23 @@
 | RB-02 | 建议生成 | **纯函数** `buildSuggestions`：校验全部持仓有最新价 → `investableValue = 总市值 + cashBudget` → **先卖后买**（卖出净所得计入资金池）→ 买入按缺口比例分配（扣固定费与比例费）→ 每条含 `postRebalanceRatio`；返回 `suggestions + warnings + funding{cashBudget, saleProceeds, availableForBuys, buySpend, remainingCash}` | `POST /:pid/rebalance/suggestions` |
 | RB-03 | 建议输入 | 本次可投入现金 `cashBudget`（≥0）+ 费率假设 | 建议参数区 |
 | RB-04 | 警告体系 | `MISSING_MARKET_PRICE:symbol`（缺价跳过）、`BUYS_LIMITED_BY_AVAILABLE_CASH`（资金不足）、`TOTAL_VALUE_ZERO`（去重后返回） | 建议结果 |
-| RB-10 | 费用模型 | `normalizeFeeModel`（`{fixedFee, ratioFee, taxRate}` 非负、费率 ≤1）+ `estimateTradeCost`（`estimatedFee = fixedFee + grossValue×ratioFee`；**买入不计税**）；执行时交易 `fee = estimatedCost`，可对账 | `costEstimator` |
+| RB-10 | 费用模型 | `normalizeFeeModel`（`{fixedFee, ratioFee, taxRate}` 非负、费率 ≤1）+ `estimateTradeCost`（`estimatedFee = fixedFee + grossValue×ratioFee`；**买入不计税**）；仅用于建议，不入账 | `costEstimator` |
 | RB-11 | 大类层再平衡 | 大类目标 → 类内市值占比摊分 symbol 级建议（保持类内结构）；新大类无持仓记 `CLASS_NO_POSITIONS`、未分类持仓记 `UNCLASSIFIED_POSITIONS`；建议标注 `assetClass`，记录记 `classMode` | 建议结果 |
 
-### M4.3 执行闭环
+### M4.3 调仓闭环
 
 | 编号 | 功能点 | 功能描述 | 入口 |
 |---|---|---|---|
-| RB-05 | 执行 | 仅 `MANUAL`、仅 `PENDING` 可执行；严格比对提交建议与记录（symbol/action 精确、quantity/price 容差 `1e-8`，不一致报 `SUGGESTIONS_CHANGED`）；按**先卖后买**生成内部交易（不连券商）；状态 → `EXECUTED` + `executedTransactionIds` | `POST /:pid/rebalance/execute` |
-| RB-06 | 撤销 | 仅 `EXECUTED` 可撤销：**倒序**生成反向交易（buy↔sell，数量/价格/费用一致）；状态 → `REVOKED` + `reversalTransactionIds`；持仓与成本恢复 | `POST /rebalance/:recordId/revoke` |
-| RB-07 | 重做 | 仅 `REVOKED` 可重做：基于原建议创建**新 `PENDING`** 记录（`sourceRecordId` 链），仍需再次确认 | `POST /rebalance/:recordId/reexecute` |
-| RB-09 | 前端可视化 | `RebalanceSuggester`（检查 / 生成 / 执行 + 参数区 + 阈值明细表 + 建议表 + **双环饼图**「当前 vs 建议后」）；`RebalanceHistory`（记录表 + 撤销 + 重新生成待确认）。**现状**：组合详情「再平衡」Tab 内 3 子 Tab（建议 / 阈值设置 / 历史），状态为 `useState`；**目标态**：2 子 Tab（建议 / 历史）+ URL `?sub=`，阈值设置移入「总览」（待实施） | 组合详情「再平衡」Tab |
+| RB-05 | 标记为已调仓 | 仅 `PENDING` 可标记；一次条件更新置 `EXECUTED` + `executedAt`，并发只成功一次；**不写流水**，界面写明不记录交易并给出成员账户入口 | `POST /rebalance/:recordId/mark-adjusted` |
+| RB-06 | 取消标记 | 仅 `EXECUTED` 且没有历史交易的记录可取消，恢复 `PENDING`；停用前由系统写过交易的记录只读 | `POST /rebalance/:recordId/unmark-adjusted` |
+| RB-09 | 前端可视化 | `RebalanceSuggester`（检查 / 生成 / 标记为已调仓 + 参数区 + 阈值明细表 + 建议表 + **双环饼图**「当前 vs 建议后」）；`RebalanceHistory`（记录表 + 标记 / 取消标记）。**现状**：组合详情「再平衡」Tab 内 3 子 Tab（建议 / 阈值设置 / 历史），状态为 `useState`；**目标态**：2 子 Tab（建议 / 历史）+ URL `?sub=`，阈值设置移入「总览」（待实施） | 组合详情「再平衡」Tab |
 
 ### M4.4 自动巡检
 
 | 编号 | 功能点 | 功能描述 | 入口 |
 |---|---|---|---|
 | RB-08 | AUTO 自动巡检 | `cron-worker` 的 `rebalanceScheduler`，默认 `0 0 * * *`，**单日分发**：遍历全部未归档组合，按 `rebalanceSchedule` 判到期（daily=每天 / weekly=周一 / monthly=每月 1 日）→ 阈值检查 → 生成建议 → `alertCenter.notify` 写 `AlertEvent`；`runKey = {schedule}:{periodKey}` **防重语义与迁移前一致**；逐组合故障隔离 | 定时（cron-worker） |
-| — | 硬约束 | `executeRebalance` 强制 `mode=MANUAL`，AUTO 传入即 `AUTO_EXECUTION_DISABLED`——**自动调度只生成建议 + 提醒，绝不自动交易** | 引擎层 |
+| — | 硬约束 | 引擎层没有写交易的代码路径——**自动调度只生成建议 + 提醒** | 引擎层 |
 
 ### M4.5 通知出口
 
@@ -117,7 +116,7 @@
 
 ## 6. 架构实现明细（合并自原 functions.md §4.6）
 
-**承载**：`shared/services/rebalance/*`、`client/src/pages/Portfolio/Rebalance*.jsx`
+**承载**：`shared/services/rebalance/*`、`client/src/components/portfolio/Rebalance*.jsx`
 
 ### 6.1 阈值检测（RB-01）
 
@@ -145,15 +144,18 @@
 `costEstimator.normalizeFeeModel()`：`{fixedFee, ratioFee, taxRate}` 非负，`ratioFee/taxRate ≤ 1`。
 `estimateTradeCost()`：`estimatedFee = fixedFee + grossValue × ratioFee`；`estimatedTax = (action==='sell') ? grossValue × taxRate : 0`（**买入不计税**）。
 
-### 6.4 执行 / 撤销 / 重做（RB-05 ~ RB-07）
+### 6.4 标记已调仓（RB-05 ~ RB-06）
 
-| 操作 | 前置条件 | 行为 |
+`recorder.markAdjusted` / `unmarkAdjusted` 都是对单条 `RebalanceRecord` 的条件更新，不读写流水：
+
+| 操作 | 条件 | 结果 |
 |---|---|---|
-| **执行** | 仅 `MANUAL`；record 为 `PENDING` | 严格比对提交建议与记录（symbol/action 精确，quantity/price 容差 `1e-8`，不一致 `SUGGESTIONS_CHANGED`）；按**先卖后买**生成 Transaction（`fee = estimatedCost`）；状态 → `EXECUTED` + `executedTransactionIds` |
-| **撤销** | 仅 `EXECUTED` | **倒序**生成反向交易（buy↔sell，数量/价格/费用一致）；状态 → `REVOKED` + `reversalTransactionIds` |
-| **重做** | 仅 `REVOKED` | 基于原建议创建**新 `PENDING`** 记录，`sourceRecordId` 指向原记录；仍需再次确认 |
+| **标记为已调仓** | `status = PENDING` | `EXECUTED` + `executedAt = now`；否则 `REBALANCE_RECORD_NOT_PENDING` |
+| **取消标记** | `status = EXECUTED` 且 `executedTransactionIds` 为空 | `PENDING` + `executedAt = null`；有历史交易 `REBALANCE_RECORD_HAS_TRADES`，未标记 `REBALANCE_RECORD_NOT_MARKED` |
 
-> **硬约束**：`executeRebalance` 强制 `mode=MANUAL`，AUTO 传入即 `AUTO_EXECUTION_DISABLED`。**自动调度只能生成建议，绝不自动交易。**
+时间间隔阈值、组合列表「上次再平衡」与提醒引擎都读取最近一条 `EXECUTED` 记录，因此标记后重新计时、取消后恢复。
+
+> 停用系统执行（TASK-120）之前的 `EXECUTED` / `REVOKED` 记录及其交易原样保留，只可查看。
 
 ### 6.5 AUTO 调度（RB-08）
 
@@ -186,16 +188,15 @@
 |---|---|---|
 | POST | `/api/portfolios/:pid/rebalance/check` | 阈值检测 |
 | POST | `/api/portfolios/:pid/rebalance/suggestions` | 生成建议（`feeModel` / `cashBudget`） |
-| POST | `/api/portfolios/:pid/rebalance/execute` | 执行（`recordId` + `suggestions` + `mode=MANUAL`） |
 | GET | `/api/portfolios/:pid/rebalance/history` | 历史记录（分页） |
-| POST | `/api/rebalance/:recordId/revoke` | 撤销 |
-| POST | `/api/rebalance/:recordId/reexecute` | 重做 |
+| POST | `/api/rebalance/:recordId/mark-adjusted` | 标记为已调仓 |
+| POST | `/api/rebalance/:recordId/unmark-adjusted` | 取消标记 |
 
 **前端**（组合详情「再平衡」Tab 内子视图；现状 3 子 Tab，目标态 2 子 Tab + URL `?sub=`，待实施）：
 
-- `RebalanceSuggester`：检查再平衡 / 生成建议 / 执行建议（确认「先卖后买」）；参数区（可投入现金、固定费、比例费、卖出税率）；阈值明细表；建议表；**双环饼图**（当前 vs 建议后比例）。
+- `RebalanceSuggester`：检查再平衡 / 生成建议 / 标记为已调仓；参数区（可投入现金、固定费、比例费、卖出税率）；阈值明细表；建议表；**双环饼图**（当前 vs 建议后比例）。
 - `PortfolioRebalanceSettings`：三类阈值「启用勾选 + 数值」+ 检查频率。**归属 PL-3 的配置声明**，入口目标态在「总览」的再平衡配置区。
-- `RebalanceHistory`：记录表 + 撤销（仅 EXECUTED）/ 重新生成待确认（仅 REVOKED，成功后跳建议子视图）。
+- `RebalanceHistory`：记录表 + 标记（仅 PENDING）/ 取消标记（仅无历史交易的 EXECUTED）。
 
 **数据模型**
 

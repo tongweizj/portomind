@@ -471,6 +471,6 @@ test('删除组合不改写账户账本：账户流水保留，仍可从账户�
   t.mock.method(Portfolio, 'findByIdAndDelete', async () => null);
   t.mock.method(RebalanceRecord, 'deleteMany', async () => ({ deletedCount: 0 }));
   const result = await deletePortfolioCascade(PORTFOLIO);
-  assert.equal(result.deletedTransactions, 0);
+  assert.equal(result.unassignedAccounts, 2);
   assert.equal((await call('GET', ledger(ASSIGNED))).body.pagination.total, 3);
 });

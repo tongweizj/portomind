@@ -200,12 +200,13 @@ cron-worker/index.js
 3. **「市场 → 数据源」判定只在 `priceFetch.service.js`。** 别在任务层或控制器里再写一遍 symbol 前缀判断。
 4. **所有外部调用必须包 `withMarketDataTimeout` + `fetchWithRetry`。** 裸 `axios.get` 会把一次网络抖动放大成任务失败。
 5. **缺价不猜。** 估值字段为 `null`，绝不按 0 价计算——宁可界面显示「—」，也不给一个看起来正常的错数字。
-6. **AUTO 再平衡只写建议与提醒，不写交易。** 任务层永远不得产出交易流水。
+6. **再平衡只写建议与提醒，任何路径都不写交易。** 「标记为已调仓」只改记录状态（TASK-120）；任务层永远不得产出交易流水。
 7. **跨包引用必须走 `@portomind/shared/*`**，不用相对路径穿透 workspace。
 8. **枚举双份必须同步。** `ASSET_TYPES / ASSET_CLASSES / ASSET_MARKETS / ASSET_CURRENCIES` 存在两份：`shared/constants/asset.constants.js` 与 `client/src/constants/enums.js`。改一处必须改另一处（这是当前唯一的双份定义，见 §8）。
 9. **前端不自算偏离、不折算币种。** 目标 vs 实际须走 `POST /api/portfolios/:pid/rebalance/check`（含每个标的的绝对/相对偏离），不得在前端复制阈值逻辑。
 10. **认证闸门只有一处挂载点（TASK-058 U1 起）**：`app.use('/api', requireAuth)` 覆盖全部业务路由；`/api/auth/*`（login/session 公开、logout 幂等）与 `/api/users/*`（路由级 `requireAuth + requireAdmin`）在其之前挂载。禁止逐路由复制「取 cookie / 查会话 / 判角色」逻辑；测试只允许 stub 会话查询，不得引入跳过闸门的开关。CORS 必须是**白名单 + `credentials:true`**，生产（`NODE_ENV=production`）未配 `CORS_ORIGINS` 启动 fail-fast。
 11. **账户流水只在账户锁内写入（TASK-118）。** 手工增删改、导入确认、删除账户共用 `shared/services/transaction/accountLock.js`；新增写入路径须复用它，不得「先查后写」。
+12. **组合与家庭读数只由当前成员账户推导（TASK-120）。** 归属的唯一事实是 `SourceAccount.portfolioId`，读写走 `shared/services/portfolio/members.js`；不得按 `Transaction.portfolioId` 查询持仓、现金、流水或历史。
 
 ---
 

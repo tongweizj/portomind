@@ -13,6 +13,7 @@
     "verify:baseline": "node scripts/verifyBaseline.js",
     "verify": "npm run validate && npm run verify:baseline",
     "verify:account-ledger": "node scripts/verify-account-ledger.cjs",
+    "verify:portfolio-members": "node scripts/verify-portfolio-members.cjs",
     "verify:csv-idempotency": "node scripts/verify-csv-import-idempotency.cjs",
     "e2e:auth": "node scripts/e2e-auth-058.cjs"
   },

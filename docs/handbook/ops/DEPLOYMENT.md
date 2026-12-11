@@ -341,6 +341,12 @@ VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-brokerage-
 VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-account-ledger.cjs
 ```
 
+组合成员归属与再平衡标记的真实 MongoDB 验证（TASK-120；同样只用一次性实例）：并发转入不同组合、转入与移出并发、转入与删除组合并发、并发标记与取消标记。
+
+```bash
+VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-portfolio-members.cjs
+```
+
 > **不要把测试数量写进文档**：用例数随开发变动，以 `npm test` 实际输出为准。
 
 后端自动化测试覆盖 API 契约、资产与交易 CRUD、持仓移动平均成本、历史持仓、目标比例、价格分页与时区、再平衡闭环、任务防重和日志脱敏。
