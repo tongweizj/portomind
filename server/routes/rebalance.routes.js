@@ -1,21 +1,15 @@
-// server/routes/rebalance.routes.js
+// server/routes/rebalance.routes.js —— 挂载于 /api/rebalance
 
 const express = require('express');
-const router  = express.Router();
+const router = express.Router();
 const rebalanceController = require('../controllers/rebalance.controller');
 
-/**
- * 再平衡路由
- * 路径挂载示例：app.use('/api/portfolios', rebalanceRoutes);
- */
+// 只改记录状态，不写流水（TASK-120）
+router.post('/:recordId/mark-adjusted', rebalanceController.markAdjusted);
+router.post('/:recordId/unmark-adjusted', rebalanceController.unmarkAdjusted);
 
-
-// 撤销再平衡操作
-// POST /api/rebalance/:recordId/revoke
-router.post('/:recordId/revoke', rebalanceController.revoke);
-
-// 重做再平衡操作
-// POST /api/rebalance/:recordId/reexecute
-router.post('/:recordId/reexecute', rebalanceController.reexecute);
+// 已停用：曾写入反向交易 / 重新生成待执行记录
+router.post('/:recordId/revoke', rebalanceController.executionRetired);
+router.post('/:recordId/reexecute', rebalanceController.executionRetired);
 
 module.exports = router;

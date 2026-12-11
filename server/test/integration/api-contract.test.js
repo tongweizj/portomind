@@ -6,7 +6,6 @@ process.env.LOG_DIR = '/tmp/portomind-api-contract-test-logs';
 const priceService = require('@portomind/shared/services/price.service');
 const assetService = require('@portomind/shared/services/asset.service');
 const updateAsset = assetService.updateAsset;
-const executeService = require('@portomind/shared/services/rebalance/executeRebalance');
 const Asset = require('@portomind/shared/models/asset');
 
 let capturedPriceQuery;
@@ -80,9 +79,6 @@ assetService.deleteAsset = async (id) => {
   assets.delete(id);
   return asset;
 };
-executeService.executeRebalance = async (_pid, { mode }) => ({
-  _id: 'record-1', status: `EXECUTED:${mode}`, executedTransactionIds: ['tx-1']
-});
 
 const app = require('../../app');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
@@ -165,25 +161,6 @@ test('未处理异常明确返回 500 和可追踪错误结构', async () => {
     { success: false, message: 'Internal Server Error' }
   );
   assert.ok(result.body.traceId);
-});
-
-test('再平衡执行接受对象请求体并拒绝裸数组', async () => {
-  const invalid = await request('/api/portfolios/p1/rebalance/execute', {
-    method: 'POST', body: JSON.stringify([{ symbol: 'VTI' }])
-  });
-  assert.equal(invalid.status, 400);
-
-  const valid = await request('/api/portfolios/p1/rebalance/execute', {
-    method: 'POST', body: JSON.stringify({
-      recordId: 'record-1',
-      suggestions: [{ symbol: 'VTI' }],
-      mode: 'MANUAL'
-    })
-  });
-  assert.equal(valid.status, 200);
-  assert.deepEqual(valid.body.data, {
-    recordId: 'record-1', status: 'EXECUTED:MANUAL', transactionIds: ['tx-1']
-  });
 });
 
 test('Asset 主要 CRUD 都遵循统一契约', async () => {

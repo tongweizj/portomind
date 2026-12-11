@@ -1,6 +1,6 @@
 // 券商账户账本的读取与重放（TASK-118 / Spec #115 R2）。
 // 移动平均成本与可售份额以账户为界：组合 / 家庭汇总应对每个账户分别重放，再按（标的, 币种）相加，
-// 不要把多个账户的流水混在一起重放。纯函数与读库函数分开，汇总方可批量读取后自行组合。
+// 不要把多个账户的流水混在一起重放（实现见 accountAggregate.js）。纯函数与读库函数分开，汇总方可批量读取后自行组合。
 
 const mongoose = require('mongoose');
 const SourceAccount = require('../../models/sourceAccount');
@@ -187,6 +187,7 @@ async function assertAccountLedger(accountId, { symbol, without = [], candidate 
 }
 
 module.exports = {
+  CASH_RULES,
   requireAccount,
   readAccountLedgers,
   symbolsOf,
