@@ -114,7 +114,7 @@ node server/scripts/audit-brokerage-accounts.cjs \
 
 ## 5. 完成的标准
 
-退出码为 `0`，报告中覆盖核对为「通过」，并且所有者看过自动映射。把 `account-mapping.json` 与所用 `decisions.json` 留在受控环境，记下映射版本与快照指纹，供 #123 迁移工具使用。
+退出码为 `0`，报告中覆盖核对为「通过」，并且所有者看过自动映射。把 `account-mapping.json` 与所用 `decisions.json` 留在受控环境，记下映射版本与快照指纹，供迁移使用，步骤见 [账本迁移操作说明](./LEDGER_MIGRATION.md)。
 
 迁移工具须以 `shared/services/accountAudit/mappingSchema.js` 的 `parseAccountMapping` 读取映射，并在 `mappingBlockers` 非空时拒绝迁移。手工改动映射文件会使版本摘要不符而被拒绝，更正一律通过决议文件。
 
