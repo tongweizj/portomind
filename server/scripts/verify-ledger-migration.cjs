@@ -614,7 +614,7 @@ async function main() {
     assert.deepEqual((await validatorOf(db, 'portfolios')).validator, { name: { $type: 'string' } });
   });
 
-  await scenario('冻结期间旧进程删除了流水：核对失败、不放行；存档仍在，可回退并保留该删除', async () => {
+  await scenario('冻结期间旧进程删除了流水：核对失败、不放行；回退也先拒绝并提示该删除', async () => {
     const db = await frozen('tampered');
     ok(migrate('tampered', 'apply', apply));
     await db.collection('transactions').deleteOne({ _id: T(5) });
