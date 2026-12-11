@@ -5,7 +5,8 @@ const { Schema, model, Types } = mongoose;
 
 /**
  * RebalanceRecord Schema
- * 记录每次再平衡操作的建议与状态，支持撤销/重做
+ * 再平衡建议与其状态。PENDING 待确认；EXECUTED 已调仓（TASK-120 起只由「标记为已调仓」写入，不产生流水）；
+ * REVOKED 与 executedTransactionIds / reversalTransactionIds / revokedAt 只存在于停用系统执行之前的历史记录
  */
 const RebalanceRecordSchema = new Schema({
   // 关联的组合ID

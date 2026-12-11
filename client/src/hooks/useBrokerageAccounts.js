@@ -90,18 +90,20 @@ export function useAccountCash(accountId) {
   return useQuery(ledgerQuery(accountId, ['cash'], () => getAccountCash(accountId)));
 }
 
-/** 账户账本写入后须失效的查询：成对流水会改动另一个账户，按全部账户失效；组合与家庭页的流水列表一并刷新 */
-export const LEDGER_DEPENDENT_KEYS = [BROKERAGE_ACCOUNTS_KEY, ['portfolio-transactions'], ['portfolios-summary'], ['family-summary']];
+/** 流水或账户归属变化后要重读的全部查询：账户（成对流水会改动另一个账户）、组合与家庭读数。 */
+export function invalidateLedgerReadings(queryClient) {
+  for (const queryKey of [
+    BROKERAGE_ACCOUNTS_KEY, ['portfolio-overview'], ['portfolio-transactions'], ['portfolios-summary'], ['family-summary']
+  ]) {
+    queryClient.invalidateQueries({ queryKey });
+  }
+}
 
 function useLedgerMutation(mutationFn) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
-    onSuccess: () => {
-      for (const queryKey of LEDGER_DEPENDENT_KEYS) {
-        queryClient.invalidateQueries({ queryKey });
-      }
-    },
+    onSuccess: () => invalidateLedgerReadings(queryClient),
   });
 }
 

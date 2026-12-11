@@ -63,8 +63,8 @@ Portfolio ──_id──┬──> SourceAccount.portfolioId（当前归属，�
                  ├──> AlertRule.portfolioId（可空）
                  └──> AlertEvent.portfolioId（可空，冗余便于筛选）
 
-RebalanceRecord ──executedTransactionIds[]──> Transaction（执行后回写的内部交易）
-                └─sourceRecordId────────────> RebalanceRecord（re-execute 的来源记录）
+RebalanceRecord ──executedTransactionIds[]──> Transaction（仅停用系统执行前的历史记录）
+                └─sourceRecordId────────────> RebalanceRecord（仅历史：重做的来源记录）
 
 AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没有对应规则）
 ```
@@ -224,7 +224,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `timestamp` | Date，= now（**与 `createdAt` 重复**，历史遗留字段，保留勿删） |
 | `mode` | String，required，enum `AUTO`/`MANUAL` |
 | `suggestions[]` | [Mixed]，required。元素格式由 `suggestionGenerator` 决定，**schema 不约束** |
-| `status` | String，enum `PENDING`/`EXECUTED`/`REVOKED`，= `PENDING` |
+| `status` | String，enum `PENDING`/`EXECUTED`/`REVOKED`，= `PENDING`。`EXECUTED` = 已调仓，TASK-120 起只由「标记为已调仓」写入，不产生流水；`REVOKED` 仅历史记录 |
 | `triggeredThresholds[]` | [String]，= `[]`。命中的阈值类型（如 `absolute`/`relative`/`time`） |
 | `thresholdDetails[]` | [Mixed]，= `[]`。逐标的 target/current/绝对偏离/相对偏离 |
 | `warnings[]` | [String]，= `[]` |
@@ -232,10 +232,10 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `cashBudget` | Number，= `0`，min 0 |
 | `funding` | Mixed，= `{}` |
 | `classMode` | Boolean，= `false`。true = 建议由大类目标摊分生成（CM-08） |
-| `executedTransactionIds[]` | [ObjectId → Transaction]。执行后回写的内部交易 |
-| `reversalTransactionIds[]` | [ObjectId → Transaction]。撤销时生成的反向交易 |
-| `sourceRecordId` | ObjectId → RebalanceRecord，= `null`。re-execute 的来源 |
-| `executedAt` / `revokedAt` | Date，= `null` |
+| `executedTransactionIds[]` | [ObjectId → Transaction]。仅历史：停用前系统执行写入的交易；非空的记录不可取消标记 |
+| `reversalTransactionIds[]` | [ObjectId → Transaction]。仅历史：撤销时生成的反向交易 |
+| `sourceRecordId` | ObjectId → RebalanceRecord，= `null`。仅历史：重做的来源 |
+| `executedAt` / `revokedAt` | Date，= `null`。`executedAt` 为标记时间，时间间隔阈值以最近一条 `EXECUTED` 计；`revokedAt` 仅历史 |
 | `createdAt` / `updatedAt` | `timestamps: true` |
 
 - **无索引**：按 `portfolioId + timestamp` 查历史，组合级数据量小。
@@ -361,7 +361,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `alias` | 用户确认过的账户名称，≤60，可改，**不参与身份识别**。新建必填；缺失 = 名称未确认 |
 | `temporaryName` | 迁移写入的临时名称（如「券商账户 4827」），仅在 `alias` 缺失时显示；两者都缺时由 `_id` 稳定推出 |
 | `accountType` | 账户类型（自由文本，≤60，可后补） |
-| `portfolioId` | 当前归属组合，单值，`null` / 缺失 = 未分配。**归属的唯一事实** |
+| `portfolioId` | 当前归属组合，单值，`null` / 缺失 = 未分配。**归属的唯一事实**：加入、转入、移出都是对本字段的一次条件更新（`shared/services/portfolio/members.js`），账户因此至多属于一个组合；组合与家庭读数由它实时推导，没有副本 |
 | `portfolioIds` | 旧导入流程留下的历史组合，不推断归属、不参与汇总 |
 
 - 唯一索引：`{broker, accountKeyHash}`（`partialFilterExpression: accountKeyHash 为字符串`）。同账号跨批、跨组合识别为同一来源；新建、编辑、补齐资料都由它保证唯一。另有查询索引 `{portfolioId: 1}`。
@@ -479,9 +479,9 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 
 | 需求 | 写法要点 |
 |---|---|
-| 组合内交易列表（分页） | `find({portfolioId}).sort({date:-1, _id:-1})` —— 命中第一条复合索引，`_id` 参与排序以保证分页稳定 |
-| 单标的持仓重放 | `find({portfolioId, symbol}).sort({date:1, _id:1})` —— 命中第二条复合索引，`_id` 保证同日多笔顺序确定 |
-| 账户内列表 / 单标的重放 | 同上两行，以 `sourceAccountId` 代替 `portfolioId` —— 命中账户侧两条复合索引 |
+| 账户内交易列表（分页） | `find({sourceAccountId}).sort({date:-1, _id:-1})` —— 命中账户侧第一条复合索引，`_id` 参与排序以保证分页稳定 |
+| 账户内单标的重放 | `find({sourceAccountId, symbol})` —— 命中账户侧第二条复合索引；同日顺序由重放函数确定 |
+| 组合内流水与持仓 | 先取成员 `SourceAccount.find({portfolioId})`，再以 `sourceAccountId: {$in: 成员}` 查询；**不要**按 `Transaction.portfolioId` 查（历史字段） |
 | 某日全市场行情 | `find({timestamp: {$gte, $lt}})` —— 命中 `{timestamp:-1, symbol:1}`；**必须用区间**，不能等值 |
 | 单标的行情序列 | `find({symbol}).sort({timestamp:1})` |
 | 汇率取最新 | `findOne({currency}).sort({date:-1})` —— 命中 unique 索引 |

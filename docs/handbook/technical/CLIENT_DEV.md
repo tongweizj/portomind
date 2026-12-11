@@ -131,6 +131,7 @@ defaultOptions: { queries: { retry: 1, staleTime: 1000 * 60 } }
 | Hook | queryKey | staleTime / 轮询 | 参数 |
 |---|---|---|---|
 | `usePortfolio(id)` | `['portfolio', id]` | 60s | `enabled: Boolean(id)` |
+| `usePortfolioOverview(id)` / `usePortfolioMembers(id)` | `['portfolio-overview', id]` / 由 `['source-accounts']` 筛出 | 0 / 60s | 成员与汇总概览（TASK-120）；流水或归属变化后统一调用 `invalidateLedgerReadings` |
 | `usePortfolios({includeArchived})` | `['portfolios-summary', {includeArchived}]` | 60s | 默认 `includeArchived: false` |
 | `useFamilySummary()` | `['family-summary']` | 60s | — |
 | `useFxRates()` | `['fx-rates']` | 60s | — |
@@ -221,7 +222,7 @@ mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `
 
 ### 5.3 业务（组合详情 Tab 子组件）
 
-`components/portfolio/` 内含 `KpiCards` / `PortfolioHeader` / `PositionOverview` / `PositionHistory` / `Rebalance` / `RebalanceSuggester` / `RebalanceHistory` / `PortfolioRebalanceSettings` / `Transactions`（TASK-071 M7 从 `pages/Portfolio/` 迁入）。
+`components/portfolio/` 内含 `KpiCards` / `PortfolioHeader` / `PortfolioAccounts` / `PositionOverview` / `PositionHistory` / `Rebalance` / `RebalanceSuggester` / `RebalanceHistory` / `PortfolioRebalanceSettings` / `Transactions`（TASK-071 M7 从 `pages/Portfolio/` 迁入）。
 
 它们是**组合详情的 Tab 子组件而非路由页面**，因此不再放在 `pages/`；`pages/Portfolio/` 只保留三个真实路由页面：`List.jsx` / `Detail.jsx` / `PortfolioForm.jsx`。判断标准：**与 `router.jsx` 一一对应、直接由 `<Route>` 渲染的才进 `pages/`**。
 
@@ -342,17 +343,9 @@ admin / member 的差异只在 UI 可见性（`useAuth().isAdmin`）；权限口
 
 `PortfolioHeader` 读取 `portfolio.lastRebalanceAt`，但该字段在接口返回中**不存在** → Chip 恒显示「暂无」。真实数据需从 `RebalanceRecord` 或 summary 的 `lastExecutedAt` 取（后者当前也未回传）。
 
-### 8.5 `KpiCards` 的「今日盈亏」恒为 `'—'`
-
-`KpiCards`（`components/portfolio/`）的今日盈亏恒显示 `'—'`，且其货币格式器**硬编码 `currency: 'USD'`**，对 CNY/CAD 组合显示错误符号。
-
-### 8.6 组合详情无「概览」Tab
+### 8.5 组合详情无「概览」Tab
 
 4 个 Tab 都是明细视角，缺一个汇总视角（KPI + 目标 vs 实际 + 触发原因 + 最近再平衡）。IA 调整方案已批准但未实施，见 FS-portfolio-ia-cleanup。
-
-### 8.7 删除组合没有界面入口
-
-`deletePortfolio`（`services/portfolio.service.js`）当前**没有任何页面调用**：唯一曾调用它的 `pages/Portfolio/Basic.jsx` 已于 TASK-071 M3 作为死代码删除 → **界面上仍无删除组合入口**（只能通过 API 或直接操作数据库）。这是遗留的功能缺口，与文件结构无关，需另立任务补 UI。
 
 ---
 

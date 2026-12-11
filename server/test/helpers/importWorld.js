@@ -196,6 +196,11 @@ function installImportWorld(t, world = {}, hooks = {}) {
     }
   };
   t.mock.method(SourceAccount, 'init', async () => SourceAccount);
+  t.mock.method(SourceAccount, 'updateMany', async (filter, update) => {
+    const matched = sourceAccounts.filter(doc => matches(doc, filter));
+    matched.forEach(doc => applyUpdate(doc, update));
+    return { matchedCount: matched.length, modifiedCount: matched.length };
+  });
   t.mock.method(SourceAccount, 'create', async (doc) => {
     assertIdentityFree(doc);
     const created = { _id: nextId(), portfolioIds: [], createdAt: new Date(), updatedAt: new Date(), ...doc };

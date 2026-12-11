@@ -82,7 +82,7 @@ export default function PositionHistory() {
   return (
     <div className="p-4">
       <h2 className="text-base font-semibold mb-4">持仓趋势</h2>
-      <p className="mb-4 text-sm text-gray-500">金额按资产原币种分别展示，当前未进行汇率换算。</p>
+      <p className="mb-4 text-sm text-gray-500">按当前成员账户的全部流水汇总，成员变化后整段重算；金额按资产原币种分别展示，未进行汇率换算。</p>
 
       <div className="flex items-center mb-4 space-x-4">
         <div>
@@ -142,7 +142,7 @@ export default function PositionHistory() {
               { key: 'date', title: '日期', nowrap: true },
               { key: 'currency', title: '币种' },
               { key: 'quantity', title: '数量', align: 'right', render: item => item.quantity ?? '-' },
-              { key: 'remainingCost', title: '剩余成本', align: 'right', render: item => item.remainingCost.toFixed(2) },
+              { key: 'remainingCost', title: '剩余成本', align: 'right', render: item => (item.remainingCost == null ? '-' : item.remainingCost.toFixed(2)) },
               { key: 'marketValue', title: '市值', align: 'right', render: item => (item.marketValue == null ? '-' : item.marketValue.toFixed(2)) },
               { key: 'unrealizedPnl', title: '未实现盈亏', align: 'right', render: item => (item.unrealizedPnl == null ? '-' : item.unrealizedPnl.toFixed(2)) },
             ]}
