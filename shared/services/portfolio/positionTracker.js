@@ -6,6 +6,7 @@ const { todayString } = require('../../utils/marketTime');
 const { CASH_RULES, readAccountLedgers, positionTotals, summarizeCash, symbolsOf } = require('../transaction/accountLedger');
 const { aggregateAccounts, aggregateHistory } = require('../transaction/accountAggregate');
 const { pendingQuery } = require('../transaction/visibility');
+const { getLastExecutedAt } = require('../rebalance/recorder');
 const { memberAccountIds, requirePortfolio } = require('./members');
 
 const ledgersOf = async (portfolioId, options) => readAccountLedgers(await memberAccountIds(portfolioId), options);
@@ -42,18 +43,20 @@ async function getHistory(portfolioId, symbol, interval) {
   return aggregateHistory(ledgers, prices, interval);
 }
 
-/** 组合概览：成员数、按币种的持仓合计与现金、账本不成立的标的。 */
+/** 组合概览：成员数、按币种的持仓合计与现金、账本不成立的标的、最近一次调仓时间。 */
 async function getOverview(portfolioId) {
   await requirePortfolio(portfolioId);
   const ledgers = await ledgersOf(portfolioId);
-  const [holdings, pending] = await Promise.all([
+  const [holdings, pending, lastExecutedAt] = await Promise.all([
     valueLedgers(ledgers),
-    ledgers.size ? Transaction.find(pendingQuery({ sourceAccountId: { $in: [...ledgers.keys()] } })).lean() : []
+    ledgers.size ? Transaction.find(pendingQuery({ sourceAccountId: { $in: [...ledgers.keys()] } })).lean() : [],
+    getLastExecutedAt(portfolioId)
   ]);
   const asOf = todayString();
   return {
     accountCount: ledgers.size,
     positionCount: holdings.positions.length,
+    lastExecutedAt,
     totals: positionTotals(holdings),
     issues: holdings.issues,
     // 现金是流水的线性累计，合并成员流水与逐户相加等价
