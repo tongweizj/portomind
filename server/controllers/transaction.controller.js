@@ -17,12 +17,14 @@ function forwardBusinessError(error, next) {
 exports.getAllTransactions = async (req, res, next) => {
   if (!validPagination(req, res)) return;
   if (req.query.portfolioId && !validId(req, res, req.query.portfolioId, 'portfolio')) return;
+  if (req.query.sourceAccountId && !validId(req, res, req.query.sourceAccountId, 'source account')) return;
   try {
     const { page, pageSize } = parsePagination(req.query);
     const result = await transactionService.getTransactions({
       page,
       pageSize,
       portfolioId: req.query.portfolioId,
+      sourceAccountId: req.query.sourceAccountId,
       symbol: req.query.symbol
     });
     return success(res, result.data, { pagination: pagination(page, pageSize, result.total) });

@@ -66,11 +66,17 @@ async function assetSnapshot(symbol) {
   return { assetType: asset.type, market: asset.market, currency: asset.currency };
 }
 
-/** 已入账流水，倒序分页。portfolioId 按当前归属筛选（成员账户的全部流水），不看流水上的历史组合字段。 */
+/**
+ * 已入账流水，倒序分页；各筛选条件取交集。
+ * portfolioId 按当前归属筛选（成员账户的全部流水），不看流水上的历史组合字段。
+ */
 async function getTransactions({ page = 1, pageSize = 20, portfolioId, sourceAccountId, symbol } = {}) {
   const query = visibleQuery();
-  if (portfolioId) query.sourceAccountId = { $in: await memberAccountIds(portfolioId) };
   if (sourceAccountId) query.sourceAccountId = sourceAccountId;
+  if (portfolioId) {
+    const members = await memberAccountIds(portfolioId);
+    query.sourceAccountId = { $in: sourceAccountId ? members.filter(id => id === String(sourceAccountId)) : members };
+  }
   if (symbol) query.symbol = symbol.trim().toUpperCase();
   const [total, data] = await Promise.all([
     Transaction.countDocuments(query),
