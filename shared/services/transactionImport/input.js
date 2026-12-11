@@ -1,6 +1,5 @@
 // 流水导入输入层（代码审查 T5 自 index.js 拆出）：请求体校验、文件解码、格式 → 解析器、代码映射（symbolMap，#102）。
 
-const mongoose = require('mongoose');
 const { marketFromSuffix } = require('../../utils/symbol');
 const {
   IMPORT_FORMATS,
@@ -88,9 +87,6 @@ function validateSymbolMap(symbolMap) {
 function validateInput(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw businessError(400, 'INVALID_BODY', 'request body must be an object');
-  }
-  if (!mongoose.Types.ObjectId.isValid(input.portfolioId)) {
-    throw businessError(400, 'INVALID_PORTFOLIO_ID', 'Invalid or missing portfolioId');
   }
   const format = input.format || 'standard';
   if (!IMPORT_FORMATS.includes(format)) {

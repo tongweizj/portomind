@@ -9,7 +9,7 @@ export default function PortfolioAccountGuide({ portfolioId, title = '流水在�
 
   return (
     <Banner title={title}>
-      <p>新增、编辑、删除流水请进入对应的券商账户。账户中新录入的流水目前只计入账户，暂未计入本组合的持仓、收益与交易记录。</p>
+      <p>新增、编辑、删除、导入流水请进入对应的券商账户。账户中新录入或导入的流水目前只计入账户，暂未计入本组合的持仓、收益与交易记录。</p>
       <div className="mt-2 flex flex-wrap gap-2">
         {members.map(account => (
           <Button key={account.id} size="sm" to={ROUTES.BROKERAGE_ACCOUNT_DETAIL(account.id)}>{account.alias}</Button>

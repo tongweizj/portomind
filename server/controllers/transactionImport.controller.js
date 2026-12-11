@@ -21,9 +21,10 @@ exports.downloadTemplate = (req, res) => {
 
 exports.getFormat = (req, res) => success(res, transactionImport.describeStandardFormat());
 
+// TASK-119：目标账户只由路由给出（POST /api/source-accounts/:id/import/*）
 exports.preview = async (req, res, next) => {
   try {
-    return success(res, await transactionImport.previewImport(req.body));
+    return success(res, await transactionImport.previewImport(req.params.id, req.body));
   } catch (error) {
     return respondError(req, res, next, error);
   }
@@ -31,7 +32,7 @@ exports.preview = async (req, res, next) => {
 
 exports.commit = async (req, res, next) => {
   try {
-    return success(res, await transactionImport.commitImport(req.body), { status: 201 });
+    return success(res, await transactionImport.commitImport(req.params.id, req.body), { status: 201 });
   } catch (error) {
     return respondError(req, res, next, error);
   }
@@ -40,7 +41,7 @@ exports.commit = async (req, res, next) => {
 // TASK-099：暂存待核对的证券划转一端（先到的一端），以及放弃暂存。
 exports.listStagedTransfers = async (req, res, next) => {
   try {
-    return success(res, await transactionImport.listStagedTransfers({ portfolioId: req.query.portfolioId }));
+    return success(res, await transactionImport.listStagedTransfers({ sourceAccountId: req.query.sourceAccountId }));
   } catch (error) {
     return respondError(req, res, next, error);
   }
