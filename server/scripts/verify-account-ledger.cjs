@@ -15,7 +15,6 @@ mongoose.set('strictQuery', true);
 const Asset = require('@portomind/shared/models/asset');
 const ImportBatch = require('@portomind/shared/models/importBatch');
 const LedgerLock = require('@portomind/shared/models/ledgerLock');
-const Portfolio = require('@portomind/shared/models/portfolio');
 const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const Transaction = require('@portomind/shared/models/transaction');
 const accounts = require('@portomind/shared/services/brokerageAccount.service');
@@ -189,9 +188,8 @@ async function crashedHolder() {
 async function crashedImport() {
   const accountId = await newAccount();
   const own = await transactions.createAccountTransaction(accountId, BUY);
-  const portfolio = await Portfolio.create({ name: '合成组合 崩溃', currency: 'USD' });
   const batch = await ImportBatch.create({
-    portfolioId: portfolio._id, status: 'committing', lockKey: `portfolio:${portfolio._id}`,
+    sourceAccountId: accountId, status: 'committing',
     updates: [{ transactionId: own._id, before: { quantity: 10 }, unset: [] }]
   });
   // 崩溃现场：旧流水已改写、新行仍 pending、账户锁以批次名义持有
@@ -207,25 +205,26 @@ async function crashedImport() {
   assert.equal(await quantityOf(accountId), 2);
   assert.equal(await Transaction.countDocuments({ sourceAccountId: accountId, status: 'pending' }), 0);
   const recovered = await ImportBatch.findById(batch._id).lean();
-  assert.deepEqual([recovered.status, recovered.lockKey], ['rolled_back', undefined]);
+  assert.equal(recovered.status, 'rolled_back');
   console.log('PASS 导入进程被 SIGKILL：接管者先回滚半成品（10 份而非 99 份可卖），再写入');
 }
 
 async function importVersusManual() {
-  const portfolio = await Portfolio.create({ name: '合成组合 导入', currency: 'USD' });
   const tally = {};
   for (let round = 0; round < 15; round += 1) {
-    const id = await newAccount({ broker: 'other', portfolioIds: [portfolio._id] });
+    const { id } = await accounts.createBrokerageAccount({ broker: 'other', alias: `合成导入账户 ${round}`, accountNumber: `SYN-IMPORT-${round}` });
     const body = {
-      portfolioId: String(portfolio._id), format: 'standard', sourceAccount: { id },
+      format: 'standard',
       file: {
         name: 'synthetic.csv',
         content: ['activity_type,trade_date,symbol,market,quantity,unit_price,cash_currency,commission,external_id',
           `buy,2026-01-05,SYNA,US,10,100,USD,0,R-${round}`].join('\n')
       }
     };
-    const preview = await transactionImport.previewImport(body);
-    const commit = () => transactionImport.commitImport({ ...body, previewToken: preview.previewToken, ledgerFingerprint: preview.ledgerFingerprint });
+    const preview = await transactionImport.previewImport(id, body);
+    const commit = () => transactionImport.commitImport(id, {
+      ...body, previewToken: preview.previewToken, ledgerFingerprint: preview.ledgerFingerprint, confirmedAccountId: id
+    });
     const remove = async () => {
       // 让删除落在确认过程的不同阶段
       await new Promise(resolve => { setTimeout(resolve, round * 3); });
