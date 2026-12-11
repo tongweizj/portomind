@@ -64,19 +64,21 @@ export default function ContributionBar({ contributions }) {
               <li key={String(contribution.portfolioId)}>
                 <button
                   type="button"
-                  disabled={!contribution.portfolioId}
-                  onClick={() => navigate(ROUTES.PORTFOLIO_TAB(contribution.portfolioId, 'positions'))}
-                  className="flex items-center gap-1.5 text-xs text-gray-600 enabled:hover:text-gray-900"
+                  onClick={() => navigate(contribution.portfolioId
+                    ? ROUTES.PORTFOLIO_TAB(contribution.portfolioId, 'positions')
+                    : ROUTES.BROKERAGE_ACCOUNT_LIST)}
+                  className="flex items-center gap-1.5 text-xs text-gray-600 hover:text-gray-900"
                 >
                   <span
                     className="inline-block h-2 w-2 rounded-sm"
                     style={{ backgroundColor: color || INCOMPLETE_CHIP }}
                     aria-hidden="true"
                   />
-                  <span className="font-medium">{contribution.name}</span>
+                  <span className="font-medium">{contribution.name}{contribution.archived ? '（已归档）' : ''}</span>
                   <span className="text-gray-400">{formatCny(contribution.cnyValue)}</span>
+                  {/* 空组合在总额为 0 或缺项时没有占比，但它本身不是缺项 */}
                   <span className="text-gray-500">
-                    {contribution.ratio != null ? `${contribution.ratio}%` : '折算不完整'}
+                    {contribution.cnyValue == null ? '折算不完整' : contribution.ratio != null && `${contribution.ratio}%`}
                   </span>
                 </button>
               </li>

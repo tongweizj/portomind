@@ -8,6 +8,8 @@ export const ROUTE_PATTERNS = Object.freeze({
   ASSET_NEW: '/instruments/new',
   ASSET_EDIT: '/instruments/edit/:id',
   ASSET_DETAIL: '/instruments/:id',
+  // TASK-122：「家庭投资」默认页。/family 是 TASK-050 前的旧书签地址，恢复为同一用途
+  FAMILY_OVERVIEW: '/family',
   PORTFOLIO_LIST: '/portfolios',
   PORTFOLIO_NEW: '/portfolios/new',
   // ⚠️ 路由歧义约束（TASK-044 / FS §4.2 / AC4）：
@@ -37,9 +39,10 @@ export const ROUTES = Object.freeze({
   LOGIN: ROUTE_PATTERNS.LOGIN,
   ACCOUNT: ROUTE_PATTERNS.ACCOUNT,
   ACCOUNT_USERS: ROUTE_PATTERNS.ACCOUNT_USERS,
+  FAMILY_OVERVIEW: ROUTE_PATTERNS.FAMILY_OVERVIEW,
   PORTFOLIO_LIST: ROUTE_PATTERNS.PORTFOLIO_LIST,
   PORTFOLIO_NEW: ROUTE_PATTERNS.PORTFOLIO_NEW,
-  // 「全部交易」跨组合聚合页（只读）
+  // 「全部交易」：全部券商账户的流水（只读）
   PORTFOLIO_TX_ALL: ROUTE_PATTERNS.PORTFOLIO_TX_ALL,
   PORTFOLIO_TX_IMPORT: id => `/portfolios/${id}/transactions/import`,
   // 组合详情「交易记录」Tab 的显式别名（等价于 PORTFOLIO_TAB(id, 'transactions')）

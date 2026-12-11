@@ -3,8 +3,8 @@
 // entityLabel 由页面经 useBreadcrumbLabel 上报（组合名、标的名），未上报时用占位文案。
 import { ROUTES } from './routes';
 
-const HOME = ['/', '家庭总览'];
-const PORTFOLIO_CHANNEL = [ROUTES.PORTFOLIO_LIST, '组合管理'];
+const HOME = ['/', 'Dashboard'];
+const FAMILY_CHANNEL = [ROUTES.FAMILY_OVERVIEW, '家庭投资'];
 const PORTFOLIO_LIST = [ROUTES.PORTFOLIO_LIST, '组合列表'];
 const ACCOUNT_LIST = [ROUTES.BROKERAGE_ACCOUNT_LIST, '券商账户'];
 const PRICES_CHANNEL = ['/prices', '行情数据'];
@@ -23,7 +23,9 @@ export function resolveBreadcrumb(pathname, entityLabel) {
   const [section, second, third, fourth] = parts;
   const crumb = (title, parents = []) => ({ title, parents });
 
-  if (!section) return crumb('家庭总览');
+  if (!section) return crumb('Dashboard');
+
+  if (section === 'family') return crumb('家庭总览', [FAMILY_CHANNEL]);
 
   if (section === 'alerts') return crumb('提醒规则', [HOME]);
 
@@ -36,33 +38,33 @@ export function resolveBreadcrumb(pathname, entityLabel) {
   if (section === 'logs') return crumb('运维中心');
 
   if (section === 'portfolios') {
-    if (!second) return crumb('组合列表', [PORTFOLIO_CHANNEL]);
-    if (second === 'transactions') return crumb('全部交易', [PORTFOLIO_CHANNEL]);
-    if (second === 'new') return crumb('新建组合', [PORTFOLIO_CHANNEL, PORTFOLIO_LIST]);
-    if (second === 'view') return crumb(entityLabel || '组合详情', [PORTFOLIO_CHANNEL, PORTFOLIO_LIST]);
+    if (!second) return crumb('组合列表', [FAMILY_CHANNEL]);
+    if (second === 'transactions') return crumb('全部交易', [FAMILY_CHANNEL]);
+    if (second === 'new') return crumb('新建组合', [FAMILY_CHANNEL, PORTFOLIO_LIST]);
+    if (second === 'view') return crumb(entityLabel || '组合详情', [FAMILY_CHANNEL, PORTFOLIO_LIST]);
     if (second === 'edit') {
       return crumb('编辑组合', [
-        PORTFOLIO_CHANNEL, PORTFOLIO_LIST, [ROUTES.PORTFOLIO_TAB(third, 'positions'), entityLabel || '组合详情'],
+        FAMILY_CHANNEL, PORTFOLIO_LIST, [ROUTES.PORTFOLIO_TAB(third, 'positions'), entityLabel || '组合详情'],
       ]);
     }
     // /portfolios/:id/transactions/{new,edit/:txId,import}
     if (third === 'transactions' && TX_PAGE_TITLES[fourth]) {
       return crumb(TX_PAGE_TITLES[fourth], [
-        PORTFOLIO_CHANNEL, PORTFOLIO_LIST, [ROUTES.PORTFOLIO_TX_TAB(second), entityLabel || '组合详情'],
+        FAMILY_CHANNEL, PORTFOLIO_LIST, [ROUTES.PORTFOLIO_TX_TAB(second), entityLabel || '组合详情'],
       ]);
     }
-    return crumb('组合列表', [PORTFOLIO_CHANNEL]);
+    return crumb('组合列表', [FAMILY_CHANNEL]);
   }
 
   if (section === 'brokerage-accounts') {
-    if (!second) return crumb('券商账户', [PORTFOLIO_CHANNEL]);
-    if (second === 'new') return crumb('新建券商账户', [PORTFOLIO_CHANNEL, ACCOUNT_LIST]);
+    if (!second) return crumb('券商账户', [FAMILY_CHANNEL]);
+    if (second === 'new') return crumb('新建券商账户', [FAMILY_CHANNEL, ACCOUNT_LIST]);
     if (third === 'edit' || third === 'transactions') {
       return crumb(third === 'edit' ? '编辑券商账户' : fourth === 'new' ? '新增流水' : '编辑流水', [
-        PORTFOLIO_CHANNEL, ACCOUNT_LIST, [ROUTES.BROKERAGE_ACCOUNT_DETAIL(second), entityLabel || '账户详情'],
+        FAMILY_CHANNEL, ACCOUNT_LIST, [ROUTES.BROKERAGE_ACCOUNT_DETAIL(second), entityLabel || '账户详情'],
       ]);
     }
-    return crumb(entityLabel || '账户详情', [PORTFOLIO_CHANNEL, ACCOUNT_LIST]);
+    return crumb(entityLabel || '账户详情', [FAMILY_CHANNEL, ACCOUNT_LIST]);
   }
 
   if (section === 'prices') {
