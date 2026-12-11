@@ -3,7 +3,7 @@ const { ASSET_TYPES, ASSET_MARKETS, ASSET_CURRENCIES } = require('../constants/a
 
 // 证券划转的暂存一端（TASK-099 / Spec #93 AC-07，Human 决定：先到的一端在服务端暂存）。
 // 先导入的报表只有转出或转入一端时，该端写入本集合（status=staged），不进任何账本；
-// 另一端在后续导入中到达时自动配对，两端在同一次确认中写入各自组合的账本（共同入账）。
+// 另一端在后续导入中到达时自动配对，两端在同一次确认中写入各自账户的账本（共同入账）。
 //
 // 状态：
 // - pending：随导入批次写入中（翻转前对配对不可见；失败时删除）
@@ -12,7 +12,8 @@ const { ASSET_TYPES, ASSET_MARKETS, ASSET_CURRENCIES } = require('../constants/a
 // - committed：已与另一端共同入账（transactionId 指向写入的账本流水）
 // - discarded：用户放弃暂存（之后需重新提供该端）
 const TransferLegSchema = new mongoose.Schema({
-  portfolioId: { type: mongoose.Schema.Types.ObjectId, ref: 'Portfolio', required: true },
+  // 历史字段：TASK-119 起不再写入，归属由 sourceAccountId 决定
+  portfolioId: { type: mongoose.Schema.Types.ObjectId, ref: 'Portfolio' },
   sourceAccountId: { type: mongoose.Schema.Types.ObjectId, ref: 'SourceAccount' },
   direction: { type: String, enum: ['out', 'in'], required: true },
   symbol: { type: String, required: true, trim: true, uppercase: true },

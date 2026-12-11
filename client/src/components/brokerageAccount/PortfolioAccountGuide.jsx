@@ -4,7 +4,7 @@ import { ROUTES } from '../../constants/routes';
 import { usePortfolioMembers } from '../../hooks/usePortfolioMembers';
 
 export default function PortfolioAccountGuide({
-  portfolioId, title, children = '新增、编辑、删除流水请进入对应的券商账户。'
+  portfolioId, title, children = '新增、编辑、删除、导入流水请进入对应的券商账户。'
 }) {
   const { members, isSuccess } = usePortfolioMembers(portfolioId);
 

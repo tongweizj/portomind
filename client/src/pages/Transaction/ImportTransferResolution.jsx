@@ -16,7 +16,7 @@ function formatAmount(value) {
 
 function describeLeg(leg) {
   if (!leg) return '—';
-  const where = leg.kind === 'row' ? `本文件第 ${leg.rowNumber} 行` : `已暂存（${leg.portfolioName || leg.portfolioId}${leg.sourceAccountAlias ? ` · ${leg.sourceAccountAlias}` : ''}${leg.rowNumber ? ` · 原行 ${leg.rowNumber}` : ''}）`;
+  const where = leg.kind === 'row' ? `本文件第 ${leg.rowNumber} 行` : `已暂存（${leg.sourceAccountAlias || leg.sourceAccountId}${leg.rowNumber ? ` · 原行 ${leg.rowNumber}` : ''}）`;
   return `${leg.direction === 'out' ? '转出' : '转入'} ${leg.symbol} × ${formatAmount(leg.quantity)} · ${String(leg.date || '').slice(0, 10)} · ${where}`;
 }
 
