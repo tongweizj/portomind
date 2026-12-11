@@ -3,7 +3,7 @@
 // 由 TASK-005（统一调度器）自 server/tasks/alertScheduler.js 迁入——
 // 业务引擎仍来自 @portomind/shared（server 的 POST /api/alerts/evaluate 手动入口共用同一实现）。
 
-const { createCronScheduler, resolveTimezone } = require('./cronScheduler');
+const { createCronScheduler, resolveTimezone, skipWhileLedgerFrozen } = require('./cronScheduler');
 const { taskLogger } = require('@portomind/shared/config/logger');
 const { runTrackedTask } = require('@portomind/shared/services/taskRunner');
 const { evaluateAll } = require('@portomind/shared/services/alertEngine.service');
@@ -13,6 +13,8 @@ const DEFAULT_ALERT_EVAL_CRON = '0 4 * * *';
 
 // runKey 保持与迁移前一致（daily:<调度时区当日日期>），避免 taskruns 历史断代。
 async function evaluateAllTracked(options = {}) {
+  const skipped = await skipWhileLedgerFrozen('alert-evaluate');
+  if (skipped) return skipped;
   const timezone = options.timezone || resolveTimezone();
   const trigger = options.trigger || 'SCHEDULED';
   const runKey = options.runKey || `daily:${marketDate(new Date(), timezone)}`;

@@ -5,11 +5,12 @@
 // 中「再平衡调度（CM-20 验收）」的三条断言，并补充到期规则与逐组合故障隔离。
 
 "use strict";
-const { test } = require('node:test');
+const { test, beforeEach, mock } = require('node:test');
 const assert = require('node:assert');
 
 const Portfolio = require('@portomind/shared/models/portfolio');
 const TaskRun = require('@portomind/shared/models/taskRun');
+const LedgerWriteBoundary = require('@portomind/shared/models/ledgerWriteBoundary');
 const ThresholdChecker = require('@portomind/shared/services/rebalance/thresholdChecker');
 const SuggestionGenerator = require('@portomind/shared/services/rebalance/suggestionGenerator');
 const AlertCenterService = require('@portomind/shared/services/alertCenter.service');
@@ -21,6 +22,11 @@ const {
 
 const PID_A = '64b00000000000000000000a'; // 未归档
 const PID_B = '64b00000000000000000000b'; // 已归档
+
+// TASK-123：每轮先核对账本写入边界；除专门用例外一律为开放
+const readBoundary = mock.method(LedgerWriteBoundary, 'findById');
+const setBoundary = state => readBoundary.mock.mockImplementation(() => ({ lean: async () => ({ _id: 'ledger', state }) }));
+beforeEach(() => setBoundary('open'));
 
 // ───────────────────────── 到期规则（等价于迁移前的 cron 表达式）─────────────────────────
 
@@ -170,4 +176,18 @@ test('runRebalanceCheck：父任务 result.perPortfolio 区分未到期 / 未超
   assert.equal(itemC.needsRebalance, true);
   assert.equal(itemC.suggestionsCount, 2);
   assert.equal(itemC.recordId, 'record-1');
+});
+
+test('账本迁移冻结期间：再平衡与提醒评估整轮跳过，不读组合、不写任何记录，也不占用当日 runKey', async (t) => {
+  setBoundary('frozen');
+  const create = t.mock.method(TaskRun, 'create', async () => { throw new Error('不应登记 TaskRun'); });
+  const find = t.mock.method(Portfolio, 'find', () => { throw new Error('不应读取组合'); });
+  const { evaluateAllTracked } = require('../src/schedulers/alertScheduler');
+
+  for (const result of [await runRebalanceCheck(), await evaluateAllTracked()]) {
+    assert.equal(result.status, 'SKIPPED');
+    assert.equal(result.reason, 'LEDGER_WRITE_FROZEN');
+  }
+  assert.equal(create.mock.callCount(), 0);
+  assert.equal(find.mock.callCount(), 0);
 });

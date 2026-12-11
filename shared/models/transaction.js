@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { ledgerWriteGuard } = require('./ledgerWriteGuard');
 const {
   ASSET_TYPES,
   ASSET_MARKETS,
@@ -131,5 +132,7 @@ TransactionSchema.index(
 );
 TransactionSchema.index({ sourceAccountId: 1, 'source.rawHash': 1 }, { partialFilterExpression: { sourceAccountId: { $exists: true } } });
 TransactionSchema.index({ 'source.importBatchId': 1 }, { partialFilterExpression: { 'source.importBatchId': { $exists: true } } });
+
+TransactionSchema.plugin(ledgerWriteGuard, { duringDrain: true });
 
 module.exports = mongoose.model('Transaction', TransactionSchema);
