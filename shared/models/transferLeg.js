@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { ledgerWriteGuard } = require('./ledgerWriteGuard');
 const { ASSET_TYPES, ASSET_MARKETS, ASSET_CURRENCIES } = require('../constants/asset.constants');
 
 // 证券划转的暂存一端（TASK-099 / Spec #93 AC-07，Human 决定：先到的一端在服务端暂存）。
@@ -61,5 +62,7 @@ const TransferLegSchema = new mongoose.Schema({
 TransferLegSchema.index({ status: 1, direction: 1, date: 1 });
 TransferLegSchema.index({ stagedBatchId: 1 }, { partialFilterExpression: { stagedBatchId: { $exists: true } } });
 TransferLegSchema.index({ consumedBatchId: 1 }, { partialFilterExpression: { consumedBatchId: { $exists: true } } });
+
+TransferLegSchema.plugin(ledgerWriteGuard, { duringDrain: true });
 
 module.exports = mongoose.model('TransferLeg', TransferLegSchema);

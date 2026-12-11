@@ -154,6 +154,10 @@ test('shouldSuppress：同日幂等（cooldown=0 也生效）', async (t) => {
 
 // ───────────────────────── 编排：evaluateAll ─────────────────────────
 
+// 写入边界（TASK-123）为开放；冻结行为见 ledgerWriteBoundary.api.test.js
+const LedgerWriteBoundary = require('@portomind/shared/models/ledgerWriteBoundary');
+test.before(() => { test.mock.method(LedgerWriteBoundary, 'findById', () => ({ lean: async () => null })); });
+
 const RULE_ID_A = '64b0000000000000000000f1'; // price_above 触发
 const RULE_ID_SIG = '64b0000000000000000000f2'; // signal
 
