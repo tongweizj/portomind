@@ -2,12 +2,10 @@
 // TASK-044 R3 / OQ5：「全部交易」跨组合聚合页（**只读**）。
 // 由原顶层「交易记录」列表改造复用（文件名保留）：删内联 <table>、删「导入/创建」入口，
 // 渲染收敛到唯一实现 TransactionTable，并补上组合/标的筛选（AC3）。
-// 手工写入在券商账户中进行（TASK-118），CSV 导入在组合「交易记录」Tab。
+// 写入与导入都在券商账户中进行（TASK-118 / TASK-119）。组合筛选与组合列按账户当前归属。
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
 import { TransactionTable } from '../../components/TransactionTable';
 import { TablePager } from '../../components/DataTable';
-import { ROUTES } from '../../constants/routes';
 import { colors } from '../../constants/design-tokens';
 import { useBrokerageAccounts } from '../../hooks/useBrokerageAccounts';
 import { getApiErrorMessage } from '../../services/api.client';
@@ -20,7 +18,6 @@ const EMPTY_FILTERS = { portfolioId: '', symbol: '' };
 const PAGE_SIZE = 20;
 
 export default function TransactionList() {
-  const navigate = useNavigate();
   const [transactions, setTransactions] = useState([]);
   const { data: sourceAccounts = [] } = useBrokerageAccounts();
   const [portfolios, setPortfolios] = useState([]);
@@ -80,7 +77,7 @@ export default function TransactionList() {
     <section className="space-y-4">
       <div>
         <p style={{ fontSize: 13, color: colors.textSecondary, margin: 0 }}>
-          跨组合查阅交易流水。新增、编辑、删除请进入对应的券商账户；CSV 导入请进入所属组合的「交易记录」Tab。
+          跨账户查阅交易流水，组合按账户当前归属显示。新增、编辑、删除与导入请进入对应的券商账户。
         </p>
       </div>
 
@@ -136,8 +133,6 @@ export default function TransactionList() {
           columns={TABLE_COLUMNS}
           sourceAccounts={sourceAccounts}
           showPortfolio
-          portfolios={portfolios}
-          onViewPortfolio={tx => navigate(ROUTES.PORTFOLIO_TX_TAB(tx.portfolioId))}
           footer={totalPages > 1 ? <TablePager page={page} totalPages={totalPages} onPageChange={setPage} /> : null}
         />
       )}

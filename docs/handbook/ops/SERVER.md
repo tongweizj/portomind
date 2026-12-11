@@ -105,7 +105,7 @@ curl "http://localhost:8080/api/prices/date/$(date +%F)?page=1&pageSize=20"
 | `POST` | `/api/family/fx/sync` | 手动同步汇率（USD/CAD/HKD → CNY）。采集源以 CNY 为 base，入库前取倒数转成 `rateToCny` =「1 外币 = X CNY」 |
 | `PUT` | `/api/family/fx/rates/<CUR>` | 手动录入汇率，如 `PUT /api/family/fx/rates/USD` body `{"rateToCny":7.2}`（数据以 `manual` 标记） |
 | `PUT` | `/api/valuations/<CODE>/<METRIC>` | 手动录入估值分位，如 `PUT /api/valuations/000300/pe` body `{"value":12.5,"percentile":25}` |
-| `POST` | `/api/portfolios/:pid/rebalance/execute` | 执行再平衡建议（仅在本系统生成交易流水，**不连券商**） |
+| `POST` | `/api/rebalance/<recordId>/mark-adjusted`、`/unmark-adjusted` | 把再平衡建议标记 / 取消标记为已调仓（只改状态，**不写交易流水**） |
 | `GET` | `/api/logs/tasks` | 读取后台任务日志（需与 cron-worker 共享 `logs/`） |
 
 示例：

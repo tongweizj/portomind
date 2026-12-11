@@ -1,5 +1,5 @@
 const Portfolio = require('../../models/portfolio');
-const { aggregatePositions } = require('../portfolio');
+const { aggregate: aggregatePositions } = require('../portfolio/positionTracker');
 const marketData = require('../marketData.service');
 const thresholdChecker = require('./thresholdChecker');
 const recorder = require('./recorder');

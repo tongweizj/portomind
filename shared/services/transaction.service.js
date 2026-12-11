@@ -10,6 +10,7 @@ const { visibleQuery, isVisible } = require('./transaction/visibility');
 const { requireAccount, assertAccountLedger } = require('./transaction/accountLedger');
 const { withAccountLock } = require('./transaction/accountLock');
 const { deriveCashAmount } = require('./transaction/cashFlow');
+const { memberAccountIds } = require('./portfolio/members');
 const { businessError } = require('./transactionImport/common');
 // 手动录入只开放四类动作；税款 / 利息 / 划转 / 独立费用目前仅经导入写入（TASK-097）。
 const { MANUAL_ACTIONS: ACTIONS, PAIRED_ACTIONS, TRANSFER_ACTIONS } = require('../constants/transaction.constants');
@@ -65,9 +66,10 @@ async function assetSnapshot(symbol) {
   return { assetType: asset.type, market: asset.market, currency: asset.currency };
 }
 
+/** 已入账流水，倒序分页。portfolioId 按当前归属筛选（成员账户的全部流水），不看流水上的历史组合字段。 */
 async function getTransactions({ page = 1, pageSize = 20, portfolioId, sourceAccountId, symbol } = {}) {
   const query = visibleQuery();
-  if (portfolioId) query.portfolioId = portfolioId;
+  if (portfolioId) query.sourceAccountId = { $in: await memberAccountIds(portfolioId) };
   if (sourceAccountId) query.sourceAccountId = sourceAccountId;
   if (symbol) query.symbol = symbol.trim().toUpperCase();
   const [total, data] = await Promise.all([
