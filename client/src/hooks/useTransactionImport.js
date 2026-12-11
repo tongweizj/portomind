@@ -10,7 +10,7 @@ import {
   previewImport,
   reconcileSourceAccountCash,
 } from '../services/transactionImport.service';
-import { LEDGER_DEPENDENT_KEYS } from './useBrokerageAccounts';
+import { invalidateLedgerReadings } from './useBrokerageAccounts';
 
 export const IMPORT_QUERY_KEYS = Object.freeze({
   format: ['transaction-import', 'format'],
@@ -46,9 +46,8 @@ export function useImportCommit(accountId) {
   return useMutation({
     mutationFn: payload => commitImport(accountId, payload),
     onSuccess: () => {
-      for (const queryKey of [...LEDGER_DEPENDENT_KEYS, IMPORT_QUERY_KEYS.stagedTransfers]) {
-        queryClient.invalidateQueries({ queryKey });
-      }
+      invalidateLedgerReadings(queryClient);
+      queryClient.invalidateQueries({ queryKey: IMPORT_QUERY_KEYS.stagedTransfers });
     },
   });
 }

@@ -1,4 +1,6 @@
+const mongoose = require('mongoose');
 const RebalanceRecord = require('../../models/rebalanceRecord');
+const { businessError } = require('../transactionImport/common');
 
 async function createRecord(portfolioId, mode, suggestions, metadata = {}) {
   return new RebalanceRecord({
@@ -10,16 +12,35 @@ async function createRecord(portfolioId, mode, suggestions, metadata = {}) {
   }).save();
 }
 
-function updateStatus(recordId, status, fields = {}) {
-  return RebalanceRecord.findByIdAndUpdate(
-    recordId,
-    { status, ...fields },
-    { new: true, runValidators: true }
-  );
+/** 条件更新单条记录的状态；条件不满足时由 reject(record) 说明原因。 */
+async function transition(recordId, filter, $set, reject) {
+  if (!mongoose.Types.ObjectId.isValid(recordId)) {
+    throw businessError(400, 'INVALID_REBALANCE_RECORD_ID', '再平衡记录 id 无效');
+  }
+  const updated = await RebalanceRecord.findOneAndUpdate({ _id: recordId, ...filter }, { $set }, { new: true }).lean();
+  if (updated) return updated;
+  const record = await RebalanceRecord.findById(recordId).lean();
+  if (!record) throw businessError(404, 'REBALANCE_RECORD_NOT_FOUND', '再平衡记录不存在');
+  throw reject(record);
 }
 
-function getRecord(recordId) {
-  return RebalanceRecord.findById(recordId);
+/**
+ * 标记为已调仓：只改记录状态，不写任何流水（成交由用户在券商账户中录入或导入）。
+ * 时间间隔阈值与「上次再平衡」以最近一条 EXECUTED 记录的 executedAt 计。
+ */
+function markAdjusted(recordId) {
+  return transition(recordId, { status: 'PENDING' }, { status: 'EXECUTED', executedAt: new Date() },
+    () => businessError(409, 'REBALANCE_RECORD_NOT_PENDING', '只有待确认的建议可以标记为已调仓，请刷新后查看当前状态'));
+}
+
+/** 取消标记。停用前由系统写过交易的历史执行记录不可取消：它们对应真实存在的流水。 */
+function unmarkAdjusted(recordId) {
+  return transition(
+    recordId, { status: 'EXECUTED', 'executedTransactionIds.0': { $exists: false } }, { status: 'PENDING', executedAt: null },
+    record => (record.status === 'EXECUTED'
+      ? businessError(409, 'REBALANCE_RECORD_HAS_TRADES', '该记录已有对应的交易流水，不能取消标记')
+      : businessError(409, 'REBALANCE_RECORD_NOT_MARKED', '该记录没有标记为已调仓'))
+  );
 }
 
 async function getHistory(portfolioId, page = 1, pageSize = 20) {
@@ -35,4 +56,4 @@ async function getHistory(portfolioId, page = 1, pageSize = 20) {
   return { total, data };
 }
 
-module.exports = { createRecord, updateStatus, getRecord, getHistory };
+module.exports = { createRecord, markAdjusted, unmarkAdjusted, getHistory };
