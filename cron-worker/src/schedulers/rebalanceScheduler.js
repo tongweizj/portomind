@@ -22,7 +22,7 @@
 //
 // 不变量：AUTO 再平衡**只生成建议 + 提醒，永不自动交易**（执行仍只由 MANUAL 端点触发）。
 
-const { createCronScheduler, resolveTimezone } = require('./cronScheduler');
+const { createCronScheduler, resolveTimezone, skipWhileLedgerFrozen } = require('./cronScheduler');
 const { taskLogger } = require('@portomind/shared/config/logger');
 const { runTrackedTask } = require('@portomind/shared/services/taskRunner');
 const TaskRun = require('@portomind/shared/models/taskRun');
@@ -64,6 +64,10 @@ async function runRebalanceCheck({
   timezone = resolveTimezone(),
   trigger = 'SCHEDULED'
 } = {}) {
+  const emptySummary = { taskName: 'rebalance-check', totalCount: 0, dueCount: 0, skippedCount: 0, failureCount: 0, failures: [] };
+  const skipped = await skipWhileLedgerFrozen('rebalance-check');
+  if (skipped) return { ...emptySummary, ...skipped };
+
   const periodKey = marketDate(now, timezone);
   let summary = null;
   let perPortfolio = [];
@@ -231,12 +235,7 @@ async function runRebalanceCheck({
 
   if (parent.status === 'SKIPPED') {
     return {
-      taskName: 'rebalance-check',
-      totalCount: 0,
-      dueCount: 0,
-      skippedCount: 0,
-      failureCount: 0,
-      failures: [],
+      ...emptySummary,
       status: parent.status,
       reason: parent.reason,
       skipPersisted: parent.skipPersisted

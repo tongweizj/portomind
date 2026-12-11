@@ -151,6 +151,7 @@ CN 定时批次只写入日期与批次目标日相符的场外基金净值。�
 | `PARTIAL` | 存在失败项（资产级 / 汇率级） | 看 `failures[]`（`item/category/provider/retryable/message`） |
 | `FAILED` | 任务级异常（未捕获）；或任务通过 `startTrackedTask` 的 `resolveStatus` 钩子显式判定（目前仅 `asset-history-backfill-batch` 全部资产失败，见 §5.5 result 契约） | 异常：看任务日志；钩子判定：看 `result` 与 `failures[]` |
 | `SKIPPED` | `runTrackedTask` 的**返回值**（已在跑 / 重复 runKey）；**不写入 `taskruns`** | 无需处理；事件见 `taskskips`（§5.5） |
+| `SKIPPED` + `LEDGER_WRITE_FROZEN` | 账本迁移冻结期间，`skipWhileLedgerFrozen`（`cronScheduler.js`）在建立 TaskRun 之前返回，不占用当日 `runKey`。新增会写账本派生记录的调度器须同样调用它 | 放行后按需手动触发 |
 
 > `taskruns.status` 的 schema 枚举仍只有 `RUNNING / SUCCEEDED / PARTIAL / FAILED`；TASK-057 **不新增 SKIPPED 状态**。监控与告警如何解读这些状态，见 [运维手册 §7](../ops/CRON_WORKER_OPS.md#7-监控与巡检)。
 
