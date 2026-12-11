@@ -1,11 +1,11 @@
-// 整批确认（代码审查 T5 自 index.js 拆出）：在导入锁内重算预览并核对 token / 指纹，写入第 1 批。
+// 整批确认（代码审查 T5 自 index.js 拆出）：在账户锁内重算预览并核对 token / 指纹，写入第 1 批。
 // 原子性（锁、pending 写入、一次翻转、回滚）由 commit.js 的 runAtomicCommit 负责。
 
-const sourceAccounts = require('./sourceAccount.service');
-const { runAtomicCommit, sourceLockKey } = require('./commit');
+const { runAtomicCommit } = require('./commit');
 const transfers = require('./transfers');
 const { businessError } = require('./common');
 const { validateInput } = require('./input');
+const { assertAccountScope } = require('./account');
 const { computePreview } = require('./preview');
 
 // 新增与更新共用的导入字段（来源追溯 + 规范化成交值）。
@@ -52,34 +52,24 @@ function importedFields(preview, row, { sourceAccountId, importBatchId }) {
 }
 
 /**
- * 确认导入：在 ImportBatch 锁内重算预览并核对 token / 指纹，然后整批写入第 1 批。
+ * 确认导入到 accountId：在账户锁内重算预览并核对 token / 指纹，然后整批写入第 1 批。
+ * 报表标识无法自动核对时，input.confirmedAccountId 须等于该账户（用户已核对并确认）。
  */
-async function commitImport(input) {
+async function commitImport(accountId, input) {
   if (!input || typeof input.previewToken !== 'string' || typeof input.ledgerFingerprint !== 'string') {
     throw businessError(400, 'PREVIEW_REQUIRED', 'previewToken and ledgerFingerprint are required; preview first');
   }
   validateInput(input);
-  // TASK-099：先做一次只读预演，取得需要一并加锁的对端组合（暂存一端所在组合）；锁内重算后再核对
-  const rehearsal = await computePreview(input);
-  const lockPortfolioIds = rehearsal.transferPlan.lockPortfolioIds;
-  // TASK-118：会写入的账户账本（本账户 + 暂存对端所在账户）；新建的账户由 commit.js 落库后补取
-  const ledgerAccountIds = preview => [...new Set([
-    preview.resolvedSource.existing?._id,
-    ...preview.transferPlan.partnerWrites.map(write => write.leg.sourceAccountId)
-  ].filter(Boolean).map(String))];
-  const lockAccountIds = ledgerAccountIds(rehearsal);
+  assertAccountScope(input, accountId);
+  // 先做一次只读预演，取得需要一并加锁的账户（本账户 + 暂存对端所在账户）；锁内重算后再核对
+  const rehearsal = await computePreview(accountId, input);
+  const lockAccountIds = [rehearsal.accountId, ...rehearsal.transferPlan.counterpartAccountIds];
   return runAtomicCommit({
-    portfolioId: input.portfolioId,
+    accountId: rehearsal.accountId,
     lockAccountIds,
-    extraLockPortfolioIds: lockPortfolioIds,
-    extraLockKeys: [sourceLockKey(rehearsal.sourceKey)],
     async prepare() {
-      const preview = await computePreview(input);
-      if (preview.sourceKey !== rehearsal.sourceKey) {
-        throw businessError(409, 'PREVIEW_STALE', '来源账户已变化，请重新预览并确认', { reason: 'INPUT_CHANGED' });
-      }
-      if (preview.transferPlan.lockPortfolioIds.some(id => !lockPortfolioIds.includes(id)) ||
-          ledgerAccountIds(preview).some(id => !lockAccountIds.includes(id))) {
+      const preview = await computePreview(accountId, input);
+      if (preview.transferPlan.counterpartAccountIds.some(id => !lockAccountIds.includes(id))) {
         throw businessError(409, 'PREVIEW_STALE', '划转对端已变化，请重新预览并确认', { reason: 'LEDGER_CHANGED' });
       }
       if (preview.previewToken !== input.previewToken) {
@@ -91,10 +81,10 @@ async function commitImport(input) {
       if (preview.blocking) {
         throw businessError(422, 'IMPORT_BLOCKED', '存在错误或未解决的待核对行，整批未写入', { blockingReasons: preview.blockingReasons });
       }
+      if (preview.accountCheck.requiresConfirmation && input.confirmedAccountId === undefined) {
+        throw businessError(422, 'ACCOUNT_CONFIRMATION_REQUIRED', `${preview.accountCheck.reason}，确认后再导入`);
+      }
       return preview;
-    },
-    async ensureSource(preview) {
-      return sourceAccounts.ensureSourceAccount(preview.resolvedSource, input.portfolioId);
     },
     buildDocuments(preview, ctx) {
       const batch = new Set(preview.batches[0].rowKeys);
@@ -102,14 +92,13 @@ async function commitImport(input) {
       const docs = rows.map(row => ({
         rowKey: row.rowKey,
         doc: {
-          portfolioId: input.portfolioId,
           ...importedFields(preview, row, ctx),
-          ...(row.transferWrite ? transfers.transferFieldsOfRow(row, ctx) : {}),
+          ...(row.transferWrite ? transfers.transferFieldsOfRow(row) : {}),
           notes: row.candidate.notes || undefined,
           status: 'pending'
         }
       }));
-      // TASK-099：暂存对端与本行同一次确认写入各自组合
+      // TASK-099：暂存对端与本行同一次确认写入各自账户
       const partners = preview.transferPlan.partnerWrites
         .filter(write => batch.has(write.rowKey))
         .map(write => ({ rowKey: write.rowKey, counterpart: true, doc: transfers.partnerDocument(write, ctx) }));
@@ -127,7 +116,7 @@ async function commitImport(input) {
         .filter(row => batch.has(row.rowKey) && row.disposition === 'stage')
         .map(row => ({ rowKey: row.rowKey, doc: transfers.stagedLegDocument(row, preview, ctx) }));
     },
-    // 更新（#95）：确认后改写目标旧流水；不覆盖手工备注（notes）与组合归属。
+    // 更新（#95）：确认后改写目标旧流水；不覆盖手工备注（notes）与历史组合字段。
     buildUpdates(preview, ctx) {
       const batch = new Set(preview.batches[0].rowKeys);
       return preview.rows

@@ -13,8 +13,10 @@ const assert = require('node:assert/strict');
 const app = require('../../app');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
 const { installImportWorld } = require('../helpers/importWorld');
+const { completeAccount, importPath, commitBody } = require('../helpers/accountImport');
 const marketData = require('@portomind/shared/services/marketData.service');
 
+const ACCOUNT = '64b000000000000000000d01';
 const PORTFOLIO = '64b000000000000000000a01';
 
 let server;
@@ -63,7 +65,7 @@ const SAMPLE = csv([
 ]);
 
 const ASSET = (id, symbol, market, currency, name) => ({ _id: `64b000000000000000000b${id}`, symbol, name, type: 'stock', market, currency, active: true });
-// A（RILL.TO）已在本组合持有 → 候选；B（ORCA.TO）只能通过资产搜索选到
+// A（RILL.TO）已在本账户持有 → 候选；B（ORCA.TO）只能通过资产搜索选到
 const A = ASSET('11', 'RILL.TO', 'CA', 'CAD', '合成标的 A');
 const B = ASSET('12', 'ORCA.TO', 'CA', 'CAD', '合成标的 B');
 
@@ -73,23 +75,23 @@ const SEED = csv([
   { source_row: '9', external_id: 'A-SEED', symbol: 'RILL', market: 'CA', trade_date: '2026-01-02' }
 ]);
 
-/** 内存世界 + 已有账本（U01 单价 10、S01、持有 A），返回来源账户引用。hooks 按引用读取，可在种子写入后再注入故障。 */
+/** 内存世界 + 已有账本（U01 单价 10、S01、持有 A），返回账户引用。hooks 按引用读取，可在种子写入后再注入故障。 */
 async function freshWorld(t, hooks = {}) {
   const world = installImportWorld(t, {
     portfolios: [{ _id: PORTFOLIO, name: '合成组合', currency: 'CAD' }],
-    assets: [ASSET('01', 'PINE.TO', 'CA', 'CAD', '合成已有标的'), A, B]
+    assets: [ASSET('01', 'PINE.TO', 'CA', 'CAD', '合成已有标的'), A, B],
+    sourceAccounts: [completeAccount(ACCOUNT, { alias: '合成测试账户', portfolioId: PORTFOLIO })]
   }, hooks);
   t.mock.method(marketData, 'getLatestPrices', async () => ({}));
-  const seed = { portfolioId: PORTFOLIO, format: 'standard', file: { name: 'seed.csv', content: SEED }, sourceAccount: { broker: 'other', alias: '合成测试账户' } };
+  const seed = { format: 'standard', file: { name: 'seed.csv', content: SEED } };
   const seeded = await preview(seed);
-  const commit = await call('POST', '/api/transactions/import/commit', { ...seed, previewToken: seeded.previewToken, ledgerFingerprint: seeded.ledgerFingerprint });
+  const commit = await call('POST', importPath(ACCOUNT, 'commit'), commitBody(ACCOUNT, seed, seeded));
   assert.equal(commit.status, 201, JSON.stringify(commit.body));
   return { world, sourceAccount: { id: commit.body.data.sourceAccountId } };
 }
 
 function body(overrides = {}) {
   return {
-    portfolioId: PORTFOLIO,
     format: 'standard',
     file: { name: 'sample.csv', content: SAMPLE },
     ...overrides
@@ -97,7 +99,7 @@ function body(overrides = {}) {
 }
 
 async function preview(input) {
-  const response = await call('POST', '/api/transactions/import/preview', input);
+  const response = await call('POST', importPath(ACCOUNT, 'preview'), input);
   assert.equal(response.status, 200, JSON.stringify(response.body));
   return response.body.data;
 }
@@ -338,7 +340,7 @@ test('共用数据：分步解决标的后逐次重新预览；改选 B 后旧�
 
   // AC-05 第 1 步：改选 B 后，A 的预览不能用于提交
   const withB = body({ sourceAccount, symbolMap: { [internalKey]: B.symbol }, resolutions });
-  const stale = await call('POST', '/api/transactions/import/commit', { ...withB, previewToken: step3.previewToken, ledgerFingerprint: step3.ledgerFingerprint });
+  const stale = await call('POST', importPath(ACCOUNT, 'commit'), commitBody(ACCOUNT, withB, step3));
   assert.equal(stale.status, 409);
   assert.deepEqual([stale.body.code, stale.body.details?.reason], ['PREVIEW_STALE', 'INPUT_CHANGED']);
   assert.deepEqual(ledgerSnapshot(world), before, '被拒的提交不写账本');
@@ -347,7 +349,7 @@ test('共用数据：分步解决标的后逐次重新预览；改选 B 后旧�
   const latest = await preview(withB);
   assert.equal(rowsByExternalId(latest).N03.candidate.symbol, B.symbol);
   assert.deepEqual([latest.counts.add, latest.counts.update, latest.counts.skip], [4, 1, 1]);
-  const commit = await call('POST', '/api/transactions/import/commit', { ...withB, previewToken: latest.previewToken, ledgerFingerprint: latest.ledgerFingerprint });
+  const commit = await call('POST', importPath(ACCOUNT, 'commit'), commitBody(ACCOUNT, withB, latest));
   assert.equal(commit.status, 201, JSON.stringify(commit.body));
   assert.deepEqual([commit.body.data.added, commit.body.data.updated, commit.body.data.skipped], [4, 1, 1]);
 
@@ -371,7 +373,7 @@ test('提交中断：最新预览可确认但写入在翻转前中断 → 无新
   assert.equal(data.blocking, false);
 
   hooks.beforeFlip = async () => { throw new Error('simulated crash'); };
-  const commit = await call('POST', '/api/transactions/import/commit', { ...input, previewToken: data.previewToken, ledgerFingerprint: data.ledgerFingerprint });
+  const commit = await call('POST', importPath(ACCOUNT, 'commit'), commitBody(ACCOUNT, input, data));
   assert.equal(commit.status, 500);
   assert.deepEqual(world.transactions.map(tx => [String(tx._id), tx.source?.externalId, tx.price, tx.status]),
     before.map(tx => [String(tx._id), tx.source?.externalId, tx.price, tx.status]));

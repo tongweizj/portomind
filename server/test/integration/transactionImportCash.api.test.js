@@ -12,6 +12,7 @@ const assert = require('node:assert/strict');
 const app = require('../../app');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
 const { installImportWorld } = require('../helpers/importWorld');
+const { completeAccount, importPath, commitBody } = require('../helpers/accountImport');
 const marketData = require('@portomind/shared/services/marketData.service');
 
 const PORTFOLIO_A = '64b000000000000000000c01';
@@ -64,7 +65,7 @@ function freshWorld(t, extra = {}) {
       { _id: '64b000000000000000000e01', symbol: 'VTI.US', type: 'etf', market: 'US', currency: 'USD', active: true },
       { _id: '64b000000000000000000e02', symbol: 'XEQT.TO', type: 'etf', market: 'CA', currency: 'CAD', active: true }
     ],
-    sourceAccounts: [{ _id: SOURCE_ID, broker: 'other', alias: '合成现金账户', portfolioIds: [PORTFOLIO_A] }],
+    sourceAccounts: [completeAccount(SOURCE_ID, { alias: '合成现金账户', accountNumber: 'SYN00001', portfolioId: PORTFOLIO_A })],
     ...extra
   });
   t.mock.method(marketData, 'getLatestPrices', async () => ({}));
@@ -73,38 +74,34 @@ function freshWorld(t, extra = {}) {
 
 function body(content, overrides = {}) {
   return {
-    portfolioId: PORTFOLIO_A,
     format: 'standard',
     file: { name: 'synthetic-cash.csv', content },
-    sourceAccount: { id: SOURCE_ID },
     ...overrides
   };
 }
 
 async function preview(input) {
-  const response = await call('POST', '/api/transactions/import/preview', input);
+  const response = await call('POST', importPath(SOURCE_ID, 'preview'), input);
   assert.equal(response.status, 200, JSON.stringify(response.body));
   return response.body.data;
 }
 
 async function previewAndCommit(input) {
   const data = await preview(input);
-  const commit = await call('POST', '/api/transactions/import/commit', {
-    ...input, previewToken: data.previewToken, ledgerFingerprint: data.ledgerFingerprint
-  });
+  const commit = await call('POST', importPath(SOURCE_ID, 'commit'), commitBody(SOURCE_ID, input, data));
   return { preview: data, commit };
 }
 
 async function ledger() {
-  const list = await call('GET', `/api/portfolios/${PORTFOLIO_A}/transactions`);
+  const list = await call('GET', `/api/source-accounts/${SOURCE_ID}/transactions`);
   assert.equal(list.status, 200, JSON.stringify(list.body));
   return list.body.data;
 }
 
 async function positions() {
-  const response = await call('GET', `/api/portfolios/${PORTFOLIO_A}/stats/positions`);
+  const response = await call('GET', `/api/source-accounts/${SOURCE_ID}/positions`);
   assert.equal(response.status, 200, JSON.stringify(response.body));
-  return response.body.data;
+  return response.body.data.positions;
 }
 
 test('逐笔入账现金分红、税款、利息、现金划转与独立费用：回读实际现金币种与来源，现金分红不改变持仓', async (t) => {

@@ -19,7 +19,7 @@ import {
 
 export const BROKERAGE_ACCOUNTS_KEY = ['source-accounts'];
 
-/** 全部券商账户（列表页、导入页选择、交易表来源列、现金核对共用） */
+/** 全部券商账户（列表页、交易表来源列、现金核对共用） */
 export function useBrokerageAccounts() {
   return useQuery({ queryKey: BROKERAGE_ACCOUNTS_KEY, queryFn: listBrokerageAccounts, staleTime: 1000 * 60, retry: 1 });
 }
@@ -90,13 +90,15 @@ export function useAccountCash(accountId) {
   return useQuery(ledgerQuery(accountId, ['cash'], () => getAccountCash(accountId)));
 }
 
+/** 账户账本写入后须失效的查询：成对流水会改动另一个账户，按全部账户失效；组合与家庭页的流水列表一并刷新 */
+export const LEDGER_DEPENDENT_KEYS = [BROKERAGE_ACCOUNTS_KEY, ['portfolio-transactions'], ['portfolios-summary'], ['family-summary']];
+
 function useLedgerMutation(mutationFn) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
-    // 成对流水会改动另一个账户，按全部账户失效；组合与家庭页的流水列表一并刷新
     onSuccess: () => {
-      for (const queryKey of [BROKERAGE_ACCOUNTS_KEY, ['portfolio-transactions'], ['portfolios-summary'], ['family-summary']]) {
+      for (const queryKey of LEDGER_DEPENDENT_KEYS) {
         queryClient.invalidateQueries({ queryKey });
       }
     },
