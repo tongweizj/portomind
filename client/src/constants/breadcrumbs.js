@@ -60,8 +60,9 @@ export function resolveBreadcrumb(pathname, entityLabel) {
   if (section === 'brokerage-accounts') {
     if (!second) return crumb('券商账户', [FAMILY_CHANNEL]);
     if (second === 'new') return crumb('新建券商账户', [FAMILY_CHANNEL, ACCOUNT_LIST]);
-    if (third === 'edit' || third === 'transactions') {
-      return crumb(third === 'edit' ? '编辑券商账户' : ACCOUNT_TX_TITLES[fourth] || '流水', [
+    const title = { edit: '编辑券商账户', transactions: ACCOUNT_TX_TITLES[fourth] || '流水', transfers: '证券划转' }[third];
+    if (title) {
+      return crumb(title, [
         FAMILY_CHANNEL, ACCOUNT_LIST, [ROUTES.BROKERAGE_ACCOUNT_DETAIL(second), entityLabel || '账户详情'],
       ]);
     }

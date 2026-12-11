@@ -17,6 +17,7 @@ import AssetDetail from './pages/Asset/AssetDetail';
 import AssetForm from './pages/Asset/AssetForm';
 import AssetList from './pages/Asset/AssetList';
 import AccountTransactionForm from './pages/BrokerageAccount/AccountTransactionForm';
+import AccountTransferForm from './pages/BrokerageAccount/AccountTransferForm';
 import BrokerageAccountDetail from './pages/BrokerageAccount/BrokerageAccountDetail';
 import BrokerageAccountForm from './pages/BrokerageAccount/BrokerageAccountForm';
 import BrokerageAccountList from './pages/BrokerageAccount/BrokerageAccountList';
@@ -98,6 +99,7 @@ export default function AppRouter() {
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TX_NEW} element={<AccountTransactionForm />} />
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TX_EDIT} element={<AccountTransactionForm />} />
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TX_IMPORT} element={<ImportTransactions />} />
+              <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TRANSFER_NEW} element={<AccountTransferForm />} />
 
               <Route path="/logs" element={<LogViewer />} />
 

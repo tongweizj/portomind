@@ -44,7 +44,7 @@ export const TRANSACTION_ACTION_LABELS = Object.freeze(
 
 /**
  * 手动录入 / 编辑开放的动作。必须与 shared/constants/transaction.constants.js 的 MANUAL_ACTIONS 同步。
- * 其余动作（现金类、换汇、划转、拆股）只经导入写入：界面不提供「编辑」（Human 决定 10），可删除后重新导入。
+ * 其余动作（现金类、换汇、划转、拆股）经导入或账户内「证券划转」写入：界面不提供「编辑」（Human 决定 10），可删除后重新录入。
  */
 export const MANUAL_TRANSACTION_ACTIONS = Object.freeze(['buy', 'sell', 'div_cash', 'div_reinvest']);
 
@@ -53,6 +53,11 @@ export const MANUAL_TRANSACTION_ACTIONS = Object.freeze(['buy', 'sell', 'div_cas
  * 必须与 shared/constants/transaction.constants.js 的 PAIRED_ACTIONS + TRANSFER_ACTIONS 同步。
  */
 export const PAIRED_LEG_ACTIONS = Object.freeze(['fx', 'transfer_out', 'transfer_in']);
+
+/** 划转承接成本的来源（取值见服务端 Transaction.carryCostSource）；导入配对与账户内划转共用。 */
+export const TRANSFER_COST_SOURCE_LABELS = Object.freeze({
+  carried: '承接转出成本', report: '报表给出', fx: '按换算依据折算', user: '用户补填',
+});
 
 /**
  * 流水导入来源券商（TASK-094）。取值必须与 shared/constants/import.constants.js 的
