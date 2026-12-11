@@ -2,6 +2,7 @@
 // 提醒事件（PRD §4.4.4）：触发记录，不可删除（审计），可标记已读/忽略。
 // 冗余 portfolioId/symbol 便于筛选与前端跳转；ruleId 可空（再平衡通知无对应规则）。
 const mongoose = require('mongoose');
+const { ledgerWriteGuard } = require('./ledgerWriteGuard');
 
 const AlertEventSchema = new mongoose.Schema({
   ruleId: {
@@ -38,5 +39,7 @@ const AlertEventSchema = new mongoose.Schema({
 AlertEventSchema.index({ status: 1, triggeredAt: -1 });
 AlertEventSchema.index({ ruleId: 1, triggeredAt: -1 });
 AlertEventSchema.index({ portfolioId: 1, status: 1 });
+
+AlertEventSchema.plugin(ledgerWriteGuard);
 
 module.exports = mongoose.model('AlertEvent', AlertEventSchema);

@@ -12,6 +12,7 @@
 
 const AlertRule = require('../models/alertRule');
 const AlertEvent = require('../models/alertEvent');
+const { assertLedgerOpen } = require('../models/ledgerWriteGuard');
 const Portfolio = require('../models/portfolio');
 const Price = require('../models/price');
 const RebalanceRecord = require('../models/rebalanceRecord');
@@ -194,6 +195,8 @@ async function computeDrift(portfolioId) {
  * @returns {Promise<{evaluated:number, created:number, archived:number, failed:number}>}
  */
 async function evaluateAll({ now = new Date() } = {}) {
+  // 账本迁移期间持仓读数不完整：整批不评估，而不是逐条规则失败
+  await assertLedgerOpen();
   const rules = await AlertRule.find({ active: true }).lean();
   const stats = { evaluated: rules.length, created: 0, archived: 0, failed: 0 };
 
