@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { ledgerWriteGuard } = require('./ledgerWriteGuard');
 
 // 导入批次（TASK-094）：应用层整批提交的补偿记录（单机 MongoDB 无多文档事务）。
 // 不是长期导入历史（Spec #93 Out of Scope）；仅用于故障回滚与「当次结果」。
@@ -37,5 +38,7 @@ ImportBatchSchema.index(
 );
 ImportBatchSchema.index({ portfolioId: 1, createdAt: -1 });
 ImportBatchSchema.index({ sourceAccountId: 1, status: 1 });
+
+ImportBatchSchema.plugin(ledgerWriteGuard, { duringDrain: true });
 
 module.exports = mongoose.model('ImportBatch', ImportBatchSchema);
