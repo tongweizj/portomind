@@ -63,7 +63,7 @@ exports.getTransactionById = async (req, res, next) => {
 // TASK-118：账本改由券商账户承载，按组合写流水的旧入口停写；写入见 /api/source-accounts/:id/transactions。
 exports.writeRetired = (req, res) => failure(
   req, res, 410,
-  '按组合新增、修改、删除流水的入口已停用，请到流水所属的券商账户中操作',
+  '按组合新增、修改、删除、导入流水的入口已停用，请到流水所属的券商账户中操作',
   undefined,
   { code: 'PORTFOLIO_WRITE_RETIRED' }
 );

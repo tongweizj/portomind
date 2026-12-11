@@ -99,12 +99,13 @@ app.use(cors({
 }));
 app.use(cookieParser());
 // TASK-094：流水导入以 JSON 携带完整报表内容（500 行确认 / 完整预览），默认 100kb 不够；
-// 只对 /api/transactions/import 放宽到 2mb，其余路由保持默认上限。生产 nginx 需同步 client_max_body_size。
+// 只对账户导入入口（及已停用的旧入口，使其仍能回 410）放宽到 2mb，其余路由保持默认上限。生产 nginx 需同步 client_max_body_size。
 const IMPORT_BODY_LIMIT = '2mb';
 const importJsonParser = bodyParser.json({ limit: IMPORT_BODY_LIMIT });
 const defaultJsonParser = bodyParser.json();
+const IMPORT_PATH = /^\/api\/(source-accounts\/[^/]+|transactions)\/import\//i;
 app.use((req, res, next) => (
-  req.path.startsWith('/api/transactions/import') ? importJsonParser : defaultJsonParser
+  IMPORT_PATH.test(req.path) ? importJsonParser : defaultJsonParser
 )(req, res, next));
 // 不挂 urlencoded：FS §8 要求「仅接受 application/json」（同时消除表单类 CSRF 面）。
 
