@@ -43,6 +43,12 @@ function unmarkAdjusted(recordId) {
   );
 }
 
+/** 最近一次调仓时间：已调仓记录中 executedAt 最新者；没有则为 null。 */
+async function getLastExecutedAt(portfolioId) {
+  const record = await RebalanceRecord.findOne({ portfolioId, status: 'EXECUTED' }).sort({ executedAt: -1, timestamp: -1 }).lean();
+  return record?.executedAt || record?.timestamp || null;
+}
+
 async function getHistory(portfolioId, page = 1, pageSize = 20) {
   const skip = (page - 1) * pageSize;
   const [total, data] = await Promise.all([
@@ -56,4 +62,4 @@ async function getHistory(portfolioId, page = 1, pageSize = 20) {
   return { total, data };
 }
 
-module.exports = { createRecord, markAdjusted, unmarkAdjusted, getHistory };
+module.exports = { createRecord, markAdjusted, unmarkAdjusted, getLastExecutedAt, getHistory };
