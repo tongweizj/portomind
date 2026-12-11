@@ -12,6 +12,7 @@ const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const ImportBatch = require('@portomind/shared/models/importBatch');
 const TransferLeg = require('@portomind/shared/models/transferLeg');
 const LedgerLock = require('@portomind/shared/models/ledgerLock');
+const LedgerWriteBoundary = require('@portomind/shared/models/ledgerWriteBoundary');
 
 let sequence = 0;
 function nextId() {
@@ -283,6 +284,8 @@ function installImportWorld(t, world = {}, hooks = {}) {
   });
 
   // 账户账本锁：_id 唯一 + 条件更新接管（真实并发由 scripts/verify-account-ledger.cjs 验证）
+  // 写入边界默认开放；冻结行为见 ledgerWriteBoundary.api.test.js
+  t.mock.method(LedgerWriteBoundary, 'findById', () => single(() => null));
   t.mock.method(LedgerLock, 'create', async (doc) => {
     if (ledgerLocks.some(item => item._id === doc._id)) throw duplicateKeyError();
     ledgerLocks.push({ ...doc });

@@ -1,6 +1,7 @@
 // server/models/rebalanceRecord.js
 
 const mongoose = require('mongoose');
+const { ledgerWriteGuard } = require('./ledgerWriteGuard');
 const { Schema, model, Types } = mongoose;
 
 /**
@@ -55,5 +56,7 @@ const RebalanceRecordSchema = new Schema({
   executedAt: { type: Date, default: null },
   revokedAt: { type: Date, default: null }
 }, { timestamps: true, versionKey: false });
+
+RebalanceRecordSchema.plugin(ledgerWriteGuard);
 
 module.exports = model('RebalanceRecord', RebalanceRecordSchema);
