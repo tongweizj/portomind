@@ -4,6 +4,7 @@ import { useParams } from 'react-router';
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { EmptyState, ErrorState, LoadingState } from '../../components/DataState';
 import { invalidateLedgerReadings } from '../../hooks/useBrokerageAccounts';
+import { usePortfolioOverview } from '../../hooks/usePortfolioMembers';
 import { getApiErrorMessage } from '../../services/api.client';
 import { getActualRatios } from '../../services/portfolio.service';
 import {
@@ -15,13 +16,14 @@ import {
 import { RebalanceTabContext } from './rebalanceTabContext';
 import { DataTable } from '../DataTable';
 import { TRANSACTION_ACTION_LABELS } from '../../constants/enums';
+import { lastRebalanceDateStr } from '../../utils/priceDisplay';
 import PortfolioAccountGuide from '../brokerageAccount/PortfolioAccountGuide';
 import { Banner, Button, Card, Input } from '../ui';
 
 export default function RebalanceSuggester() {
   const { id } = useParams();
   const { switchSubTab } = useContext(RebalanceTabContext);
-  const [lastRun, setLastRun] = useState(null);
+  const { data: overview } = usePortfolioOverview(id);
   const [actualRatios, setActualRatios] = useState([]);
   const [suggestions, setSuggestions] = useState([]);
   const [recordId, setRecordId] = useState('');
@@ -44,7 +46,6 @@ export default function RebalanceSuggester() {
     Promise.all([getHistory(id, { page: 1, pageSize: 20 }), getActualRatios(id)])
       .then(([history, ratios]) => {
         if (!active) return;
-        setLastRun(history.data.find(record => record.status === 'EXECUTED') || null);
         const pending = history.data.find(record => record.status === 'PENDING');
         if (pending) {
           setRecordId(pending._id);
@@ -111,7 +112,7 @@ export default function RebalanceSuggester() {
       <h2 className="text-xl font-semibold">再平衡建议</h2>
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-sm text-gray-600">
-          最近调仓：{lastRun ? String(lastRun.executedAt || lastRun.timestamp).slice(0, 10) : '暂无记录'}
+          最近调仓：{overview ? lastRebalanceDateStr(overview.lastExecutedAt) ?? '暂无记录' : '—'}
         </span>
         <Button variant="primary" onClick={handleCheck} disabled={Boolean(action)}>
           {action === 'check' ? '检查中…' : '检查再平衡'}
