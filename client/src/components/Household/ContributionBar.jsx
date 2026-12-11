@@ -12,7 +12,7 @@ const BAR_COLORS = chartPalette;
 const INCOMPLETE_CHIP = colors.borderStrong;
 
 // AC14 / OD-3：口径说明**恒显示**（不随「显示已归档」开关变化）。
-const SCOPE_NOTE = '分桶与占比仅含未归档组合；已归档组合需在下方卡片中单独查看。';
+const SCOPE_NOTE = '按账户当前归属合计：未加入组合的账户列为「未分配账户」，已归档组合只要仍有成员账户也计入。';
 
 export default function ContributionBar({ contributions }) {
   const navigate = useNavigate();
@@ -64,8 +64,9 @@ export default function ContributionBar({ contributions }) {
               <li key={String(contribution.portfolioId)}>
                 <button
                   type="button"
+                  disabled={!contribution.portfolioId}
                   onClick={() => navigate(ROUTES.PORTFOLIO_TAB(contribution.portfolioId, 'positions'))}
-                  className="flex items-center gap-1.5 text-xs text-gray-600 hover:text-gray-900"
+                  className="flex items-center gap-1.5 text-xs text-gray-600 enabled:hover:text-gray-900"
                 >
                   <span
                     className="inline-block h-2 w-2 rounded-sm"
