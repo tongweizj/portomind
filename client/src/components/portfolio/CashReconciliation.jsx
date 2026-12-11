@@ -28,7 +28,6 @@ const ITEM_COLUMNS = [
     ),
   },
   { key: 'tradeDate', title: '成交 / 活动日', nowrap: true },
-  { key: 'portfolio', title: '组合', render: item => item.portfolioName ?? item.portfolioId ?? '—' },
   { key: 'action', title: '类型', render: item => `${TRANSACTION_ACTION_LABELS[item.action] ?? item.action}${item.symbol ? ` · ${item.symbol}` : ''}` },
   { key: 'cashAmount', title: '金额', align: 'right', render: item => money(item.cashAmount) },
   {
@@ -65,11 +64,6 @@ function CurrencyResult({ entry }) {
             <li key={item.code}>{item.reason}{item.count ? `（${item.count}）` : ''}{item.difference !== undefined ? `：${money(item.difference)}` : ''}</li>
           ))}
         </ul>
-      )}
-      {entry.portfolios.length > 0 && (
-        <div className="text-xs" style={{ color: colors.textSecondary }}>
-          {entry.portfolios.map(item => `${item.portfolioName ?? item.portfolioId ?? '未记录组合'}：${money(item.knownChange)}（${item.count} 笔）`).join('；')}
-        </div>
       )}
       {(entry.items.length > 0 || entry.unknownSettlement.length > 0 || entry.incomplete.length > 0) && (
         <DataTable

@@ -19,6 +19,15 @@ function nextId() {
   return crypto.createHash('sha1').update(`import-world-${sequence}`).digest('hex').slice(0, 24);
 }
 
+/** 深拷贝；ObjectId 存为十六进制字符串（structuredClone 会丢掉其原型，无法再比较）。 */
+function clone(value) {
+  if (Array.isArray(value)) return value.map(clone);
+  if (!value || typeof value !== 'object') return value;
+  if (/^objectid$/i.test(value._bsontype)) return String(value);
+  if (value instanceof Date) return new Date(value);
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clone(item)]));
+}
+
 function readPath(doc, path) {
   return path.split('.').reduce((value, key) => (value == null ? undefined : value[key]), doc);
 }
@@ -53,7 +62,7 @@ function query(compute) {
     sort() { return chain; },
     skip() { return chain; },
     limit() { return chain; },
-    lean: async () => compute().map(doc => structuredClone(doc)),
+    lean: async () => compute().map(doc => clone(doc)),
     then(resolve, reject) { return chain.lean().then(resolve, reject); }
   };
   return chain;
@@ -62,7 +71,7 @@ function query(compute) {
 function single(compute) {
   const chain = {
     select() { return chain; },
-    lean: async () => { const doc = compute(); return doc ? structuredClone(doc) : null; },
+    lean: async () => { const doc = compute(); return doc ? clone(doc) : null; },
     then(resolve, reject) { return chain.lean().then(resolve, reject); }
   };
   return chain;
@@ -123,7 +132,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
   });
   t.mock.method(Asset, 'create', async (doc) => {
     if (assets.some(item => item.symbol === doc.symbol)) throw duplicateKeyError();
-    const created = { _id: nextId(), active: true, watchlist: false, createdAt: new Date(), updatedAt: new Date(), ...structuredClone(doc) };
+    const created = { _id: nextId(), active: true, watchlist: false, createdAt: new Date(), updatedAt: new Date(), ...clone(doc) };
     assets.push(created);
     return { ...created, toObject: () => ({ ...created }) };
   });
@@ -137,7 +146,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
     return { ...created, toObject: () => ({ ...created }) };
   });
   t.mock.method(Transaction, 'insertMany', async (docs) => {
-    const created = docs.map(doc => ({ _id: nextId(), createdAt: new Date(), updatedAt: new Date(), ...structuredClone(doc) }));
+    const created = docs.map(doc => ({ _id: nextId(), createdAt: new Date(), updatedAt: new Date(), ...clone(doc) }));
     transactions.push(...created);
     return created;
   });
@@ -157,7 +166,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
     const doc = transactions.find(item => same(item._id, id));
     if (!doc) return null;
     applyUpdate(doc, update);
-    return { ...structuredClone(doc), toObject: () => structuredClone(doc) };
+    return { ...clone(doc), toObject: () => clone(doc) };
   });
   t.mock.method(Transaction, 'findOneAndUpdate', (filter, update) => single(() => {
     const doc = transactions.find(item => matches(item, filter));
@@ -167,7 +176,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
     const index = transactions.findIndex(doc => same(doc._id, id));
     if (index < 0) return null;
     const [doc] = transactions.splice(index, 1);
-    return { ...structuredClone(doc), toObject: () => structuredClone(doc) };
+    return { ...clone(doc), toObject: () => clone(doc) };
   });
   t.mock.method(Transaction, 'deleteMany', async (filter) => {
     const keep = transactions.filter(doc => !matches(doc, filter));
@@ -218,7 +227,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
     if (doc.lockKey && importBatches.some(item => item.status === 'committing' && item.lockKey === doc.lockKey)) {
       throw duplicateKeyError();
     }
-    const created = { _id: nextId(), createdAt: new Date(), updatedAt: new Date(), ...structuredClone(doc) };
+    const created = { _id: nextId(), createdAt: new Date(), updatedAt: new Date(), ...clone(doc) };
     importBatches.push(created);
     return { ...created, toObject: () => ({ ...created }) };
   });
@@ -234,7 +243,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
     return doc ? { _id: doc._id } : null;
   });
   t.mock.method(TransferLeg, 'insertMany', async (docs) => {
-    const created = docs.map(doc => ({ _id: nextId(), createdAt: new Date(), updatedAt: new Date(), ...structuredClone(doc) }));
+    const created = docs.map(doc => ({ _id: nextId(), createdAt: new Date(), updatedAt: new Date(), ...clone(doc) }));
     transferLegs.push(...created);
     return created;
   });

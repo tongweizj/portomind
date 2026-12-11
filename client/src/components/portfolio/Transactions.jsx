@@ -1,18 +1,17 @@
 // src/components/portfolio/Transactions.jsx
-// 组合详情「交易记录」Tab：只读流水与 CSV 导入。新增 / 编辑 / 删除在券商账户中进行（TASK-118）。
+// 组合详情「交易记录」Tab：只读流水。新增 / 编辑 / 删除 / 导入在券商账户中进行（TASK-118 / TASK-119）。
 // 表格渲染收敛到唯一实现 TransactionTable（组合内不显示组合列）。
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { TransactionTable } from '../../components/TransactionTable';
 import { TablePager } from '../../components/DataTable';
-import { ROUTES } from '../../constants/routes';
 import { colors } from '../../constants/design-tokens';
 import { getApiErrorMessage } from '../../services/api.client';
 import { usePortfolioTransactions } from '../../hooks/usePortfolioTransactions';
 import { useBrokerageAccounts } from '../../hooks/useBrokerageAccounts';
 import PortfolioAccountGuide from '../brokerageAccount/PortfolioAccountGuide';
 import CashReconciliation from './CashReconciliation';
-import { Banner, Button } from '../ui';
+import { Banner } from '../ui';
 
 const TABLE_COLUMNS = ['date', 'symbol', 'action', 'assetType', 'quantity', 'price', 'account', 'source'];
 
@@ -20,7 +19,6 @@ const PAGE_SIZE = 20;
 
 export default function Transactions() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const [page, setPage] = useState(1);
   // TASK-094：来源列按 sourceAccountId 显示账户别名；失败时退化为「导入」，不影响流水展示
   const { data: sourceAccounts = [] } = useBrokerageAccounts();
@@ -42,13 +40,8 @@ export default function Transactions() {
         <div>
           <h2 style={{ fontSize: 18, fontWeight: 600, color: colors.textPrimary, margin: 0 }}>交易记录</h2>
           <p style={{ fontSize: 13, color: colors.textMuted, margin: '4px 0 0' }}>
-            本组合内的交易流水与 CSV 导入。
+            本组合内的交易流水。
           </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button onClick={() => navigate(ROUTES.PORTFOLIO_TX_IMPORT(id))}>
-            导入 CSV
-          </Button>
         </div>
       </div>
 
@@ -61,7 +54,7 @@ export default function Transactions() {
         </div>
       ) : result.data.length === 0 ? (
         <div className="rounded p-6 text-center text-sm" style={{ border: `1px dashed ${colors.border}`, color: colors.textMuted }}>
-          本组合暂无交易记录，可进入券商账户新增流水，或导入 CSV。
+          本组合暂无交易记录，可进入券商账户新增或导入流水。
         </div>
       ) : (
         <TransactionTable

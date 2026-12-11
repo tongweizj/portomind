@@ -12,8 +12,10 @@ const assert = require('node:assert/strict');
 const app = require('../../app');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
 const { installImportWorld } = require('../helpers/importWorld');
+const { completeAccount, importPath, commitBody } = require('../helpers/accountImport');
 const marketData = require('@portomind/shared/services/marketData.service');
 
+const ACCOUNT = '64b000000000000000000d02';
 const PORTFOLIO_A = '64b000000000000000000c41';
 const ACCOUNT_ID = 'SYNTH0ACCT01';
 
@@ -77,7 +79,7 @@ function freshWorld(t, extra = {}) {
       { _id: '64b000000000000000000e41', symbol: 'SYNCA.TO', type: 'etf', market: 'CA', currency: 'CAD', active: true },
       { _id: '64b000000000000000000e42', symbol: 'SYNUS.US', type: 'etf', market: 'US', currency: 'USD', active: true }
     ],
-    sourceAccounts: [],
+    sourceAccounts: [completeAccount(ACCOUNT, { broker: 'wealthsimple', accountNumber: ACCOUNT_ID, portfolioId: PORTFOLIO_A })],
     ...extra
   });
   t.mock.method(marketData, 'getLatestPrices', async () => ({}));
@@ -86,39 +88,35 @@ function freshWorld(t, extra = {}) {
 
 function body(content, overrides = {}) {
   return {
-    portfolioId: PORTFOLIO_A,
     format: 'wealthsimple',
     file: { name: 'synthetic-activities-export.csv', content },
-    sourceAccount: { broker: 'wealthsimple', alias: '合成 WS 账户' },
     timeZone: 'America/Toronto',
     ...overrides
   };
 }
 
 async function preview(input) {
-  const response = await call('POST', '/api/transactions/import/preview', input);
+  const response = await call('POST', importPath(ACCOUNT, 'preview'), input);
   assert.equal(response.status, 200, JSON.stringify(response.body));
   return response.body.data;
 }
 
 async function previewAndCommit(input) {
   const data = await preview(input);
-  const commit = await call('POST', '/api/transactions/import/commit', {
-    ...input, previewToken: data.previewToken, ledgerFingerprint: data.ledgerFingerprint
-  });
+  const commit = await call('POST', importPath(ACCOUNT, 'commit'), commitBody(ACCOUNT, input, data));
   return { preview: data, commit };
 }
 
 async function ledger() {
-  const list = await call('GET', `/api/portfolios/${PORTFOLIO_A}/transactions`);
+  const list = await call('GET', `/api/source-accounts/${ACCOUNT}/transactions`);
   assert.equal(list.status, 200, JSON.stringify(list.body));
   return list.body.data;
 }
 
 async function positions() {
-  const response = await call('GET', `/api/portfolios/${PORTFOLIO_A}/stats/positions`);
+  const response = await call('GET', `/api/source-accounts/${ACCOUNT}/positions`);
   assert.equal(response.status, 200, JSON.stringify(response.body));
-  return response.body.data;
+  return response.body.data.positions;
 }
 
 test('买卖方向来自活动子类型：负的卖出数量表示卖出，明确零佣金保留为零；回读来源账户、文件行号与持仓', async (t) => {
@@ -285,7 +283,7 @@ test('裸代码在 US / CA 都有资产时待核对 MARKET_AMBIGUOUS（#110：�
 
 test('原格式不接受手动列映射；缺少原报表必需列时阻塞并列出列名', async (t) => {
   freshWorld(t);
-  const mapped = await call('POST', '/api/transactions/import/preview', body(wsCsv([{}]), { mapping: { 0: 'trade_date' } }));
+  const mapped = await call('POST', importPath(ACCOUNT, 'preview'), body(wsCsv([{}]), { mapping: { 0: 'trade_date' } }));
   assert.equal(mapped.status, 400);
   assert.equal(mapped.body.code, 'INVALID_MAPPING');
   const truncated = wsCsv([{}]).split('\n').map(line => line.split(',').slice(0, 16).join(',')).join('\n');
