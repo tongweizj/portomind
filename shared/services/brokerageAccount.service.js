@@ -1,6 +1,6 @@
 // 券商账户（TASK-117 / Spec #115 R1）：账户身份、资料待补推导与增删改查。
-// 存储沿用 SourceAccount 集合与 _id；导入链路的识别 / 建档在 transactionImport/sourceAccount.service.js，
-// 共用本文件的标识哈希、掩码与视图。完整账户标识从不落库、不回显、不写日志。
+// 存储沿用 SourceAccount 集合与 _id；导入链路核对报表标识在 transactionImport/account.js，
+// 共用本文件的标识哈希、完整性判定、掩码与视图。完整账户标识从不落库、不回显、不写日志。
 
 const crypto = require('crypto');
 const mongoose = require('mongoose');
@@ -22,6 +22,15 @@ const ACCOUNT_NUMBER_MIN = 5;
 
 function normalizeAccountNumber(value) {
   return String(value ?? '').trim().replace(/[\s-]/g, '').toUpperCase();
+}
+
+// 掩码字符：报表或截图里常见的遮挡写法
+const isMaskedAccountNumber = value => /[*•●…]/.test(String(value ?? ''));
+
+/** 是否为可用于识别账户的完整标识（长度足够且不是掩码）。录入与报表核对共用。 */
+function isCompleteAccountNumber(value) {
+  const { length } = normalizeAccountNumber(value);
+  return length >= ACCOUNT_NUMBER_MIN && length <= ACCOUNT_NUMBER_LIMIT && !isMaskedAccountNumber(value);
 }
 
 function accountKeyHash(broker, accountNumber) {
@@ -79,6 +88,9 @@ async function withPortfolioNames(views) {
   return views.map(view => ({ ...view, portfolioName: names.get(view.portfolioId) || null }));
 }
 
+/** 账户文档 → 视图（含归属组合名称）。 */
+const describeAccounts = docs => withPortfolioNames(docs.map(toView));
+
 // ── 入参校验 ──
 
 function readBroker(value) {
@@ -99,7 +111,7 @@ function readAlias(value) {
 
 function readAccountNumber(value) {
   const normalized = typeof value === 'string' ? normalizeAccountNumber(value) : '';
-  if (normalized.length < ACCOUNT_NUMBER_MIN || normalized.length > ACCOUNT_NUMBER_LIMIT || /[*•●…]/.test(normalized)) {
+  if (!isCompleteAccountNumber(normalized)) {
     throw businessError(
       400, 'INVALID_ACCOUNT_NUMBER',
       `请填写完整的账户标识（${ACCOUNT_NUMBER_MIN}–${ACCOUNT_NUMBER_LIMIT} 位，不能是掩码或末几位）`
@@ -241,8 +253,12 @@ async function deleteBrokerageAccount(id) {
 }
 
 module.exports = {
+  normalizeAccountNumber,
+  isMaskedAccountNumber,
+  isCompleteAccountNumber,
   accountKeyHash,
   last4,
+  describeAccounts,
   displayName,
   missingProfileFields,
   isProfilePending,

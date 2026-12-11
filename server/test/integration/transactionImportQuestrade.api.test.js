@@ -16,10 +16,11 @@ const ExcelJS = require('exceljs');
 const app = require('../../app');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
 const { installImportWorld } = require('../helpers/importWorld');
+const { completeAccount, importPath, commitBody } = require('../helpers/accountImport');
 const marketData = require('@portomind/shared/services/marketData.service');
 
+const ACCOUNT = '64b000000000000000000d01';
 const PORTFOLIO_A = '64b000000000000000000c51';
-const PORTFOLIO_B = '64b000000000000000000c52';
 const ACCOUNT_NO = '90000001';
 
 let server;
@@ -106,10 +107,7 @@ async function plainXlsx(rows, { sheetName = 'Activities' } = {}) {
 
 function freshWorld(t, extra = {}) {
   const world = installImportWorld(t, {
-    portfolios: [
-      { _id: PORTFOLIO_A, name: '合成组合 QT', currency: 'CAD' },
-      { _id: PORTFOLIO_B, name: '合成组合 QT-B', currency: 'USD' }
-    ],
+    portfolios: [{ _id: PORTFOLIO_A, name: '合成组合 QT', currency: 'CAD' }],
     assets: [
       { _id: '64b000000000000000000e51', symbol: 'SYNQ.TO', type: 'etf', market: 'CA', currency: 'CAD', active: true },
       { _id: '64b000000000000000000e52', symbol: 'SYNU.US', type: 'etf', market: 'US', currency: 'USD', active: true },
@@ -117,7 +115,7 @@ function freshWorld(t, extra = {}) {
       { _id: '64b000000000000000000e54', symbol: 'SYNJ.U.TO', type: 'etf', market: 'CA', currency: 'USD', active: true },
       { _id: '64b000000000000000000e55', symbol: 'SYNS.TO', type: 'etf', market: 'CA', currency: 'CAD', active: true }
     ],
-    sourceAccounts: [],
+    sourceAccounts: [completeAccount(ACCOUNT, { broker: 'questrade', accountNumber: ACCOUNT_NO, portfolioId: PORTFOLIO_A })],
     ...extra
   });
   t.mock.method(marketData, 'getLatestPrices', async () => ({}));
@@ -126,38 +124,34 @@ function freshWorld(t, extra = {}) {
 
 function body(content, overrides = {}) {
   return {
-    portfolioId: PORTFOLIO_A,
     format: 'questrade',
     file: { name: 'synthetic-activities.xlsx', encoding: 'base64', content },
-    sourceAccount: { broker: 'questrade', alias: '合成 QT 账户' },
     ...overrides
   };
 }
 
 async function preview(input) {
-  const response = await call('POST', '/api/transactions/import/preview', input);
+  const response = await call('POST', importPath(ACCOUNT, 'preview'), input);
   assert.equal(response.status, 200, JSON.stringify(response.body));
   return response.body.data;
 }
 
 async function previewAndCommit(input) {
   const data = await preview(input);
-  const commit = await call('POST', '/api/transactions/import/commit', {
-    ...input, previewToken: data.previewToken, ledgerFingerprint: data.ledgerFingerprint
-  });
+  const commit = await call('POST', importPath(ACCOUNT, 'commit'), commitBody(ACCOUNT, input, data));
   return { preview: data, commit };
 }
 
-async function ledger(portfolioId = PORTFOLIO_A) {
-  const list = await call('GET', `/api/portfolios/${portfolioId}/transactions`);
+async function ledger() {
+  const list = await call('GET', `/api/source-accounts/${ACCOUNT}/transactions`);
   assert.equal(list.status, 200, JSON.stringify(list.body));
   return list.body.data;
 }
 
-async function positions(portfolioId = PORTFOLIO_A) {
-  const response = await call('GET', `/api/portfolios/${portfolioId}/stats/positions`);
+async function positions() {
+  const response = await call('GET', `/api/source-accounts/${ACCOUNT}/positions`);
   assert.equal(response.status, 200, JSON.stringify(response.body));
-  return response.body.data;
+  return response.body.data.positions;
 }
 
 test('原报表倒序（新 → 旧）按时间正序预览，保留原行号、交易日与结算日；非零佣金为负数映射为正的费用；回读账本与持仓', async (t) => {
@@ -192,7 +186,7 @@ test('原报表倒序（新 → 旧）按时间正序预览，保留原行号、
   assert.equal(sold.source.rowNumberKind, 'original');
   assert.equal(new Date(sold.settlementDate).toISOString(), '2026-03-06T00:00:00.000Z');
   const pos = await positions();
-  const synq = (pos.positions || pos).find(p => p.symbol === 'SYNQ.TO');
+  const synq = pos.find(p => p.symbol === 'SYNQ.TO');
   assert.equal(synq.quantity, 6);
 });
 
@@ -276,8 +270,7 @@ test('换汇两端按同账户同日配对，拆股按描述推算比例，跨�
   assert.equal(fxLegs[0].pairGroupId, fxLegs[1].pairGroupId);
   const transferIn = txs.find(tx => tx.action === 'transfer_in');
   assert.equal(transferIn.symbol, 'SYNJ.U.TO');
-  const pos = await positions();
-  const list = pos.positions || pos;
+  const list = await positions();
   assert.equal(list.find(p => p.symbol === 'SYNS.TO').quantity, 18);
   assert.equal(list.find(p => p.symbol === 'SYNJ.TO'), undefined);
   const usdLine = list.find(p => p.symbol === 'SYNJ.U.TO');
@@ -304,20 +297,20 @@ test('另存为普通工作簿（数值与日期单元格）同样可导入', as
 test('文件与行级错误：非 base64 传输、缺 Activities 工作表、非 XLSX 内容返回 400；不支持的活动类型按行报错并保留原类型', async (t) => {
   freshWorld(t);
   const valid = await questradeXlsx([qtRow({})]);
-  const text = await call('POST', '/api/transactions/import/preview', body(valid, { file: { name: 'a.xlsx', content: 'abc' } }));
+  const text = await call('POST', importPath(ACCOUNT, 'preview'), body(valid, { file: { name: 'a.xlsx', content: 'abc' } }));
   assert.equal(text.status, 400);
   assert.equal(text.body.code, 'INVALID_IMPORT_FILE');
 
-  const wrongSheet = await call('POST', '/api/transactions/import/preview', body(await questradeXlsx([qtRow({})], { sheetName: 'Summary' })));
+  const wrongSheet = await call('POST', importPath(ACCOUNT, 'preview'), body(await questradeXlsx([qtRow({})], { sheetName: 'Summary' })));
   assert.equal(wrongSheet.status, 400);
   assert.equal(wrongSheet.body.code, 'INVALID_IMPORT_FILE');
   assert.match(wrongSheet.body.message, /Activities/);
 
-  const notXlsx = await call('POST', '/api/transactions/import/preview', body(Buffer.from('a,b,c\n1,2,3\n').toString('base64')));
+  const notXlsx = await call('POST', importPath(ACCOUNT, 'preview'), body(Buffer.from('a,b,c\n1,2,3\n').toString('base64')));
   assert.equal(notXlsx.status, 400);
   assert.equal(notXlsx.body.code, 'INVALID_IMPORT_FILE');
 
-  const badMap = await call('POST', '/api/transactions/import/preview', body(valid, { symbolMap: { SYNQ: 'synq' } }));
+  const badMap = await call('POST', importPath(ACCOUNT, 'preview'), body(valid, { symbolMap: { SYNQ: 'synq' } }));
   assert.equal(badMap.status, 400);
   assert.equal(badMap.body.code, 'INVALID_SYMBOL_MAP');
 

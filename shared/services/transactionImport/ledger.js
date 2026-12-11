@@ -135,14 +135,14 @@ function checkSameDayOrder(symbol, existing, newRows, resolutions) {
 // 超卖校验：按标的先核对同日顺序（新增行），再把新增 / 更新行按重放顺序逐条并入现有账本；失败行标错并剔除，继续校验后续行。
 // 更新行（#95）以新值替换目标旧流水；标的被更正时同时校验旧标的移除后的账本。
 // 更新写入后归属本次导入批次并带新 sequence（importedFields），预览探针与之一致；同一交易日内沿用目标已确认的 orderRank。
-async function validateLedger(rows, portfolioId, resolutions = {}, extraProbes = []) {
+async function validateLedger(rows, accountId, resolutions = {}, extraProbes = []) {
   // 现金类流水（TASK-097）不影响持仓，不参与同日顺序核对与超卖重放
   const writes = rows.filter(row => (row.disposition === 'add' || row.disposition === 'update') && !isCashAction(row.candidate.action));
   const symbols = [...new Set(writes.flatMap(row => (row.disposition === 'update'
     ? [row.candidate.symbol, row.target.symbol]
     : [row.candidate.symbol])))];
   const ledger = symbols.length
-    ? await Transaction.find(visibleQuery({ portfolioId, symbol: { $in: symbols } })).lean()
+    ? await Transaction.find(visibleQuery({ sourceAccountId: accountId, symbol: { $in: symbols } })).lean()
     : [];
   for (const row of writes) {
     if (row.disposition === 'update' && localTradeDay(row.target) === tradeDayKey(row.candidate)) {
@@ -150,7 +150,7 @@ async function validateLedger(rows, portfolioId, resolutions = {}, extraProbes =
     }
   }
   for (const symbol of symbols) {
-    // extraProbes：本次确认一并写入本组合的暂存对端（TASK-099），视同已有流水参与校验
+    // extraProbes：本次确认一并写入本账户的暂存对端（TASK-099），视同已有流水参与校验
     const existing = [...ledger, ...extraProbes].filter(tx => tx.symbol === symbol);
     const addRows = writes.filter(row => row.disposition === 'add' && row.candidate.symbol === symbol);
     // 更新行替换的目标不作为同日顺序的锚点

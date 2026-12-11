@@ -10,6 +10,7 @@ import { colors } from '../../constants/design-tokens';
 import { ROUTES } from '../../constants/routes';
 import { useAccountTransactions, useBrokerageAccounts, useDeleteAccountTransaction } from '../../hooks/useBrokerageAccounts';
 import { getApiErrorMessage } from '../../services/api.client';
+import { isProfilePending } from '../../utils/brokerageAccountDisplay';
 
 const COLUMNS = ['date', 'symbol', 'action', 'quantity', 'price', 'fee', 'cashAmount', 'source'];
 const PAGE_SIZE = 20;
@@ -71,7 +72,17 @@ export default function AccountTransactions({ account }) {
   return (
     <Card
       title="流水"
-      extra={<Button variant="primary" to={ROUTES.BROKERAGE_ACCOUNT_TX_NEW(account.id)}>新增流水</Button>}
+      extra={(
+        <div className="flex gap-2">
+          <Button
+            to={ROUTES.BROKERAGE_ACCOUNT_TX_IMPORT(account.id)}
+            title={isProfilePending(account) ? '补齐账户资料后才能导入' : undefined}
+          >
+            导入报表
+          </Button>
+          <Button variant="primary" to={ROUTES.BROKERAGE_ACCOUNT_TX_NEW(account.id)}>新增流水</Button>
+        </div>
+      )}
     >
       {isLoading ? <LoadingState /> : isError ? (
         <ErrorState>{getApiErrorMessage(error, '加载流水失败')}</ErrorState>

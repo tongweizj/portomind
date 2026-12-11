@@ -42,7 +42,7 @@ const Asset = require('@portomind/shared/models/asset');
 | **User** | 登录账号（单租户多账号；`admin`/`member`） | `username` | [PL-0](../product/lines/PL-0-platform-foundation.md)（认证内核） |
 | **Session** | 服务端会话（绝对 7 天 TTL，存 Mongo） | `sid` | [PL-0](../product/lines/PL-0-platform-foundation.md)（认证内核） |
 | **SourceAccount** | 券商账户（TASK-094 的来源账户，TASK-117 起为账户身份） | `{broker, accountKeyHash}`（部分唯一） | [PL-1](../product/lines/PL-1-ledger.md) |
-| **ImportBatch** | 导入整批提交的锁与补偿记录（非长期历史） | 活跃 `lockKey` 部分唯一 | [PL-1](../product/lines/PL-1-ledger.md) |
+| **ImportBatch** | 导入整批提交的状态与补偿记录（非长期历史） | 无（互斥由 LedgerLock 承担） | [PL-1](../product/lines/PL-1-ledger.md) |
 | **TransferLeg** | 证券划转先到一端的服务端暂存（TASK-099，不进账本） | 无 | [PL-1](../product/lines/PL-1-ledger.md) |
 | **LedgerLock** | 账户账本写入锁的租约（TASK-118，非业务数据） | `_id` 即锁键 | [PL-1](../product/lines/PL-1-ledger.md) |
 
@@ -157,11 +157,11 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `pairGroupId` / `sequence` | 成对流水组号（TASK-101 换汇两端：报表 `pair_group` 原值，或建议 / 用户指定配对生成的 `fx-<hash>`；两端共同入账，单端不入账）；同一报表内原行顺序（时间正序），同一时刻同批次按此重放 |
 | `orderRank` | Number，可选（TASK-096）：用户确认的同日先后，仅在同一当地交易日内生效（默认 0；确认「之前」为负、「之后」为正）。编辑改动成交日时清除 |
 | `carryCost` / `carryCostCurrency` / `carryCostSource` / `transferFxRate` | TASK-099，仅 `transfer_in`：承接成本（转入资产原币种，重放时代替 `qty×price`）；来源 `report`（报表划转成本）/`carried`（同币种承接转出端移动平均成本）/`fx`（转出成本 × 换算依据）/`user`（用户补填）；换算依据 = 1 单位转出资产币种折合的转入资产币种 |
-| `transfer` | TASK-099：`{direction:'out'\|'in', counterpartPortfolioId, counterpartSourceAccountId, stagedLegId?}`。两端以同一 `pairGroupId` 关联、同一 `source.importBatchId` 共同入账；`price` 为每单位成本快照（转出 = 转出前均价，转入 = 承接成本 / 份额），不参与重放 |
+| `transfer` | TASK-099：`{direction:'out'\|'in', counterpartSourceAccountId, stagedLegId?}`（`counterpartPortfolioId` 仅见于 TASK-119 之前的流水）。两端以同一 `pairGroupId` 关联、同一 `source.importBatchId` 共同入账；`price` 为每单位成本快照（转出 = 转出前均价，转入 = 承接成本 / 份额），不参与重放 |
 | `status` | `pending`/`committed`，仅导入写入。`pending` 行对全部读取方不可见（统一经 `shared/services/transaction/visibility.js`），手动录入与旧数据无此字段 |
 | `createdAt` / `updatedAt` | 由 `timestamps: true` 自动维护 |
 
-- 索引：`{sourceAccountId: 1, date: -1, _id: -1}`（账户内倒序列表）、`{sourceAccountId: 1, symbol: 1, date: 1, _id: 1}`（账户内单标的重放）（TASK-118）；`{portfolioId: 1, date: -1, _id: -1}`（组合内倒序列表）、`{portfolioId: 1, symbol: 1, date: 1, _id: 1}`（组合内单标的重放）；TASK-094 新增部分索引 `{sourceAccountId, source.externalId}`（**非唯一**：跨组合同编号须可被发现）、`{sourceAccountId, source.rawHash}`、`{source.importBatchId}`。
+- 索引：`{sourceAccountId: 1, date: -1, _id: -1}`（账户内倒序列表）、`{sourceAccountId: 1, symbol: 1, date: 1, _id: 1}`（账户内单标的重放）（TASK-118）；`{portfolioId: 1, date: -1, _id: -1}`（组合内倒序列表）、`{portfolioId: 1, symbol: 1, date: 1, _id: 1}`（组合内单标的重放）；TASK-094 新增部分索引 `{sourceAccountId, source.externalId}`（**非唯一**：判重在业务层按账户进行）、`{sourceAccountId, source.rawHash}`、`{source.importBatchId}`。
 - **无唯一索引**：允许同一 `(portfolioId, symbol, date, action, quantity, price)` 重复落库。CSV 导入的幂等**不靠数据库约束**，靠业务层判重（当前实现有缺陷，见 §5.2）。
 - `action` 语义：`div_reinvest` 转增持仓且成本含费；现金类（`div_cash`/`tax`/`interest`/`cash_in`/`cash_out`/`fee`/`fx`）不进持仓、不参与超卖重放，持仓计算直接跳过（现金余额核对见后续工单）。
 - 划转语义（TASK-099）：`transfer_out` 按转出前均价减记数量与成本、不产生已实现盈亏、不得超过当时持仓；`transfer_in` 按 `carryCost` 增加数量与成本（缺 `carryCost` 报 `INVALID_CARRY_COST`，不猜成本）。划转流水不可编辑（`400 TRANSACTION_NOT_EDITABLE`，界面只对 `MANUAL_ACTIONS` 显示「编辑」，Human 决定 10）；删除划转或换汇的一端时，同一次导入确认写入的同组号另一端一并删除（可跨账户，两端账户同时持锁并各自校验），不留单边。
@@ -365,25 +365,25 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `portfolioIds` | 旧导入流程留下的历史组合，不推断归属、不参与汇总 |
 
 - 唯一索引：`{broker, accountKeyHash}`（`partialFilterExpression: accountKeyHash 为字符串`）。同账号跨批、跨组合识别为同一来源；新建、编辑、补齐资料都由它保证唯一。另有查询索引 `{portfolioId: 1}`。
-- **资料待补**：缺 `broker`、`accountKeyHash` 或 `alias` 任一项即为待补，由 `isProfilePending` 推导，不落库。待补账户可读、可汇总、可编辑，补齐后才能导入（导入侧拦截由 #119 落地）。
+- **资料待补**：缺 `broker`、`accountKeyHash` 或 `alias` 任一项即为待补，由 `isProfilePending` 推导，不落库。待补账户可读、可汇总、可编辑，补齐后才能导入（`409 SOURCE_ACCOUNT_PROFILE_PENDING`）。
 - 删除仅限没有任何流水（含 `pending`）且没有暂存待配对划转的账户；判断与删除都在账户锁内完成。
-- 现金核对（TASK-103，`shared/services/transactionImport/cashReconciliation.js`）：按 `sourceAccountId` 读取跨组合可见流水，按 `cashCurrency` 分币种、按现金日期（成交用 `settlementDate`，`settlementStatus='unknown'` 的成交单列；现金类无结算日用活动日）归入期间；换汇两端按 `(source.importBatchId, pairGroupId)` 分组。期初 / 期末余额由请求提供，不落库，无新字段。接口见 [API_CONTRACT](API_CONTRACT.md)。
+- 现金核对（TASK-103，`shared/services/transactionImport/cashReconciliation.js`）：按 `sourceAccountId` 读取全部可见流水，按 `cashCurrency` 分币种、按现金日期（成交用 `settlementDate`，`settlementStatus='unknown'` 的成交单列；现金类无结算日用活动日）归入期间；换汇两端按 `(source.importBatchId, pairGroupId)` 分组。期初 / 期末余额由请求提供，不落库，无新字段。接口见 [API_CONTRACT](API_CONTRACT.md)。
 
 ### 4.14 ImportBatch（`shared/models/importBatch.js`，TASK-094）
 
 | 字段 | 定义 |
 |---|---|
-| `portfolioId` / `sourceAccountId` | 目标组合 / 来源账户 |
+| `sourceAccountId` | 目标券商账户 |
+| `portfolioId` / `lockKey` / `parentBatchId` | 历史字段：TASK-119 之前按组合加锁时写入，现行代码不再写入；回收旧批次时清除 `lockKey` |
 | `status` | `committing` → `committed` 或 `rolled_back` |
-| `lockKey` | 主批次 `portfolio:<id>`；伴随锁 `portfolio:<对端组合 id>`（TASK-099）或 `source:<来源账户 id \| new:<broker>:<账号哈希或别名>>`（代码审查 S3）；仅 `committing` 期间存在，终态 `$unset` |
 | `previewToken` / `ledgerFingerprint` | 本次确认核对过的预览凭据 |
-| `parentBatchId` | 伴随锁（对端组合 / 来源账户）指向主批次；随主批次终态一并释放 |
-| `phase` | `flipped`：pending→committed 翻转已完成，之后的故障只向前补完暂存一端状态，不回滚 |
+| `phase` | `flipped`：pending→committed 翻转已完成，之后的故障只向前补完，不回滚。翻转后、本字段落盘前中断的批次，以本批新流水已可见判定为已翻转 |
 | `counts` / `updates` / `error` | 当次结果计数；更新类处置（TASK-095）改写前的原值 `[{transactionId, before, unset}]`（先写后改，回滚 / 崩溃回收时恢复）；失败原因 |
 
-- 部分唯一索引 `{lockKey}`（`status:'committing'`）：同组合并发确认只有一个成功；每次确认另取来源账户伴随锁 `source:<key>`，同一来源账户并发确认到不同组合时后到者 `409 IMPORT_IN_PROGRESS`（外部编号按来源账户跨组合匹配，pending 行互不可见，否则会重复入账）。此外每次确认还持有所涉全部账户的账户锁（§4.16），期间手工写入与删除账户返回 `409 IMPORT_IN_PROGRESS`。
-- 整批写入：新行先以 `status:'pending'` 写入，单语句翻转为 `committed`；失败即删除本批 pending 行并标 `rolled_back`；超过 10 分钟仍为 `committing` 的批次在下一次确认前回收。单机 MongoDB 无多文档事务，故采用应用层方案。
-- 跨组合划转（TASK-099）：主锁之后按组合 id 顺序取对端伴随锁，任一被占 → `409 IMPORT_IN_PROGRESS`；两端流水同属一次翻转，不会单边可见。
+- 互斥只靠账户锁（§4.16）：一次确认同时持有本账户与全部划转对端账户的锁，期间其他导入、手工写入与删除账户返回 `409 IMPORT_IN_PROGRESS`；取得锁后先回收所涉账户遗留的 `committing` 批次，再写入。
+- 索引：`{sourceAccountId, status}`（查找遗留批次）；`{lockKey}` 部分唯一索引为历史保留。
+- 整批写入：新行先以 `status:'pending'` 写入，单语句翻转为 `committed`；失败即删除本批 pending 行、按 `updates` 恢复旧流水并标 `rolled_back`；进程崩溃留下的批次由下一个取得账户锁的写入者回收（未翻转则回滚，已翻转则补完）。单机 MongoDB 无多文档事务，故采用应用层方案。
+- 跨账户划转（TASK-099）：两端流水同属一次翻转，不会单边可见。
 
 ### 4.15 TransferLeg（`shared/models/transferLeg.js`，TASK-099）
 
@@ -391,7 +391,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 
 | 字段 | 定义 |
 |---|---|
-| `portfolioId` / `sourceAccountId` | 该端的组合与来源账户（各端各自保留） |
+| `sourceAccountId` | 该端所在的券商账户；`portfolioId` 仅见于 TASK-119 之前的记录 |
 | `direction` | `out` / `in` |
 | `symbol` / `assetType` / `market` / `currency` | 资产快照（ADR-003 存储代码，资产原币种） |
 | `mappedFrom` | 经代码映射（`symbolMap`，TASK-102）前的报表代码，可选；后到一端据此判断是否同一证券 |
@@ -435,7 +435,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 
 ### 5.2 导入判重不靠数据库
 
-`Transaction` 无唯一索引，导入判重依赖业务层查询：预览 / 确认导入（TASK-094/095）在 `shared/services/transactionImport/matching.js` 中按 (组合, 来源账户, 方向) 以原成交编号或「时间戳 + 标的 + 数量 + 成交金额」匹配，同一报表行（来源账户 + 行号 + 内容）重新上传自动跳过，差异与歧义进入人工核对。旧版 `POST /api/transactions/import`（判重键漏取 `portfolioId`）已移除（Human 决定 9）。
+`Transaction` 无唯一索引，导入判重依赖业务层查询：预览 / 确认导入（TASK-094/095）在 `shared/services/transactionImport/matching.js` 中按 (券商账户, 方向) 以原成交编号或「时间戳 + 标的 + 数量 + 成交金额」匹配，同一报表行（账户 + 行号 + 内容）重新上传自动跳过，差异与歧义进入人工核对。旧版 `POST /api/transactions/import`（判重键漏取 `portfolioId`）已移除（Human 决定 9）。
 
 **含义**：早期经旧版导入写入的数据可能有重复。核对重复须自行按 `(portfolioId, symbol, date, action, quantity, price)` 分组统计。
 
