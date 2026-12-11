@@ -3,7 +3,7 @@
 //
 // 分组键 = symbolMap 键（input.symbolMapKeyOf）：报表代码 + 报表给出的市场（有才带）+ 证券交易币种。
 // 只有报表信息相同的行才合组；市场未知的行与已知市场的行键不同，天然分开。
-// 候选（match 组）= 同一代码在各市场已有的资产 ∪ 本组合已持有、币种一致的资产；候选之外的标的由页面搜索资产库。
+// 候选（match 组）= 同一代码在各市场已有的资产 ∪ 当前账户已持有、币种一致的资产；候选之外的标的由页面搜索资产库。
 
 const Asset = require('../../models/asset');
 const Transaction = require('../../models/transaction');
@@ -51,8 +51,8 @@ function groupOf(row) {
   };
 }
 
-async function heldSymbolsOf(portfolioId) {
-  const held = await Transaction.find(visibleQuery({ portfolioId })).select('symbol').lean();
+async function heldSymbolsOf(accountId) {
+  const held = await Transaction.find(visibleQuery({ sourceAccountId: accountId })).select('symbol').lean();
   return [...new Set(held.map(tx => tx.symbol).filter(Boolean))];
 }
 
@@ -83,7 +83,7 @@ async function explainMisfiled(missingGroups) {
  * 返回 [{ key, kind:'missing'|'match', rawSymbol, market, currency, code, reason, rowKeys, rowNumbers, rowCount,
  *         candidates:[{symbol,name,market,currency}], selectedSymbol, createDraft }]，按最小报表行号排序。
  */
-async function buildInstrumentIssues(rows, { portfolioId }) {
+async function buildInstrumentIssues(rows, { accountId }) {
   const groups = new Map();
   for (const row of rows) {
     if (!isInstrumentIssue(row)) continue;
@@ -100,7 +100,7 @@ async function buildInstrumentIssues(rows, { portfolioId }) {
   const missingGroups = issues.filter(group => group.kind === 'missing');
   if (missingGroups.length) await explainMisfiled(missingGroups);
   if (matchGroups.length) {
-    const held = await heldSymbolsOf(portfolioId);
+    const held = await heldSymbolsOf(accountId);
     const wanted = new Set([...held, ...matchGroups.flatMap(group => group.sameCodeOptions)]);
     const assets = await Asset.find({ symbol: { $in: [...wanted] }, active: true }).lean();
     const bySymbol = new Map(assets.map(asset => [asset.symbol, asset]));

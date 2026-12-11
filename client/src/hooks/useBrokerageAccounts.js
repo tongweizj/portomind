@@ -19,7 +19,7 @@ import {
 
 export const BROKERAGE_ACCOUNTS_KEY = ['source-accounts'];
 
-/** 全部券商账户（列表页、导入页选择、交易表来源列、现金核对共用） */
+/** 全部券商账户（列表页、交易表来源列、现金核对共用） */
 export function useBrokerageAccounts() {
   return useQuery({ queryKey: BROKERAGE_ACCOUNTS_KEY, queryFn: listBrokerageAccounts, staleTime: 1000 * 60, retry: 1 });
 }

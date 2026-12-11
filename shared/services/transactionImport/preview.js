@@ -1,24 +1,28 @@
 // 完整批次预览（代码审查 T5 自 index.js 拆出）：计算全部行的处置、阻塞原因、拆批与 previewToken / 账本指纹。
 // 只读，不写库；确认（confirm.js）在导入锁内重算同一预览并核对。
 
-const Portfolio = require('../../models/portfolio');
 const { IMPORT_COMMIT_LIMIT, IMPORT_PREVIEW_LIMIT, IMPORT_DISPOSITIONS, IMPORT_TIME_ZONE_CHOICES } = require('../../constants/import.constants');
 const standardCsv = require('./standardCsv');
-const sourceAccounts = require('./sourceAccount.service');
+const { describeAccounts } = require('../brokerageAccount.service');
+const { requireImportAccount, assertAccountScope, checkReportAccount } = require('./account');
 const { skipCommittedRows, matchRows, applyResolutions } = require('./matching');
 const transfers = require('./transfers');
 const { pairRows, enforcePairIntegrity } = require('./pairing');
 const { FX_PAIR_SPEC } = require('./fxPairSpec');
-const { businessError, sha256, markError, markReview, markSkip } = require('./common');
+const { businessError, sha256, markReview } = require('./common');
 const { PARSERS, decodeFile, applySymbolMap, validateInput } = require('./input');
 const { resolveAssets, rawHashOf, applyCashDerivation, applyFeeResolution } = require('./candidates');
 const { probeOf, validateLedger } = require('./ledger');
 const { buildInstrumentIssues } = require('./instrumentIssues');
 const { assignChronologicalSequence, planBatches, firstBatchProblem } = require('./batching');
 
-function ledgerFingerprintOf({ portfolioId, sourceAccountId, ledger, matchedIds }) {
+// 预览口径版本，计入 previewToken：匹配或重放口径改变时递增，旧口径下生成的预览一律不能确认。
+// account-1（TASK-119）：匹配、重放、指纹都以券商账户为界（此前以组合为界）。
+const PREVIEW_SCOPE = 'account-1';
+
+function ledgerFingerprintOf({ accountId, ledger, matchedIds }) {
   const ledgerKeys = ledger.map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`).sort();
-  return sha256({ portfolioId: String(portfolioId), sourceAccountId: sourceAccountId ? String(sourceAccountId) : null, ledgerKeys, matched: [...matchedIds].sort() });
+  return sha256({ accountId, ledgerKeys, matched: [...matchedIds].sort() });
 }
 
 function publicCandidate(row) {
@@ -64,53 +68,13 @@ function publicCandidate(row) {
 }
 
 /**
- * 多账户报表按账户拆分：按账号分组，用户选择一个账户（accountSelector = 哈希前缀，展示末 4 位）；
- * 其他账户的行跳过，未选择时全部跳过并要求选择。
- */
-function selectFileAccount(rows, input) {
-  const broker = input.sourceAccount?.broker || null;
-  const accountGroups = new Map();
-  for (const row of rows) {
-    const number = row.candidate?.accountNumber;
-    if (!number) continue;
-    const hash = sourceAccounts.accountKeyHash(broker || 'other', number);
-    const selector = hash.slice(0, 16);
-    if (!accountGroups.has(selector)) accountGroups.set(selector, { selector, accountKeyLast4: sourceAccounts.last4(number), rowCount: 0, number });
-    accountGroups.get(selector).rowCount += 1;
-    row.accountSelector = selector;
-  }
-  const accounts = [...accountGroups.values()];
-  let selectedAccount = null;
-  let requiresAccountSelection = false;
-  if (accounts.length === 1) selectedAccount = accounts[0];
-  if (accounts.length > 1) {
-    selectedAccount = accounts.find(item => item.selector === input.accountSelector) || null;
-    requiresAccountSelection = !selectedAccount;
-  }
-  if (accounts.length && rows.some(row => row.candidate && !row.candidate.accountNumber)) {
-    for (const row of rows) {
-      if (row.disposition === 'pending' && !row.candidate.accountNumber) markError(row, 'MISSING_FIELD', '同一文件中其他行有账号，此行缺少账号（account_number）');
-    }
-  }
-  for (const row of rows) {
-    if (row.disposition === 'pending' && selectedAccount && row.accountSelector !== selectedAccount.selector) {
-      markSkip(row, 'OTHER_SOURCE_ACCOUNT', `属于账户 …${accountGroups.get(row.accountSelector).accountKeyLast4}，请另行选择该账户导入`);
-    }
-    if (row.disposition === 'pending' && requiresAccountSelection) {
-      markSkip(row, 'ACCOUNT_NOT_SELECTED', '多账户报表：请先选择要导入的来源账户');
-    }
-  }
-  return { accounts, selectedAccount, requiresAccountSelection };
-}
-
-/**
  * 计算完整预览（只读，不写库）。返回内部结构，previewImport / commitImport 共用。
  */
-async function computePreview(input) {
+async function computePreview(requestedAccountId, input) {
   const format = validateInput(input);
-  const { portfolioId } = input;
-  const portfolio = await Portfolio.findById(portfolioId).lean();
-  if (!portfolio) throw businessError(404, 'PORTFOLIO_NOT_FOUND', 'Portfolio not found');
+  assertAccountScope(input, requestedAccountId);
+  const account = await requireImportAccount(requestedAccountId);
+  const accountId = String(account._id);
 
   const file = decodeFile(input.file, format);
   const parser = PARSERS[format];
@@ -150,12 +114,7 @@ async function computePreview(input) {
   }
   const requiresTimeZone = rows.some(row => row.code === 'TIME_ZONE_UNCONFIRMED');
 
-  const { accounts, selectedAccount, requiresAccountSelection } = selectFileAccount(rows, input);
-
-  const resolvedSource = await sourceAccounts.resolveSourceAccount(input.sourceAccount, {
-    fileAccountNumber: selectedAccount?.number
-  });
-  const sourceAccountId = resolvedSource.existing?._id || null;
+  const accountCheck = await checkReportAccount(rows, account, format);
 
   applySymbolMap(rows, input.symbolMap || {});
   await resolveAssets(rows);
@@ -171,15 +130,15 @@ async function computePreview(input) {
   for (const row of rows) {
     if (row.disposition === 'review' && row.code === 'FEE_UNKNOWN') row.rawHash = rawHashOf({ ...row.candidate, fee: null });
   }
-  // 决定 8：已入账的报表行（来源账户 + 行号 + 内容）自动跳过，重新上传同一文件即续传下一批
-  const committedKeys = await skipCommittedRows(rows, { portfolioId, sourceAccountId });
+  // 决定 8：已入账的报表行（账户 + 行号 + 内容）自动跳过，重新上传同一文件即续传下一批
+  const committedKeys = await skipCommittedRows(rows, { accountId });
   // TASK-101：换汇两端配对（显式组号 / 用户指定 / 同账户同日唯一建议）；未配对端进入待核对
   pairRows(rows, FX_PAIR_SPEC, resolutions);
   // 划转行（TASK-099）不参与成交匹配，由 transfers.resolveTransfers 配对 / 暂存 / 核对承接成本
   for (const row of rows) {
     if (row.disposition === 'pending' && transfers.isTransferRow(row)) row.disposition = 'transfer';
   }
-  const matchedIds = await matchRows(rows, { portfolioId, sourceAccountId });
+  const matchedIds = await matchRows(rows, { accountId });
 
   for (const row of rows) {
     if (row.disposition === 'pending') row.disposition = 'add';
@@ -187,12 +146,12 @@ async function computePreview(input) {
   // 用户对 review 行的显式决议：skip / add / update（#95）；同日顺序决议在 validateLedger 内处理（#96）
   applyResolutions(rows, resolutions);
   const transferPlan = await transfers.resolveTransfers(rows, {
-    portfolioId, portfolioName: portfolio.name, sourceAccountId, resolutions, probeOf
+    account, resolutions, probeOf
   });
-  const { ledger, positionsAfter } = await validateLedger(rows, portfolioId, resolutions, transferPlan.extraProbes);
+  const { ledger, positionsAfter } = await validateLedger(rows, accountId, resolutions, transferPlan.extraProbes);
   // 换汇两端要么都写入、要么都不写入（TASK-101）
   enforcePairIntegrity(rows, FX_PAIR_SPEC, resolutions);
-  // 划转一端在本组合校验失败时，对端不得单独写入（整批因错误阻塞）
+  // 划转一端在本账户校验失败时，对端不得单独写入（整批因错误阻塞）
   for (const write of transferPlan.partnerWrites) {
     const row = rows.find(item => item.rowKey === write.rowKey);
     if (row.disposition !== 'add') write.dropped = true;
@@ -203,7 +162,6 @@ async function computePreview(input) {
   for (const row of rows) counts[row.disposition] += 1;
   const blockingReasons = [];
   if (missingColumns.length) blockingReasons.push({ code: 'MISSING_COLUMNS', reason: `未映射必需列：${missingColumns.join(', ')}` });
-  if (requiresAccountSelection) blockingReasons.push({ code: 'ACCOUNT_SELECTION_REQUIRED', reason: '报表包含多个账户，请选择一个来源账户' });
   if (requiresTimeZone && rows.some(row => row.code === 'TIME_ZONE_UNCONFIRMED' && row.disposition === 'review')) {
     blockingReasons.push({ code: 'TIME_ZONE_REQUIRED', reason: '报表有成交时间但没有时区，请确认北京或多伦多时区' });
   }
@@ -218,32 +176,31 @@ async function computePreview(input) {
     blockingReasons.push({ code: 'NOTHING_TO_IMPORT', reason: '没有需要写入的流水' });
   }
 
-  const sourceKey = sourceAccountId
-    ? String(sourceAccountId)
-    : `new:${resolvedSource.planned.broker}:${resolvedSource.planned.accountKeyHash || resolvedSource.planned.alias}`;
   const previewToken = sha256({
-    portfolioId: String(portfolioId),
+    scope: PREVIEW_SCOPE,
+    accountId,
+    // 账户改名、改归属不影响预览；券商或标识被更正后须重新核对报表
+    identity: [account.broker, account.accountKeyHash],
+    accountCheck: accountCheck.status,
     format,
-    sourceKey,
-    alias: resolvedSource.planned.alias,
     rows: rows.map(row => [row.rowKey, row.disposition, row.code || null, row.rawHash || null, row.candidate?.notes || null, row.targetId || null, row.orderRank ?? null, row.pair?.groupId || null,
       row.transfer ? [row.pairKey || null, row.transfer.partner?.id || null, row.transfer.carryCost ?? null, row.transfer.fxRate ?? null] : null]),
-    lockPortfolioIds: transferPlan.lockPortfolioIds
+    counterpartAccountIds: transferPlan.counterpartAccountIds
   });
   const ledgerFingerprint = ledgerFingerprintOf({
-    portfolioId, sourceAccountId, ledger, matchedIds: [...committedKeys, ...matchedIds, ...transferPlan.fingerprintKeys]
+    accountId, ledger, matchedIds: [...committedKeys, ...matchedIds, ...transferPlan.fingerprintKeys]
   });
 
   // #110：标的缺失 / 无法识别的行按报表标的分组（不改处置）
-  const instrumentIssues = await buildInstrumentIssues(rows, { portfolioId });
+  const instrumentIssues = await buildInstrumentIssues(rows, { accountId });
 
   return {
     format,
     file,
     instrumentIssues,
-    portfolio,
-    sourceKey,
-    resolvedSource,
+    account,
+    accountId,
+    accountCheck,
     rows,
     counts,
     batches,
@@ -253,31 +210,20 @@ async function computePreview(input) {
     ledgerFingerprint,
     headers: parsed.headers,
     mapping: parsed.mapping,
-    accounts,
-    selectedAccount,
-    requiresAccountSelection,
     requiresTimeZone,
     positionsAfter,
     transferPlan
   };
 }
 
-function toPreviewResponse(preview) {
-  const source = preview.resolvedSource;
+async function toPreviewResponse(preview) {
+  const [sourceAccount] = await describeAccounts([preview.account]);
   return {
     previewToken: preview.previewToken,
     ledgerFingerprint: preview.ledgerFingerprint,
-    target: { portfolioId: String(preview.portfolio._id), name: preview.portfolio.name, currency: preview.portfolio.currency },
-    sourceAccount: {
-      id: source.existing ? String(source.existing._id) : null,
-      isNew: !source.existing,
-      broker: source.planned.broker,
-      alias: source.planned.alias,
-      accountKeyLast4: source.planned.accountKeyLast4 || null
-    },
-    accounts: preview.accounts.map(({ selector, accountKeyLast4, rowCount }) => ({ selector, accountKeyLast4, rowCount })),
-    accountSelector: preview.selectedAccount?.selector || null,
-    requiresAccountSelection: preview.requiresAccountSelection,
+    // TASK-119：当前券商账户，及报表标识与它的核对结果（requiresConfirmation 时确认请求须带 confirmedAccountId）
+    sourceAccount,
+    accountCheck: preview.accountCheck,
     requiresTimeZone: preview.requiresTimeZone,
     timeZoneOptions: [...IMPORT_TIME_ZONE_CHOICES],
     fileName: preview.file.name,
@@ -321,13 +267,13 @@ function toPreviewResponse(preview) {
     writeCount: preview.batches.reduce((sum, batch) => sum + batch.count, 0),
     batches: preview.batches.map(({ index, count, firstRowNumber, lastRowNumber }) => ({ index, count, firstRowNumber, lastRowNumber })),
     requiresSplit: preview.batches.length > 1,
-    // TASK-099：确认时一并写入的对端组合（暂存一端所在组合）
-    counterpartPortfolioIds: preview.transferPlan.lockPortfolioIds
+    // TASK-099：确认时一并写入的对端账户（暂存一端所在账户）
+    counterpartAccountIds: preview.transferPlan.counterpartAccountIds
   };
 }
 
-async function previewImport(input) {
-  return toPreviewResponse(await computePreview(input));
+async function previewImport(accountId, input) {
+  return toPreviewResponse(await computePreview(accountId, input));
 }
 
 module.exports = { computePreview, toPreviewResponse, previewImport };
