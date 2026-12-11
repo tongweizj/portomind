@@ -64,17 +64,21 @@ client/src/
 | `/login` | `Login` | **不套 `AppLayout`**（无侧栏/顶栏）；未登录守卫的落点；已登录访问 → redirect `/`；成功落 `safeNext(next)` 或 `/`（`D10`），`mustChangePassword` → `/account` |
 | `/account` | `Account` | 账户页（身份只读 + 改用户名 + 改密码；强制改密态隐藏改用户名卡）；入口唯一来源＝顶栏头像下拉「账户设置」 |
 | `/account/users` | `AccountUsers` | **独立页面**「系统设置」（`D13`，不是 `/account` 的页内 Tab）；仅 admin 渲染入口，member 直访显示 403 屏 |
-| `/` | `Dashboard` | 提醒中心（事件流 / 筛选 / 立即评估 / 规则入口）+ 家庭总资产卡 |
+| `/` | `Dashboard` | Dashboard：组合健康表 + 提醒中心（事件流 / 筛选 / 立即评估 / 规则入口） |
+| `/family` | `FamilyOverview` | **家庭总览**（「家庭投资」默认页，TASK-122）：总资产 / 缺项说明 / 币种分桶 / 组合占比 / 最近交易 / 最近再平衡 / 汇率面板〔默认收起〕 |
 | `/alerts/rules` | `Alerts/AlertRules` | 提醒规则管理 |
-| `/portfolios` | `Portfolio/List` | 组合卡片列表 + 家庭五区块（币种分桶 / 贡献占比 / 最近交易 / 最近再平衡 / 汇率面板〔默认收起〕） |
+| `/portfolios` | `Portfolio/List` | 组合卡片列表（新建、显示已归档） |
 | `/portfolios/new` | `Portfolio/PortfolioForm` | 新增组合（含目标配置，内联实现） |
 | `/portfolios/edit/:id` | `Portfolio/PortfolioForm` | 编辑组合 |
 | `/portfolios/view/:id` | `Portfolio/Detail` | 组合详情（无 tab 时 redirect 到默认 Tab） |
 | `/portfolios/view/:id/:tab` | `Portfolio/Detail` | 组合详情（非法 tab 也 redirect 到默认 Tab） |
-| `/portfolios/transactions` | `Transaction/TransactionList` | 跨组合「全部交易」聚合页（**只读**） |
-| `/portfolios/:id/transactions/new` | `Transaction/AddTransaction` | 新增交易（组合由路径锁定） |
-| `/portfolios/:id/transactions/edit/:txId` | `Transaction/EditTransaction` | 编辑交易 |
-| `/portfolios/:id/transactions/import` | `Transaction/ImportTransactions` | CSV 导入向导 |
+| `/portfolios/transactions` | `Transaction/TransactionList` | 「全部交易」：全部券商账户（含未分配）的流水，组合 / 账户 / 标的筛选取交集，服务端分页（**只读**） |
+| `/portfolios/:id/transactions/new`、`/portfolios/:id/transactions/edit/:txId` | `Transaction/RetiredPortfolioTransaction` | 已停写（TASK-118），只给出去券商账户操作的引导 |
+| `/brokerage-accounts/:id/transactions/import` | `Transaction/ImportTransactions` | 导入流水（账户由路由锁定，资料待补时引导补齐）；旧 `/portfolios/:id/transactions/import` 只显示引导 |
+| `/brokerage-accounts` | `BrokerageAccount/BrokerageAccountList` | 券商账户列表（掩码标识、资料待补标注） |
+| `/brokerage-accounts/new`、`/brokerage-accounts/:id/edit` | `BrokerageAccount/BrokerageAccountForm` | 新建 / 编辑 / 补齐资料；重复账户给出打开入口 |
+| `/brokerage-accounts/:id` | `BrokerageAccount/BrokerageAccountDetail` | 券商账户详情：资料与删除入口；流水（增删改）/ 持仓 / 现金三个页签 |
+| `/brokerage-accounts/:id/transactions/new`、`/brokerage-accounts/:id/transactions/edit/:txId` | `BrokerageAccount/AccountTransactionForm` | 新增 / 编辑流水（账户由路径锁定，编辑只提交改动字段） |
 | `/instruments` | `Asset/AssetList` | 标的列表（从「今日行情」屏底进入，**不占顶层导航**） |
 | `/instruments/new`、`/instruments/edit/:id` | `Asset/AssetForm` | 标的表单 |
 | `/instruments/:id` | `Asset/AssetDetail` | 标的详情：属性 + 价格表现面板（纯客户端聚合） |
@@ -86,7 +90,7 @@ client/src/
 | `/instruments/incomplete` | — | **已退休页面的兼容 redirect** → `/logs?tab=assets`（TASK-073；路径保留在 `ROUTE_PATTERNS.ASSET_INTEGRITY`） |
 | `*` | — | 通配 redirect → `/portfolios` |
 
-**已下线**：`/family`（原家庭视图页）已删除，**不设显式重定向**，书签由 `*` 通配承接落到 `/portfolios`。后端 `/api/family/*` 端点全部保留——它们仍供 Dashboard 与组合列表页取数，**不是死代码**。
+家庭级汇总只在 `/family` 展示（`GET /api/family/summary` 的唯一页面消费者），Dashboard 与组合列表不重复。`/family` 也是 TASK-050 前「家庭视图」的旧书签地址。
 
 > **账号与访问控制（TASK-058 U2/U3，2026-10-27 已实施）**：`/login`（不套 `AppLayout`）、`/account`、`/account/users`（独立页，仅 admin）；`AuthProvider`（`queryKey: ['session']`）提供会话；`RequireAuth` 做未登录守卫（→ `/login?next=<原路径>`，`next` 经 `utils/safeNext.js` 净化）；`AppLayout` 在 `mustChangePassword=true` 时把 `/account` 以外的页面替换为「需要修改密码后才能继续」屏；axios 401 拦截 → 清业务缓存 → 跳登录（排除 `/auth/login`、`/auth/session`、`/auth/logout`，否则密码错误会被误判为会话失效）。侧栏无账户入口；账户设置 / 系统设置（仅 admin）/ 提醒规则 / 退出登录都在顶栏头像下拉。契约见 [API_CONTRACT](./API_CONTRACT.md)「认证与错误码」与 FS-authentication。
 
@@ -128,13 +132,16 @@ defaultOptions: { queries: { retry: 1, staleTime: 1000 * 60 } }
 | Hook | queryKey | staleTime / 轮询 | 参数 |
 |---|---|---|---|
 | `usePortfolio(id)` | `['portfolio', id]` | 60s | `enabled: Boolean(id)` |
+| `usePortfolioOverview(id)` / `usePortfolioMembers(id)` | `['portfolio-overview', id]` / 由 `['source-accounts']` 筛出 | 0 / 60s | 成员与汇总概览（TASK-120）；流水或归属变化后统一调用 `invalidateLedgerReadings` |
 | `usePortfolios({includeArchived})` | `['portfolios-summary', {includeArchived}]` | 60s | 默认 `includeArchived: false` |
-| `useFamilySummary()` | `['family-summary']` | 60s | — |
+| `useFamilySummary()` | `['family-summary']` | 0 | 总额随流水、归属、账户名与行情变化，进入页面即重读 |
 | `useFxRates()` | `['fx-rates']` | 60s | — |
 | `useAlertRules(params)` | `['alert-rules', params]` | 60s | 参数对象进 key |
 | `useAlertEvents(params)` | `['alert-events', query]` | **30s** | `enabled` 被单独摘出，不进 key |
 | `useUnreadAlertCount()` | `['alert-unread-count']` | **`refetchInterval: 5000`** | 全局 5s 轮询；可选 `{ enabled }`（强制改密期间 AppLayout 传 `false`，避免必然 403 的请求） |
 | `useUsers({ enabled })` | `['users']` | 60s | admin 用户列表；`enabled` 由页面按 `isAdmin` 控制（非 admin 不请求） |
+| `useBrokerageAccounts()` / `useBrokerageAccount(id)` | `['source-accounts']` / `['source-accounts', id]` | 60s / 默认 | 券商账户列表（交易表来源列、现金核对共用）/ 详情（含流水数）；写操作 `useSaveBrokerageAccount` / `useDeleteBrokerageAccount` |
+| `useAccountTransactions` / `useAccountPositions` / `useAccountCash` | `['source-accounts', id, 'transactions' \| 'positions' \| 'cash']` | 0 | 账户账本（TASK-118）；写操作 `useSaveAccountTransaction` / `useDeleteAccountTransaction` 按 `['source-accounts']` 前缀整体失效 |
 
 mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `useUpdateAlertRule` / `useDeleteAlertRule` / `useMarkAlertEventRead` / `useEvaluateAlerts`，各自内部负责失效相关 key（见 §3.4）。
 
@@ -189,7 +196,7 @@ mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `
 
 ### 4.2 领域 service
 
-`auth.service`（登录/登出/会话/改密/资料）/ `user.service`（管理员用户管理）/ `asset` / `portfolio`（含持仓概览与持仓历史）/ `price` / `transaction` / `rebalance` / `alert` / `family` / `log` / `cron-status` / `ops-center`（资产总表、四类白名单任务、task-run 详情与采集记录列表）各一个文件，每个只负责「拼 URL + 传参 + 返回 data」。基础设施两件不带 `.service` 后缀：`api.client.js`（axios 单实例）、`auth-session.bus.js`（拦截器 ↔ Provider 事件桥）。
+`auth.service`（登录/登出/会话/改密/资料）/ `user.service`（管理员用户管理）/ `asset` / `portfolio`（含持仓概览与持仓历史）/ `price` / `transaction` / `rebalance` / `alert` / `family` / `brokerageAccount`（资源路径 `/source-accounts`）/ `log` / `cron-status` / `ops-center`（资产总表、四类白名单任务、task-run 详情与采集记录列表）各一个文件，每个只负责「拼 URL + 传参 + 返回 data」。基础设施两件不带 `.service` 后缀：`api.client.js`（axios 单实例）、`auth-session.bus.js`（拦截器 ↔ Provider 事件桥）。
 
 **service 层不做业务计算、不做字段改名**——口径在 `shared/` 服务端实现（前后端共用同一份业务内核），前端二次计算会造成两套口径。
 
@@ -203,7 +210,7 @@ mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `
 |---|---|
 | `layout/AppLayout` | 主框架：Sidebar(232px) + 顶栏(64px，含未读铃铛 + 用户下拉) + 强制改密闸门 + `<Outlet/>` |
 | `layout/UserMenu` | 顶栏头像下拉：身份行（用户名 + 角色同一行、角色弱化）+ 账户设置 + 系统设置（仅 admin）+ 提醒规则 + 退出登录（末位）；点击外部 / `Esc` 关闭；`aria-haspopup/expanded/controls` 齐全；强制改密态除「系统设置」disabled 外均可用（`D11`/`D12`/`D13`） |
-| `layout/Sidebar` | **4 项**顶层导航：Dashboard / 组合管理〔二级：组合列表 / 全部交易〕/ 今日行情 / 运维中心（`/logs`）。激活态紫底紫字，`active` 用**显式判定函数**而非前缀匹配；展开态不持久化；底部只有版本号。**无任何账户入口、无「退出登录」**（`D12`：账户与登出唯一入口在顶栏下拉） |
+| `layout/Sidebar` | **4 项**顶层导航：Dashboard / 家庭投资〔默认 `/family`；二级：家庭总览 / 组合列表 / 全部交易 / 券商账户〕/ 今日行情 / 运维中心（`/logs`）。激活态紫底紫字，`active` 用**显式判定函数**而非前缀匹配；展开态不持久化；底部只有版本号。**无任何账户入口、无「退出登录」**（`D12`：账户与登出唯一入口在顶栏下拉） |
 
 ### 5.2 通用
 
@@ -216,22 +223,23 @@ mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `
 
 ### 5.3 业务（组合详情 Tab 子组件）
 
-`components/portfolio/` 内含 `KpiCards` / `PortfolioHeader` / `PositionOverview` / `PositionHistory` / `Rebalance` / `RebalanceSuggester` / `RebalanceHistory` / `PortfolioRebalanceSettings` / `Transactions`（TASK-071 M7 从 `pages/Portfolio/` 迁入）。
+`components/portfolio/` 内含 `KpiCards` / `PortfolioHeader` / `PortfolioAccounts` / `PositionOverview` / `PositionHistory` / `Rebalance` / `RebalanceSuggester` / `RebalanceHistory` / `PortfolioRebalanceSettings` / `Transactions`（TASK-071 M7 从 `pages/Portfolio/` 迁入）。
 
 它们是**组合详情的 Tab 子组件而非路由页面**，因此不再放在 `pages/`；`pages/Portfolio/` 只保留三个真实路由页面：`List.jsx` / `Detail.jsx` / `PortfolioForm.jsx`。判断标准：**与 `router.jsx` 一一对应、直接由 `<Route>` 渲染的才进 `pages/`**。
 
-### 5.4 `components/Household/`（家庭区块 6 个）
+### 5.4 `components/Household/`（家庭总览的 7 个区块，只挂载于 `/family`）
 
-| 组件 | 职责 | 挂载位置 |
-|---|---|---|
-| `TotalAssetsCard` | 家庭总资产卡（**自取数据**，用 `useFamilySummary`） | `/` |
-| `CurrencyBuckets` | 币种分桶 | `/portfolios` |
-| `ContributionBar` | 组合贡献占比条 | `/portfolios` |
-| `RecentTransactions` | 最近交易 | `/portfolios` |
-| `RecentRebalance` | 最近再平衡 | `/portfolios` |
-| `FxPanel` | 汇率面板（**默认收起**，含手动改汇率与同步） | `/portfolios` |
+| 组件 | 职责 |
+|---|---|
+| `TotalAssetsCard` | 家庭总资产与各币种小计 |
+| `MissingValues` | 未计入总额的（账户, 币种）及原因：缺价、账本不成立、缺汇率 |
+| `CurrencyBuckets` | 币种分桶；缺汇率或无法估值显示「—」并就地说明 |
+| `ContributionBar` | 组合贡献占比条，含未分配账户与归档组合的成员 |
+| `RecentTransactions` | 最近交易，账户名进入所属券商账户 |
+| `RecentRebalance` | 最近再平衡 |
+| `FxPanel` | 汇率面板（**默认收起**，含手动改汇率与同步；缺汇率的币种显示「—」） |
 
-**除 `TotalAssetsCard` 外全部是纯 props 组件**：数据由 `List.jsx` 一次取到后下传。`List.jsx` 的 loading / error 也已下沉到卡片区，不要把取数逻辑改回各自组件内——那会产生多次重复请求与不一致的 loading 态。
+**除 `FxPanel` 自取汇率外全部是纯 props 组件**：数据由 `FamilyOverview.jsx` 一次取到后下传，不要把取数逻辑改回各自组件内——那会产生多次重复请求与不一致的 loading 态。
 
 `RECENT_LIMIT` 由后端 fixed 为 10（交易与再平衡都是），前端要 5 条请自己 `slice(0, 5)`。
 
@@ -256,7 +264,7 @@ admin / member 的差异只在 UI 可见性（`useAuth().isAdmin`）；权限口
 
 `components/AddTransactionForm.jsx`、`components/layout/Header.jsx`、`components/common/Header.jsx`、`components/common/ErrorAlert.jsx`、`components/common/Loading.jsx`、`components/layout/MainLayout.jsx`、`pages/Portfolio/Basic.jsx`、`pages/Portfolio/TargetAllocation.jsx`、`utils/formatters.js`、`utils/helpers.js`、`utils/chartConfig.js`、`utils/marketUtils.js`、`utils/symbolUtils.js`、`models/portfolio.js`、`models/transaction.js`、`hooks/useTransactions.js`、`shared/fetchers/IFetcher.js`。
 
-替代物：错误/空/加载态用 `components/DataState`；组合基本视图用 `components/portfolio/PositionOverview`；目标配置用 `components/portfolio/Rebalance` + `PortfolioRebalanceSettings`；交易录入用 `pages/Transaction/AddTransaction`。
+替代物：错误/空/加载态用 `components/DataState`；组合基本视图用 `components/portfolio/PositionOverview`；目标配置用 `components/portfolio/Rebalance` + `PortfolioRebalanceSettings`；交易录入用 `pages/BrokerageAccount/AccountTransactionForm`。
 
 > 原 `utils/formatters.js` 中的 `processETFData` 涨跌幅算法本身是错误的——该文件已删除，若日后需要类似逻辑请新写并附测试，不要从历史提交中恢复。
 
@@ -337,17 +345,9 @@ admin / member 的差异只在 UI 可见性（`useAuth().isAdmin`）；权限口
 
 `PortfolioHeader` 读取 `portfolio.lastRebalanceAt`，但该字段在接口返回中**不存在** → Chip 恒显示「暂无」。真实数据需从 `RebalanceRecord` 或 summary 的 `lastExecutedAt` 取（后者当前也未回传）。
 
-### 8.5 `KpiCards` 的「今日盈亏」恒为 `'—'`
-
-`KpiCards`（`components/portfolio/`）的今日盈亏恒显示 `'—'`，且其货币格式器**硬编码 `currency: 'USD'`**，对 CNY/CAD 组合显示错误符号。
-
-### 8.6 组合详情无「概览」Tab
+### 8.5 组合详情无「概览」Tab
 
 4 个 Tab 都是明细视角，缺一个汇总视角（KPI + 目标 vs 实际 + 触发原因 + 最近再平衡）。IA 调整方案已批准但未实施，见 FS-portfolio-ia-cleanup。
-
-### 8.7 删除组合没有界面入口
-
-`deletePortfolio`（`services/portfolio.service.js`）当前**没有任何页面调用**：唯一曾调用它的 `pages/Portfolio/Basic.jsx` 已于 TASK-071 M3 作为死代码删除 → **界面上仍无删除组合入口**（只能通过 API 或直接操作数据库）。这是遗留的功能缺口，与文件结构无关，需另立任务补 UI。
 
 ---
 

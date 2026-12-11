@@ -1,8 +1,8 @@
 // server/test/helpers/importWorld.js
 //
 // TASK-094：流水导入测试用的内存世界。替换 Transaction / Asset / Portfolio /
-// SourceAccount / ImportBatch / TransferLeg 中导入链路实际调用的静态方法，不连接 MongoDB。
-// 查询匹配支持等值、点路径、$in、$nin、$ne、$exists、$lt；足够覆盖导入服务的查询形状。
+// SourceAccount / ImportBatch / TransferLeg / LedgerLock 中导入链路实际调用的静态方法，不连接 MongoDB。
+// 查询匹配支持等值、点路径、$in、$nin、$ne、$exists、$lt、$gt；足够覆盖导入服务的查询形状。
 
 const crypto = require('crypto');
 const Transaction = require('@portomind/shared/models/transaction');
@@ -11,11 +11,21 @@ const Portfolio = require('@portomind/shared/models/portfolio');
 const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const ImportBatch = require('@portomind/shared/models/importBatch');
 const TransferLeg = require('@portomind/shared/models/transferLeg');
+const LedgerLock = require('@portomind/shared/models/ledgerLock');
 
 let sequence = 0;
 function nextId() {
   sequence += 1;
   return crypto.createHash('sha1').update(`import-world-${sequence}`).digest('hex').slice(0, 24);
+}
+
+/** 深拷贝；ObjectId 存为十六进制字符串（structuredClone 会丢掉其原型，无法再比较）。 */
+function clone(value) {
+  if (Array.isArray(value)) return value.map(clone);
+  if (!value || typeof value !== 'object') return value;
+  if (/^objectid$/i.test(value._bsontype)) return String(value);
+  if (value instanceof Date) return new Date(value);
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clone(item)]));
 }
 
 function readPath(doc, path) {
@@ -30,6 +40,8 @@ function same(left, right) {
 function matches(doc, filter = {}) {
   return Object.entries(filter).every(([path, expected]) => {
     const actual = readPath(doc, path);
+    // 与 MongoDB 一致：{ field: null } 同时匹配显式 null 与缺字段
+    if (expected === null) return actual == null;
     if (expected && typeof expected === 'object' && !(expected instanceof Date) &&
         Object.keys(expected).some(key => key.startsWith('$'))) {
       if ('$in' in expected && !expected.$in.some(item => actual !== undefined && same(actual, item))) return false;
@@ -37,6 +49,7 @@ function matches(doc, filter = {}) {
       if ('$ne' in expected && actual !== undefined && same(actual, expected.$ne)) return false;
       if ('$exists' in expected && (actual !== undefined) !== Boolean(expected.$exists)) return false;
       if ('$lt' in expected && !(new Date(actual) < new Date(expected.$lt))) return false;
+      if ('$gt' in expected && !(new Date(actual) > new Date(expected.$gt))) return false;
       return true;
     }
     return actual !== undefined && same(actual, expected);
@@ -49,7 +62,7 @@ function query(compute) {
     sort() { return chain; },
     skip() { return chain; },
     limit() { return chain; },
-    lean: async () => compute().map(doc => structuredClone(doc)),
+    lean: async () => compute().map(doc => clone(doc)),
     then(resolve, reject) { return chain.lean().then(resolve, reject); }
   };
   return chain;
@@ -58,7 +71,7 @@ function query(compute) {
 function single(compute) {
   const chain = {
     select() { return chain; },
-    lean: async () => { const doc = compute(); return doc ? structuredClone(doc) : null; },
+    lean: async () => { const doc = compute(); return doc ? clone(doc) : null; },
     then(resolve, reject) { return chain.lean().then(resolve, reject); }
   };
   return chain;
@@ -93,7 +106,7 @@ function duplicateKeyError() {
 }
 
 /**
- * world = { portfolios, assets, transactions, sourceAccounts, importBatches, transferLegs }
+ * world = { portfolios, assets, transactions, sourceAccounts, importBatches, transferLegs, ledgerLocks }
  * hooks = { beforeFlip, beforeUpdate, beforeClaim, beforeLegFlip }
  *   beforeClaim(filter)：占用暂存对端（staged → consuming）之前；beforeLegFlip：暂存一端状态翻转之前：在 pending→committed 翻转 / 改写旧流水之前注入故障（模拟写入中断）。
  */
@@ -104,6 +117,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
   const sourceAccounts = world.sourceAccounts || [];
   const importBatches = world.importBatches || [];
   const transferLegs = world.transferLegs || [];
+  const ledgerLocks = world.ledgerLocks || [];
 
   t.mock.method(Portfolio, 'exists', async (filter) => (portfolios.some(doc => matches(doc, filter)) ? { _id: filter._id } : null));
   t.mock.method(Portfolio, 'find', (filter) => query(() => portfolios.filter(doc => matches(doc, filter))));
@@ -118,7 +132,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
   });
   t.mock.method(Asset, 'create', async (doc) => {
     if (assets.some(item => item.symbol === doc.symbol)) throw duplicateKeyError();
-    const created = { _id: nextId(), active: true, watchlist: false, createdAt: new Date(), updatedAt: new Date(), ...structuredClone(doc) };
+    const created = { _id: nextId(), active: true, watchlist: false, createdAt: new Date(), updatedAt: new Date(), ...clone(doc) };
     assets.push(created);
     return { ...created, toObject: () => ({ ...created }) };
   });
@@ -132,7 +146,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
     return { ...created, toObject: () => ({ ...created }) };
   });
   t.mock.method(Transaction, 'insertMany', async (docs) => {
-    const created = docs.map(doc => ({ _id: nextId(), createdAt: new Date(), updatedAt: new Date(), ...structuredClone(doc) }));
+    const created = docs.map(doc => ({ _id: nextId(), createdAt: new Date(), updatedAt: new Date(), ...clone(doc) }));
     transactions.push(...created);
     return created;
   });
@@ -152,13 +166,17 @@ function installImportWorld(t, world = {}, hooks = {}) {
     const doc = transactions.find(item => same(item._id, id));
     if (!doc) return null;
     applyUpdate(doc, update);
-    return { ...structuredClone(doc), toObject: () => structuredClone(doc) };
+    return { ...clone(doc), toObject: () => clone(doc) };
   });
+  t.mock.method(Transaction, 'findOneAndUpdate', (filter, update) => single(() => {
+    const doc = transactions.find(item => matches(item, filter));
+    return doc ? applyUpdate(doc, update) : null;
+  }));
   t.mock.method(Transaction, 'findByIdAndDelete', async (id) => {
     const index = transactions.findIndex(doc => same(doc._id, id));
     if (index < 0) return null;
     const [doc] = transactions.splice(index, 1);
-    return { ...structuredClone(doc), toObject: () => structuredClone(doc) };
+    return { ...clone(doc), toObject: () => clone(doc) };
   });
   t.mock.method(Transaction, 'deleteMany', async (filter) => {
     const keep = transactions.filter(doc => !matches(doc, filter));
@@ -170,10 +188,21 @@ function installImportWorld(t, world = {}, hooks = {}) {
   t.mock.method(SourceAccount, 'find', (filter = {}) => query(() => sourceAccounts.filter(doc => matches(doc, filter))));
   t.mock.method(SourceAccount, 'findById', (id) => single(() => sourceAccounts.find(doc => same(doc._id, id))));
   t.mock.method(SourceAccount, 'findOne', (filter) => single(() => sourceAccounts.find(doc => matches(doc, filter))));
-  t.mock.method(SourceAccount, 'create', async (doc) => {
-    if (doc.accountKeyHash && sourceAccounts.some(item => item.broker === doc.broker && item.accountKeyHash === doc.accountKeyHash)) {
+  // 模拟唯一索引 (broker, accountKeyHash)；真实索引由 scripts/verify-brokerage-account.cjs 验证
+  const assertIdentityFree = (doc, selfId) => {
+    if (doc.accountKeyHash && sourceAccounts.some(item => !same(item._id, selfId) &&
+        item.broker === doc.broker && item.accountKeyHash === doc.accountKeyHash)) {
       throw duplicateKeyError();
     }
+  };
+  t.mock.method(SourceAccount, 'init', async () => SourceAccount);
+  t.mock.method(SourceAccount, 'updateMany', async (filter, update) => {
+    const matched = sourceAccounts.filter(doc => matches(doc, filter));
+    matched.forEach(doc => applyUpdate(doc, update));
+    return { matchedCount: matched.length, modifiedCount: matched.length };
+  });
+  t.mock.method(SourceAccount, 'create', async (doc) => {
+    assertIdentityFree(doc);
     const created = { _id: nextId(), portfolioIds: [], createdAt: new Date(), updatedAt: new Date(), ...doc };
     sourceAccounts.push(created);
     return { ...created, toObject: () => ({ ...created }) };
@@ -182,6 +211,17 @@ function installImportWorld(t, world = {}, hooks = {}) {
     const doc = sourceAccounts.find(item => same(item._id, id));
     return doc ? applyUpdate(doc, update) : null;
   }));
+  t.mock.method(SourceAccount, 'findOneAndUpdate', (filter, update) => single(() => {
+    const doc = sourceAccounts.find(item => matches(item, filter));
+    if (!doc) return null;
+    assertIdentityFree({ ...doc, ...update.$set }, doc._id);
+    return applyUpdate(doc, update);
+  }));
+  t.mock.method(SourceAccount, 'deleteOne', async (filter) => {
+    const index = sourceAccounts.findIndex(doc => matches(doc, filter));
+    if (index >= 0) sourceAccounts.splice(index, 1);
+    return { deletedCount: index >= 0 ? 1 : 0 };
+  });
   t.mock.method(SourceAccount, 'updateOne', async (filter, update) => {
     const doc = sourceAccounts.find(item => matches(item, filter));
     if (doc) applyUpdate(doc, update);
@@ -192,7 +232,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
     if (doc.lockKey && importBatches.some(item => item.status === 'committing' && item.lockKey === doc.lockKey)) {
       throw duplicateKeyError();
     }
-    const created = { _id: nextId(), createdAt: new Date(), updatedAt: new Date(), ...structuredClone(doc) };
+    const created = { _id: nextId(), createdAt: new Date(), updatedAt: new Date(), ...clone(doc) };
     importBatches.push(created);
     return { ...created, toObject: () => ({ ...created }) };
   });
@@ -203,8 +243,12 @@ function installImportWorld(t, world = {}, hooks = {}) {
   });
 
   t.mock.method(TransferLeg, 'find', (filter = {}) => query(() => transferLegs.filter(doc => matches(doc, filter))));
+  t.mock.method(TransferLeg, 'exists', async (filter) => {
+    const doc = transferLegs.find(item => matches(item, filter));
+    return doc ? { _id: doc._id } : null;
+  });
   t.mock.method(TransferLeg, 'insertMany', async (docs) => {
-    const created = docs.map(doc => ({ _id: nextId(), createdAt: new Date(), updatedAt: new Date(), ...structuredClone(doc) }));
+    const created = docs.map(doc => ({ _id: nextId(), createdAt: new Date(), updatedAt: new Date(), ...clone(doc) }));
     transferLegs.push(...created);
     return created;
   });
@@ -238,7 +282,30 @@ function installImportWorld(t, world = {}, hooks = {}) {
     return { matchedCount: doc ? 1 : 0 };
   });
 
-  return { portfolios, assets, transactions, sourceAccounts, importBatches, transferLegs };
+  // 账户账本锁：_id 唯一 + 条件更新接管（真实并发由 scripts/verify-account-ledger.cjs 验证）
+  t.mock.method(LedgerLock, 'create', async (doc) => {
+    if (ledgerLocks.some(item => item._id === doc._id)) throw duplicateKeyError();
+    ledgerLocks.push({ ...doc });
+    return { ...doc };
+  });
+  t.mock.method(LedgerLock, 'findById', (id) => single(() => ledgerLocks.find(item => item._id === id)));
+  t.mock.method(LedgerLock, 'exists', async (filter) => {
+    const doc = ledgerLocks.find(item => matches(item, filter));
+    return doc ? { _id: doc._id } : null;
+  });
+  const updateLocks = async (filter, update) => {
+    const matched = ledgerLocks.filter(item => matches(item, filter));
+    matched.forEach(doc => applyUpdate(doc, update));
+    return { matchedCount: matched.length };
+  };
+  t.mock.method(LedgerLock, 'updateOne', updateLocks);
+  t.mock.method(LedgerLock, 'updateMany', updateLocks);
+  t.mock.method(LedgerLock, 'deleteMany', async (filter) => {
+    const keep = ledgerLocks.filter(item => !matches(item, filter));
+    ledgerLocks.splice(0, ledgerLocks.length, ...keep);
+  });
+
+  return { portfolios, assets, transactions, sourceAccounts, importBatches, transferLegs, ledgerLocks };
 }
 
 module.exports = { installImportWorld, matches };

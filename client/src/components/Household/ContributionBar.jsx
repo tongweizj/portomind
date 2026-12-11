@@ -12,7 +12,7 @@ const BAR_COLORS = chartPalette;
 const INCOMPLETE_CHIP = colors.borderStrong;
 
 // AC14 / OD-3：口径说明**恒显示**（不随「显示已归档」开关变化）。
-const SCOPE_NOTE = '分桶与占比仅含未归档组合；已归档组合需在下方卡片中单独查看。';
+const SCOPE_NOTE = '按账户当前归属合计：未加入组合的账户列为「未分配账户」，已归档组合只要仍有成员账户也计入。';
 
 export default function ContributionBar({ contributions }) {
   const navigate = useNavigate();
@@ -64,7 +64,9 @@ export default function ContributionBar({ contributions }) {
               <li key={String(contribution.portfolioId)}>
                 <button
                   type="button"
-                  onClick={() => navigate(ROUTES.PORTFOLIO_TAB(contribution.portfolioId, 'positions'))}
+                  onClick={() => navigate(contribution.portfolioId
+                    ? ROUTES.PORTFOLIO_TAB(contribution.portfolioId, 'positions')
+                    : ROUTES.BROKERAGE_ACCOUNT_LIST)}
                   className="flex items-center gap-1.5 text-xs text-gray-600 hover:text-gray-900"
                 >
                   <span
@@ -72,10 +74,11 @@ export default function ContributionBar({ contributions }) {
                     style={{ backgroundColor: color || INCOMPLETE_CHIP }}
                     aria-hidden="true"
                   />
-                  <span className="font-medium">{contribution.name}</span>
+                  <span className="font-medium">{contribution.name}{contribution.archived ? '（已归档）' : ''}</span>
                   <span className="text-gray-400">{formatCny(contribution.cnyValue)}</span>
+                  {/* 空组合在总额为 0 或缺项时没有占比，但它本身不是缺项 */}
                   <span className="text-gray-500">
-                    {contribution.ratio != null ? `${contribution.ratio}%` : '折算不完整'}
+                    {contribution.cnyValue == null ? '折算不完整' : contribution.ratio != null && `${contribution.ratio}%`}
                   </span>
                 </button>
               </li>

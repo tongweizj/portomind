@@ -1,16 +1,17 @@
-// 跨账户及跨组合证券划转（TASK-099 / Spec #93 AC-07、AC-09、AC-10）。
+// 导入中的跨账户证券划转（TASK-099 / Spec #93 AC-07、AC-09、AC-10；TASK-119 起账本、配对与重复识别都以券商账户为界）。
+// 从账户页面直接发起的划转由 #121 交付，不在这里。
 //
 // Human 决定（2026-11-25）：先到的一端在服务端暂存（TransferLeg，status=staged），不进任何账本；
-// 另一端在后续导入中到达时自动配对，两端在同一次确认中写入各自组合（app 级整批提交，commit.js）。
+// 另一端在后续导入中到达时自动配对，两端在同一次确认中写入各自账户（app 级整批提交，commit.js）。
 //
 // 预览流程（resolveTransfers）：
-// 1. 显式跳过 / 重复识别：同组合同来源账户同内容已入账 → skip ALREADY_IMPORTED；已暂存 → skip TRANSFER_ALREADY_STAGED。
+// 1. 显式跳过 / 重复识别：同账户同内容已入账 → skip ALREADY_IMPORTED；已暂存 → skip TRANSFER_ALREADY_STAGED。
 // 2. 配对：候选 = 同文件反方向的划转行 + 服务端已暂存的反方向一端，且须是同一证券（sameSecurity）。
 //    两端都有 pair_group → 组号一致即候选（组号一致但证券不同 → 错误 TRANSFER_PAIR_INVALID）；
 //    否则数量一致且成交日相差 ≤ TRANSFER_PAIR_WINDOW_DAYS 天。
 //    用户 pairWith 指定优先；其余互为唯一候选 → 自动配对；仍有候选 → review TRANSFER_PAIR_AMBIGUOUS；
 //    没有候选 → stage TRANSFER_AWAITING_COUNTERPART（确认时暂存，不阻塞整批）。
-// 3. 核对：两端份额必须一致（TRANSFER_QUANTITY_MISMATCH）；转出端按其组合账本重放取得转出前移动平均成本
+// 3. 核对：两端份额必须一致（TRANSFER_QUANTITY_MISMATCH）；转出端按其账户账本重放取得转出前移动平均成本
 //    （持仓不足 → TRANSFER_INSUFFICIENT_POSITION）。
 // 4. 承接成本（转入资产原币种）：用户补填 transferCost > 报表 transfer_cost > 同币种承接转出成本
 //    > 换算依据（fxRate：1 单位转出币种折合转入币种，用户补填优先于报表）× 转出成本。
@@ -21,21 +22,17 @@
 const mongoose = require('mongoose');
 const Transaction = require('../../models/transaction');
 const TransferLeg = require('../../models/transferLeg');
-const Portfolio = require('../../models/portfolio');
 const SourceAccount = require('../../models/sourceAccount');
 const { replayLedger, PREVIEW_BATCH_KEY } = require('../transaction/positionCalculator');
 const { visibleQuery } = require('../transaction/visibility');
 const { TRANSFER_PAIR_WINDOW_DAYS } = require('../../constants/import.constants');
 const { baseSymbol } = require('../../utils/symbol');
+const { displayName, isProfilePending } = require('../brokerageAccount.service');
 const { mutualUniquePairs } = require('./pairing');
 const { businessError, sha256, markError, markReview, markSkip } = require('./common');
 
 const EPSILON = 1e-9;
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-
-
-
 
 const isTransferRow = row => Boolean(row.candidate?.isTransfer);
 
@@ -47,8 +44,7 @@ function legOfRow(row, ctx) {
     id: row.rowKey,
     row,
     direction: c.direction,
-    portfolioId: String(ctx.portfolioId),
-    sourceAccountId: ctx.sourceAccountId ? String(ctx.sourceAccountId) : null,
+    accountId: ctx.accountId,
     symbol: c.symbol,
     mappedFrom: c.mappedFrom || null,
     currency: row.asset.currency,
@@ -69,8 +65,7 @@ function legOfStaged(leg) {
     id: String(leg._id),
     leg,
     direction: leg.direction,
-    portfolioId: String(leg.portfolioId),
-    sourceAccountId: leg.sourceAccountId ? String(leg.sourceAccountId) : null,
+    accountId: String(leg.sourceAccountId),
     symbol: leg.symbol,
     mappedFrom: leg.mappedFrom || null,
     currency: leg.currency,
@@ -110,10 +105,8 @@ function legSummary(leg, names) {
     rowKey: leg.kind === 'row' ? leg.id : null,
     legId: leg.kind === 'staged' ? leg.id : null,
     direction: leg.direction,
-    portfolioId: leg.portfolioId,
-    portfolioName: names.portfolios.get(leg.portfolioId) || null,
-    sourceAccountId: leg.sourceAccountId,
-    sourceAccountAlias: leg.sourceAccountId ? names.accounts.get(leg.sourceAccountId) || null : null,
+    sourceAccountId: leg.accountId,
+    sourceAccountAlias: names.get(leg.accountId) || null,
     symbol: leg.symbol,
     currency: leg.currency,
     quantity: leg.quantity,
@@ -130,7 +123,6 @@ function probeOfLeg(leg, extra = {}) {
     : { ...leg.leg, sequence: leg.leg.sequence };
   return {
     ...base,
-    portfolioId: leg.portfolioId,
     action: leg.direction === 'out' ? 'transfer_out' : 'transfer_in',
     quantity: leg.quantity,
     source: { importBatchId: PREVIEW_BATCH_KEY },
@@ -139,7 +131,7 @@ function probeOfLeg(leg, extra = {}) {
   };
 }
 
-/** 转出端在其组合账本中的转出前移动平均成本 × 份额；持仓不足返回 error。 */
+/** 转出端在其账户账本中的转出前移动平均成本 × 份额；持仓不足返回 error。 */
 function removedCostOf(ledger, probe) {
   let removedCost = null;
   try {
@@ -159,9 +151,9 @@ function positiveNumber(value) {
   return Number.isFinite(number) && number > 0 ? number : NaN;
 }
 
-/** 用户跳过、同组合同来源账户同内容（rawHash）已入账或已暂存的划转行：直接跳过。 */
+/** 用户跳过、本账户同内容（rawHash）已入账或已暂存的划转行：直接跳过。 */
 async function skipKnownTransfers(transfers, staged, ctx, result) {
-  const { portfolioId, sourceAccountId, resolutions = {} } = ctx;
+  const { accountId, resolutions = {} } = ctx;
   for (const row of transfers) {
     if (resolutions[row.rowKey]?.action === 'skip') {
       markSkip(row, 'TRANSFER_SKIPPED', '用户选择跳过此划转行');
@@ -169,43 +161,32 @@ async function skipKnownTransfers(transfers, staged, ctx, result) {
     }
   }
 
-  // 重复识别：同组合同来源账户同内容（rawHash）已入账或已暂存
-  if (sourceAccountId) {
-    const hashes = transfers.filter(row => row.disposition === 'transfer').map(row => row.rawHash);
-    const existing = hashes.length
-      ? await Transaction.find(visibleQuery({ portfolioId, sourceAccountId, 'source.rawHash': { $in: hashes } })).lean()
-      : [];
-    result.fingerprintKeys.push(...existing.map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`));
-    for (const row of transfers) {
-      if (row.disposition !== 'transfer') continue;
-      const done = existing.find(tx => tx.action === row.candidate.action && tx.source?.rawHash === row.rawHash);
-      if (done) {
-        markSkip(row, 'ALREADY_IMPORTED', '同一来源账户已入账内容一致的划转');
-        row.matches = [{ id: String(done._id), portfolioId: String(done.portfolioId) }];
-        continue;
-      }
-      const kept = staged.find(leg => String(leg.portfolioId) === String(portfolioId) &&
-        String(leg.sourceAccountId) === String(sourceAccountId) && leg.source?.rawHash === row.rawHash);
-      if (kept) {
-        markSkip(row, 'TRANSFER_ALREADY_STAGED', '该划转一端已暂存待核对，等待另一端到达');
-        row.transfer = { direction: row.candidate.direction, stagedLegId: String(kept._id) };
-      }
+  const hashes = transfers.filter(row => row.disposition === 'transfer').map(row => row.rawHash);
+  const existing = hashes.length
+    ? await Transaction.find(visibleQuery({ sourceAccountId: accountId, 'source.rawHash': { $in: hashes } })).lean()
+    : [];
+  result.fingerprintKeys.push(...existing.map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`));
+  for (const row of transfers) {
+    if (row.disposition !== 'transfer') continue;
+    const done = existing.find(tx => tx.action === row.candidate.action && tx.source?.rawHash === row.rawHash);
+    if (done) {
+      markSkip(row, 'ALREADY_IMPORTED', '本账户已入账内容一致的划转');
+      row.matches = [{ id: String(done._id) }];
+      continue;
+    }
+    const kept = staged.find(leg => String(leg.sourceAccountId) === accountId && leg.source?.rawHash === row.rawHash);
+    if (kept) {
+      markSkip(row, 'TRANSFER_ALREADY_STAGED', '该划转一端已暂存待核对，等待另一端到达');
+      row.transfer = { direction: row.candidate.direction, stagedLegId: String(kept._id) };
     }
   }
 }
 
-/** 预览展示对端组合名与来源账户别名。 */
-async function legNamesOf(stagedLegs, ctx) {
-  const portfolioIds = [...new Set(stagedLegs.map(leg => leg.portfolioId))];
-  const accountIds = [...new Set(stagedLegs.map(leg => leg.sourceAccountId).filter(Boolean))];
-  const [portfolios, accounts] = await Promise.all([
-    portfolioIds.length ? Portfolio.find({ _id: { $in: portfolioIds } }).lean() : [],
-    accountIds.length ? SourceAccount.find({ _id: { $in: accountIds } }).lean() : []
-  ]);
-  return {
-    portfolios: new Map([...portfolios.map(item => [String(item._id), item.name]), [String(ctx.portfolioId), ctx.portfolioName || null]]),
-    accounts: new Map(accounts.map(item => [String(item._id), item.alias]))
-  };
+/** 账户 id → 账户文档（暂存一端所在账户）。 */
+async function accountsOfLegs(legs) {
+  const ids = [...new Set(legs.map(leg => leg.sourceAccountId).filter(Boolean).map(String))];
+  const accounts = ids.length ? await SourceAccount.find({ _id: { $in: ids } }).lean() : [];
+  return new Map(accounts.map(account => [String(account._id), account]));
 }
 
 /**
@@ -295,16 +276,18 @@ function carryCostOf(resolution, inn, outCurrency, inCurrency, removedCost) {
 /**
  * 预览阶段的划转处理。行在调用前 disposition === 'transfer'（已解析标的、算好 rawHash，未参与成交匹配）。
  * @param {object[]} rows 全部预览行（非划转行只读，用于转出成本重放）
- * @param {object} ctx { portfolioId, sourceAccountId, resolutions, probeOf }
- * @returns {{ fingerprintKeys: string[], lockPortfolioIds: string[], extraProbes: object[], partnerWrites: object[] }}
+ * @param {object} ctx { account, resolutions, probeOf }
+ * @returns {{ fingerprintKeys: string[], counterpartAccountIds: string[], extraProbes: object[], partnerWrites: object[] }}
  */
-async function resolveTransfers(rows, ctx) {
-  const { portfolioId, resolutions = {} } = ctx;
+async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
+  const accountId = String(account._id);
+  const ctx = { accountId, resolutions };
   const transfers = rows.filter(row => row.disposition === 'transfer');
-  const result = { fingerprintKeys: [], lockPortfolioIds: [], extraProbes: [], partnerWrites: [] };
+  const result = { fingerprintKeys: [], counterpartAccountIds: [], extraProbes: [], partnerWrites: [] };
   if (!transfers.length) return result;
 
-  const staged = await TransferLeg.find({ status: 'staged' }).lean();
+  // 没有账户的旧暂存记录无法入账，不参与配对
+  const staged = (await TransferLeg.find({ status: 'staged' }).lean()).filter(leg => leg.sourceAccountId);
   result.fingerprintKeys.push(...staged.map(leg => `leg:${leg._id}:${new Date(leg.updatedAt || 0).getTime()}`));
   await skipKnownTransfers(transfers, staged, ctx, result);
 
@@ -312,27 +295,28 @@ async function resolveTransfers(rows, ctx) {
   const rowLegs = new Map(active.map(row => [row.rowKey, legOfRow(row, ctx)]));
   const stagedLegs = staged.map(legOfStaged);
 
-  const names = await legNamesOf(stagedLegs, ctx);
+  const accounts = (await accountsOfLegs(staged)).set(accountId, account);
+  const names = new Map([...accounts].map(([id, item]) => [id, displayName(item)]));
 
   const pairedWith = pairTransferLegs(active, rowLegs, stagedLegs, resolutions, names);
 
-  // 账本缓存（组合 + 标的）
+  // 账本缓存（账户 + 标的）
   const ledgerCache = new Map();
-  const ledgerOf = async (pid, symbol) => {
-    const key = `${pid}|${symbol}`;
+  const ledgerOf = async (legAccountId, symbol) => {
+    const key = `${legAccountId}|${symbol}`;
     if (!ledgerCache.has(key)) {
-      const list = await Transaction.find(visibleQuery({ portfolioId: pid, symbol })).lean();
-      if (pid !== String(portfolioId)) {
+      const list = await Transaction.find(visibleQuery({ sourceAccountId: legAccountId, symbol })).lean();
+      if (legAccountId !== accountId) {
         result.fingerprintKeys.push(...list.map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`));
       }
       ledgerCache.set(key, list);
     }
     return ledgerCache.get(key);
   };
-  // 本组合本次新增 / 更新的非划转行也参与转出成本重放
+  // 本账户本次新增 / 更新的非划转行也参与转出成本重放
   const currentProbes = symbol => rows
     .filter(row => (row.disposition === 'add' || row.disposition === 'update') && !isTransferRow(row) && row.candidate.symbol === symbol)
-    .map(ctx.probeOf);
+    .map(probeOf);
   const partnerProbesIn = new Map();
 
   const settled = new Set();
@@ -358,21 +342,31 @@ async function resolveTransfers(rows, ctx) {
       item.transfer = { direction: rowLegs.get(item.rowKey).direction, partner: legSummary(item === row ? partner : self, names) };
     });
 
+    const owner = accounts.get(partner.accountId);
+    if (!owner || isProfilePending(owner)) {
+      // 确认会同时写入对端账户：对端同样须资料齐备才能导入
+      markReview(row, 'TRANSFER_COUNTERPART_UNAVAILABLE', owner
+        ? `对端账户「${displayName(owner)}」资料待补：请先补齐其资料，再重新预览，或跳过此行`
+        : '对端账户已不存在：请放弃暂存的一端后重新预览，或跳过此行', ['skip']);
+      row.transfer = { direction: self.direction, partner: legSummary(partner, names) };
+      continue;
+    }
+
     if (Math.abs(out.quantity - inn.quantity) > EPSILON * Math.max(1, out.quantity)) {
       fail('TRANSFER_QUANTITY_MISMATCH', `转出 ${out.quantity} 与转入 ${inn.quantity} 份额不一致`);
       continue;
     }
 
-    const ledger = await ledgerOf(out.portfolioId, out.symbol);
+    const ledger = await ledgerOf(out.accountId, out.symbol);
     const context = [
       ...ledger,
-      ...(out.portfolioId === String(portfolioId) ? currentProbes(out.symbol) : []),
-      ...(partnerProbesIn.get(`${out.portfolioId}|${out.symbol}`) || [])
+      ...(out.accountId === accountId ? currentProbes(out.symbol) : []),
+      ...(partnerProbesIn.get(`${out.accountId}|${out.symbol}`) || [])
     ];
     const outProbe = probeOfLeg(out);
     const removal = removedCostOf(context, outProbe);
     if (removal.error) {
-      fail('TRANSFER_INSUFFICIENT_POSITION', `转出端（${names.portfolios.get(out.portfolioId) || out.portfolioId}）在转出日的可用持仓不足 ${out.quantity}`);
+      fail('TRANSFER_INSUFFICIENT_POSITION', `转出端（${names.get(out.accountId)}）在转出日的可用持仓不足 ${out.quantity}`);
       continue;
     }
     const removedCost = removal.removedCost;
@@ -434,9 +428,7 @@ async function resolveTransfers(rows, ctx) {
       }
       item.transferWrite = {
         direction: leg.direction,
-        counterpartPortfolioId: counterpart.portfolioId,
-        counterpartSourceAccountId: counterpart.kind === 'row' ? null : counterpart.sourceAccountId,
-        stagedLegId: null
+        counterpartAccountId: counterpart.accountId
       };
       item.transfer = transferInfo(item);
     }
@@ -447,38 +439,37 @@ async function resolveTransfers(rows, ctx) {
         leg: partner.leg,
         pairKey,
         price: isIn ? inPrice : outPrice,
-        carry: isIn ? { carryCost, carryCostCurrency: inCurrency, carryCostSource, transferFxRate: fxRate ?? undefined } : {},
-        counterpartPortfolioId: String(portfolioId)
+        carry: isIn ? { carryCost, carryCostCurrency: inCurrency, carryCostSource, transferFxRate: fxRate ?? undefined } : {}
       };
       result.partnerWrites.push(write);
       const probe = probeOfLeg(partner, { price: write.price, ...write.carry });
-      const key = `${partner.portfolioId}|${partner.symbol}`;
+      const key = `${partner.accountId}|${partner.symbol}`;
       partnerProbesIn.set(key, [...(partnerProbesIn.get(key) || []), probe]);
-      if (partner.portfolioId === String(portfolioId)) result.extraProbes.push({ ...probe, importRowKey: row.rowKey });
-      else if (!result.lockPortfolioIds.includes(partner.portfolioId)) result.lockPortfolioIds.push(partner.portfolioId);
+      if (partner.accountId === accountId) result.extraProbes.push({ ...probe, importRowKey: row.rowKey });
+      else if (!result.counterpartAccountIds.includes(partner.accountId)) result.counterpartAccountIds.push(partner.accountId);
     }
   }
 
-  // 暂存对端写入组合（非本组合）的账本校验：对端写入后该组合整本账仍须可重放（不超卖）
+  // 暂存对端所在的其他账户：对端写入后该标的整本账仍须可重放（不超卖）
   for (const write of result.partnerWrites) {
-    const pid = String(write.leg.portfolioId);
-    if (pid === String(portfolioId)) continue;
-    const key = `${pid}|${write.leg.symbol}`;
+    const legAccountId = String(write.leg.sourceAccountId);
+    if (legAccountId === accountId) continue;
+    const key = `${legAccountId}|${write.leg.symbol}`;
     try {
-      replayLedger([...(await ledgerOf(pid, write.leg.symbol)), ...(partnerProbesIn.get(key) || [])]);
+      replayLedger([...(await ledgerOf(legAccountId, write.leg.symbol)), ...(partnerProbesIn.get(key) || [])]);
     } catch (error) {
       if (error.code !== 'INSUFFICIENT_POSITION' && error.code !== 'INVALID_CARRY_COST') throw error;
       const row = rows.find(item => item.rowKey === write.rowKey);
-      markError(row, 'TRANSFER_INSUFFICIENT_POSITION', `对端组合（${names.portfolios.get(pid) || pid}）写入划转后持仓不足`);
+      markError(row, 'TRANSFER_INSUFFICIENT_POSITION', `对端账户（${names.get(legAccountId)}）写入划转后持仓不足`);
     }
   }
-  result.lockPortfolioIds.sort();
+  result.counterpartAccountIds.sort();
   return result;
 }
 
 // ── 确认阶段的文档构造（commit.js 调用）──
 
-function transferFieldsOfRow(row, ctx) {
+function transferFieldsOfRow(row) {
   const write = row.transferWrite;
   return {
     pairGroupId: row.pairKey,
@@ -488,9 +479,7 @@ function transferFieldsOfRow(row, ctx) {
     transferFxRate: row.candidate.transferFxRate ?? undefined,
     transfer: {
       direction: write.direction,
-      counterpartPortfolioId: write.counterpartPortfolioId,
-      // 同文件配对：两端同一来源账户
-      counterpartSourceAccountId: write.counterpartSourceAccountId || ctx.sourceAccountId
+      counterpartSourceAccountId: write.counterpartAccountId
     }
   };
 }
@@ -498,7 +487,7 @@ function transferFieldsOfRow(row, ctx) {
 function partnerDocument(write, ctx) {
   const leg = write.leg;
   return {
-    portfolioId: leg.portfolioId,
+    sourceAccountId: leg.sourceAccountId,
     symbol: leg.symbol,
     assetType: leg.assetType,
     market: leg.market,
@@ -509,7 +498,6 @@ function partnerDocument(write, ctx) {
     fee: 0,
     date: leg.date,
     notes: leg.notes || undefined,
-    sourceAccountId: leg.sourceAccountId || undefined,
     source: {
       kind: 'import',
       format: leg.source?.format,
@@ -531,7 +519,6 @@ function partnerDocument(write, ctx) {
     ...write.carry,
     transfer: {
       direction: leg.direction,
-      counterpartPortfolioId: write.counterpartPortfolioId,
       counterpartSourceAccountId: ctx.sourceAccountId,
       stagedLegId: leg._id
     },
@@ -542,7 +529,6 @@ function partnerDocument(write, ctx) {
 function stagedLegDocument(row, preview, ctx) {
   const c = row.candidate;
   return {
-    portfolioId: preview.portfolio._id,
     sourceAccountId: ctx.sourceAccountId,
     direction: c.direction,
     symbol: c.symbol,
@@ -578,12 +564,12 @@ function stagedLegDocument(row, preview, ctx) {
 
 // ── 暂存一端的查询与放弃 ──
 
-function publicLeg(leg, names = new Map()) {
+function publicLeg(leg, accounts) {
+  const account = accounts.get(String(leg.sourceAccountId));
   return {
     id: String(leg._id),
-    portfolioId: String(leg.portfolioId),
-    portfolioName: names.get(String(leg.portfolioId)) || null,
     sourceAccountId: leg.sourceAccountId ? String(leg.sourceAccountId) : null,
+    sourceAccountAlias: account ? displayName(account) : null,
     direction: leg.direction,
     symbol: leg.symbol,
     currency: leg.currency,
@@ -602,17 +588,15 @@ function publicLeg(leg, names = new Map()) {
   };
 }
 
-async function listStagedTransfers({ portfolioId } = {}) {
+async function listStagedTransfers({ sourceAccountId } = {}) {
   const filter = { status: 'staged' };
-  if (portfolioId !== undefined && portfolioId !== '') {
-    if (!mongoose.Types.ObjectId.isValid(portfolioId)) throw businessError(400, 'INVALID_PORTFOLIO_ID', 'Invalid portfolioId');
-    filter.portfolioId = portfolioId;
+  if (sourceAccountId !== undefined && sourceAccountId !== '') {
+    if (!mongoose.Types.ObjectId.isValid(sourceAccountId)) throw businessError(400, 'INVALID_SOURCE_ACCOUNT_ID', '券商账户 id 无效');
+    filter.sourceAccountId = sourceAccountId;
   }
   const legs = await TransferLeg.find(filter).sort({ date: 1 }).lean();
-  const ids = [...new Set(legs.map(leg => String(leg.portfolioId)))];
-  const portfolios = ids.length ? await Portfolio.find({ _id: { $in: ids } }).lean() : [];
-  const names = new Map(portfolios.map(item => [String(item._id), item.name]));
-  return legs.map(leg => publicLeg(leg, names));
+  const accounts = await accountsOfLegs(legs);
+  return legs.map(leg => publicLeg(leg, accounts));
 }
 
 /** 放弃暂存的一端（之后需重新提供该端的报表行）。只能放弃仍处于 staged 的一端。 */

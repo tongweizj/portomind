@@ -23,7 +23,10 @@ const TX_ROUTE_IDS = {
   PORTFOLIO_TX_ALL: 'tx-all',
   PORTFOLIO_TX_NEW: 'tx-new',
   PORTFOLIO_TX_EDIT: 'tx-edit',
-  PORTFOLIO_TX_IMPORT: 'tx-import'
+  PORTFOLIO_TX_IMPORT: 'tx-import',
+  BROKERAGE_ACCOUNT_TX_NEW: 'account-tx-new',
+  BROKERAGE_ACCOUNT_TX_EDIT: 'account-tx-edit',
+  BROKERAGE_ACCOUNT_TX_IMPORT: 'account-tx-import'
 };
 
 // router.jsx 里的 `*` 通配（兜底跳 /portfolios）不参与本脚本的路由表：
@@ -113,12 +116,21 @@ expectDeclared('PORTFOLIO_TX_ALL');
 expectDeclared('PORTFOLIO_TX_NEW');
 expectDeclared('PORTFOLIO_TX_EDIT');
 expectDeclared('PORTFOLIO_TX_IMPORT');
+expectDeclared('BROKERAGE_ACCOUNT_TX_NEW');
+expectDeclared('BROKERAGE_ACCOUNT_TX_EDIT');
+expectDeclared('BROKERAGE_ACCOUNT_TX_IMPORT');
 
 // —— AC4：聚合页与写路由互不误匹配 ——
 expectMatch('/portfolios/transactions', 'tx-all');
 expectMatch(`/portfolios/${PID}/transactions/new`, 'tx-new', { id: PID });
 expectMatch(`/portfolios/${PID}/transactions/import`, 'tx-import', { id: PID });
 expectMatch(`/portfolios/${PID}/transactions/edit/${TXID}`, 'tx-edit', { id: PID, txId: TXID });
+
+// —— TASK-118：写入路由锁定券商账户，不与账户详情 / 编辑混淆 ——
+expectMatch(`/brokerage-accounts/${PID}/transactions/new`, 'account-tx-new', { id: PID });
+expectMatch(`/brokerage-accounts/${PID}/transactions/edit/${TXID}`, 'account-tx-edit', { id: PID, txId: TXID });
+expectMatch(`/brokerage-accounts/${PID}/transactions/import`, 'account-tx-import', { id: PID });
+expectMatch(`/brokerage-accounts/${PID}/edit`, 'BROKERAGE_ACCOUNT_EDIT', { id: PID });
 
 // —— 组合自身路由未受影响 ——
 // 非交易路由的 id 由常量键名派生（如 PORTFOLIO_LIST），与 TX_ROUTE_IDS 的别名规则不同。

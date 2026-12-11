@@ -19,6 +19,11 @@ router.get('/:id/stats', portfolioController.getPortfolioStats);
 router.get('/:pid/stats/positions',portfolioController.getPositions); // 持仓概览
 router.get('/:pid/positions/history',portfolioController.getPositionHistory); // 持仓历史
 router.get('/:pid/transactions', transactionController.getByPortfolio); // 流水
+router.get('/:pid/overview', portfolioController.getOverview); // 按币种合计与现金（TASK-120）
+
+// 组合成员（TASK-120）：PUT 加入 / 转入，须带确认时的原组合；DELETE 移出
+router.put('/:pid/accounts/:accountId', portfolioController.assignAccount);
+router.delete('/:pid/accounts/:accountId', portfolioController.removeAccount);
 
 // 组合,配置和再平衡
 router.get('/:pid/rebalance-settings', portfolioController.getRebalanceSettings);//获取阈值
@@ -34,10 +39,10 @@ router.post(
     '/:pid/rebalance/suggestions',
     rebalanceController.suggestions
 );
-// POST /api/portfolios/:pid/rebalance/execute
+// 已停用（TASK-120）：再平衡不再写入流水
 router.post(
     '/:pid/rebalance/execute',
-    rebalanceController.execute
+    rebalanceController.executionRetired
 );
 // GET  /api/portfolios/:pid/rebalance/history
 router.get(

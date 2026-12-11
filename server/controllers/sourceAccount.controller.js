@@ -1,0 +1,58 @@
+// TASK-117：券商账户（SourceAccount）协议层。校验、唯一性与删除规则全部在 shared 服务。
+
+const brokerageAccounts = require('@portomind/shared/services/brokerageAccount.service');
+const accountLedger = require('@portomind/shared/services/transaction/accountLedger');
+const transactions = require('@portomind/shared/services/transaction.service');
+const cashReconciliation = require('@portomind/shared/services/transactionImport/cashReconciliation');
+const { success, pagination, parsePagination } = require('../utils/apiResponse');
+const { validPagination } = require('../utils/pagination');
+const { respondServiceError } = require('../utils/errorResponse');
+
+function handle(run, options) {
+  return async (req, res, next) => {
+    try {
+      return success(res, await run(req), options);
+    } catch (error) {
+      if (error.name === 'ValidationError' || error.name === 'CastError') error.status = 400;
+      return respondServiceError(req, res, next, error);
+    }
+  };
+}
+
+exports.list = handle(() => brokerageAccounts.listBrokerageAccounts());
+exports.get = handle(req => brokerageAccounts.getBrokerageAccount(req.params.id));
+exports.create = handle(req => brokerageAccounts.createBrokerageAccount(req.body), { status: 201 });
+exports.update = handle(req => brokerageAccounts.updateBrokerageAccount(req.params.id, req.body));
+exports.remove = handle(req => brokerageAccounts.deleteBrokerageAccount(req.params.id));
+// TASK-103：按币种核对已结算现金（只读计算；期初 / 期末余额随请求提供，不落库）
+exports.reconcileCash = handle(req => cashReconciliation.reconcileCash(req.params.id, req.body || {}));
+
+// ── TASK-118：账户账本。写入目标只由路由中的账户决定 ──
+
+// TR-08：A 股整手软警告（不阻断，附加到响应）
+const withWarnings = transaction => ({
+  ...transaction,
+  warnings: transactions.detectLotWarnings({ asset: transaction, action: transaction.action, quantity: transaction.quantity })
+});
+
+exports.listTransactions = async (req, res, next) => {
+  if (!validPagination(req, res)) return;
+  try {
+    const { page, pageSize } = parsePagination(req.query);
+    const result = await transactions.getAccountTransactions(req.params.id, { page, pageSize, symbol: req.query.symbol });
+    return success(res, result.data, { pagination: pagination(page, pageSize, result.total) });
+  } catch (error) {
+    return respondServiceError(req, res, next, error);
+  }
+};
+exports.getTransaction = handle(req => transactions.getAccountTransaction(req.params.id, req.params.txId));
+exports.createTransaction = handle(
+  async req => withWarnings(await transactions.createAccountTransaction(req.params.id, req.body)),
+  { status: 201 }
+);
+exports.updateTransaction = handle(
+  async req => withWarnings(await transactions.updateAccountTransaction(req.params.id, req.params.txId, req.body))
+);
+exports.deleteTransaction = handle(req => transactions.deleteAccountTransaction(req.params.id, req.params.txId, req.body));
+exports.positions = handle(req => accountLedger.getAccountPositions(req.params.id));
+exports.cash = handle(req => accountLedger.getAccountCash(req.params.id));

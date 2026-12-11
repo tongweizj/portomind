@@ -1,115 +1,122 @@
 // server/services/familySummary.service.js
-// 家庭层汇总（PRD §3，FAM-01/02/04）。
+// 家庭层汇总（PRD §3，FAM-01/02/04；TASK-120 起按券商账户取数）。
 // - FAM-01：以 RMB 折算的家庭总资产 + USD/CAD/CNY/HKD 各自金额分桶（HKD 单列）；
 // - FAM-02：按组合贡献分解（各组合市值、占家庭比例，RMB 基准）；
 // - FAM-04：最近交易与再平衡动态。
 //
 // 口径约定：
-// - 组合内保持原币种记账，折算仅在此处发生（裁决 #1）；
-// - 汇率取最新 FxRate（对 CNY）；CNY 恒为 1；
-// - 币种桶内任一持仓缺最新价 → 该桶视为数据不完整（null），不参与家庭总额折算
-//   （与组合卡片「缺价显示 —」口径一致，宁可少报不可错报）；
-// - 归档组合不参与（CM-20）。
+// - 覆盖全部券商账户，每户一次：含未分配账户，也含归档组合的成员账户；
+// - 账户内保持原币种记账，折算仅在此处发生（裁决 #1）；汇率取最新 FxRate（对 CNY），CNY 恒为 1；
+// - 合计以（账户, 币种）为最小单位：其中任一持仓缺最新价或账本不成立，或该币种缺汇率，
+//   则该单位不计入总额并列入 missing（宁可少报不可错报）。最小单位与组合无关，因此调整归属不改变家庭总额；
+// - 有持仓却没有任何可计入的金额时，总额、该币种的金额或折算值为 null，不给出 0；
+// - 组合贡献只要含一个缺项，折算值即为 null。
 
 const Portfolio = require('../models/portfolio');
-const Transaction = require('../models/transaction');
-const { visibleQuery } = require('./transaction/visibility');
 const RebalanceRecord = require('../models/rebalanceRecord');
-const tracker = require('./portfolio/positionTracker');
+const SourceAccount = require('../models/sourceAccount');
+const Transaction = require('../models/transaction');
+const { displayName } = require('./brokerageAccount.service');
 const fxRateService = require('./fxRate.service');
+const marketData = require('./marketData.service');
+const { aggregateAccounts } = require('./transaction/accountAggregate');
+const { readAccountLedgers, symbolsOf } = require('./transaction/accountLedger');
+const { visibleQuery } = require('./transaction/visibility');
 
 const RECENT_LIMIT = 10;
+const UNASSIGNED_NAME = '未分配账户';
 
-/** 纯函数：持仓列表 → 按币种聚合市值桶。桶内任一持仓缺价 → 该桶 null。 */
+/** 纯函数：持仓列表 → 按币种聚合市值桶（不舍入，由 buildFamilySummary 合计后统一舍入）。桶内任一持仓缺价 → 该桶 null。 */
 function buildCurrencyBuckets(positions = []) {
-  const buckets = new Map();
-  for (const position of positions) {
-    const currency = position.currency || 'UNKNOWN';
-    const bucket = buckets.get(currency) || { marketValue: 0, hasMissingPrice: false };
-    if (position.marketValue == null) bucket.hasMissingPrice = true;
-    else bucket.marketValue += position.marketValue;
-    buckets.set(currency, bucket);
+  const buckets = {};
+  for (const { currency: known, marketValue } of positions) {
+    const currency = known || 'UNKNOWN';
+    if (marketValue == null || buckets[currency] === null) buckets[currency] = null;
+    else buckets[currency] = (buckets[currency] || 0) + marketValue;
   }
-  const result = {};
-  for (const [currency, bucket] of buckets.entries()) {
-    result[currency] = bucket.hasMissingPrice ? null : Number(bucket.marketValue.toFixed(2));
-  }
-  return result;
+  return buckets;
 }
+
+const money = value => (value === null ? null : Number(value.toFixed(2)));
 
 /**
  * 纯函数：家庭汇总计算。
  * @param {Object} options
- * @param {Array} options.portfolioValues [{ portfolioId, name, currency, buckets }]
+ * @param {Array} options.accounts [{ accountId, portfolioId, buckets }]：每个券商账户一项，portfolioId 为当前归属（可空）
+ * @param {Array} options.portfolios [{ portfolioId, name, currency, archived? }]：要列出贡献的组合，顺序即输出顺序
  * @param {Object} options.rates { USD?, CAD?, HKD? }（缺失 = 无汇率）
- * @returns {Object} 家庭汇总（见函数体）
+ * @returns {Object} { totalCny, buckets, fxRates, portfolioContributions, missing }
+ *   buckets[币种] = { amount, cnyValue, rate }：金额只含可估值的账户，全部缺项时 amount 为 null；缺汇率时 cnyValue / rate 为 null。
+ *   不属于任何在列组合的账户合并为一项 { portfolioId: null, name: '未分配账户' }。
  */
-function buildFamilySummary({ portfolioValues = [], rates = {} }) {
+function buildFamilySummary({ accounts = [], portfolios = [], rates = {} }) {
   const buckets = {}; // 各币种：{ amount, cnyValue, rate }
-  let totalCny = 0;
-  const contributions = [];
-
-  for (const { portfolioId, name, currency, buckets: pBuckets } of portfolioValues) {
-    let cnyValue = 0;
-    const marketValueByCurrency = {};
-    let incomplete = false;
-
-    for (const [bucketCurrency, amount] of Object.entries(pBuckets || {})) {
-      if (amount == null) {
-        // 桶内缺价：该组合此币种不完整，整体折算标记 incomplete
-        marketValueByCurrency[bucketCurrency] = null;
-        incomplete = true;
-        continue;
-      }
-      marketValueByCurrency[bucketCurrency] = amount;
-      const rate = bucketCurrency === 'CNY' ? 1 : rates[bucketCurrency];
-      if (rate == null) {
-        // 该币种无汇率 → 无法折算，视为不完整
-        incomplete = true;
-        continue;
-      }
-      cnyValue += amount * rate;
+  const missing = []; // 未计入总额的（账户, 币种）
+  let totalCny = null;
+  const contributionOf = fields => ({ ...fields, marketValueByCurrency: {}, cnyValue: 0 });
+  const contributions = new Map(portfolios.map(item => [String(item.portfolioId), contributionOf(item)]));
+  const listed = key => {
+    if (!contributions.has(key)) {
+      contributions.set(key, contributionOf({ portfolioId: null, name: UNASSIGNED_NAME, currency: null }));
     }
-
-    if (!incomplete) totalCny += cnyValue;
-    contributions.push({
-      portfolioId,
-      name,
-      currency,
-      marketValueByCurrency,
-      cnyValue: incomplete ? null : Number(cnyValue.toFixed(2))
-    });
-  }
-
-  // 家庭级币种分桶：跨组合按币种合计（原币金额 + 折算 RMB）
-  for (const contribution of contributions) {
-    for (const [bucketCurrency, amount] of Object.entries(contribution.marketValueByCurrency || {})) {
-      if (amount == null) continue;
-      const rate = bucketCurrency === 'CNY' ? 1 : rates[bucketCurrency];
-      const bucket = buckets[bucketCurrency] || { amount: 0, cnyValue: 0, rate: rate ?? null };
-      bucket.amount += amount;
-      if (rate != null) bucket.cnyValue += amount * rate;
-      buckets[bucketCurrency] = bucket;
-    }
-  }
-  for (const bucket of Object.values(buckets)) {
-    bucket.amount = Number(bucket.amount.toFixed(2));
-    bucket.cnyValue = Number(bucket.cnyValue.toFixed(2));
-  }
-
-  const ratios = totalCny > 0
-    ? contributions.map(contribution => ({
-      ...contribution,
-      ratio: contribution.cnyValue == null ? null : Number((contribution.cnyValue / totalCny * 100).toFixed(2))
-    }))
-    : contributions.map(contribution => ({ ...contribution, ratio: null }));
-
-  return {
-    totalCny: Number(totalCny.toFixed(2)),
-    buckets,
-    fxRates: rates,
-    portfolioContributions: ratios
+    return contributions.get(key);
   };
+
+  for (const { accountId, portfolioId, buckets: accountBuckets } of accounts) {
+    const contribution = listed(contributions.has(String(portfolioId)) ? String(portfolioId) : 'unassigned');
+    const byCurrency = contribution.marketValueByCurrency;
+    for (const [currency, amount] of Object.entries(accountBuckets || {})) {
+      const rate = currency === 'CNY' ? 1 : rates[currency] ?? null;
+      if (amount === null || rate === null) {
+        contribution.cnyValue = null;
+        missing.push({
+          accountId, portfolioId: contribution.portfolioId, currency,
+          code: amount === null ? 'VALUE_MISSING' : 'FX_RATE_MISSING'
+        });
+      } else {
+        totalCny = (totalCny ?? 0) + amount * rate;
+        if (contribution.cnyValue !== null) contribution.cnyValue += amount * rate;
+      }
+      byCurrency[currency] = amount === null || byCurrency[currency] === null ? null : (byCurrency[currency] || 0) + amount;
+      const bucket = buckets[currency] ??= { amount: null, rate };
+      if (amount !== null) bucket.amount = (bucket.amount ?? 0) + amount;
+    }
+  }
+
+  if (!missing.length) totalCny ??= 0;
+  return {
+    totalCny: money(totalCny),
+    buckets: Object.fromEntries(Object.entries(buckets).map(([currency, { amount, rate }]) =>
+      [currency, { amount: money(amount), cnyValue: money(amount === null || rate === null ? null : amount * rate), rate }])),
+    fxRates: rates,
+    portfolioContributions: [...contributions.values()].map(({ cnyValue, marketValueByCurrency, ...fields }) => ({
+      ...fields,
+      marketValueByCurrency: Object.fromEntries(Object.entries(marketValueByCurrency).map(([currency, amount]) => [currency, money(amount)])),
+      cnyValue: money(cnyValue),
+      ratio: cnyValue === null || totalCny <= 0 ? null : money(cnyValue / totalCny * 100)
+    })),
+    missing
+  };
+}
+
+/** 各券商账户的市值分桶，每户一项，unvalued 为无法估值的标的及原因；一次读流水、一次取价。 */
+async function valueAccounts(accounts) {
+  const ledgers = await readAccountLedgers(accounts.map(account => account._id));
+  const symbols = symbolsOf([...ledgers.values()].flat());
+  const latestPrices = symbols.length ? await marketData.getLatestPrices(symbols) : {};
+  return accounts.map(account => {
+    const accountId = String(account._id);
+    const { positions, issues } = aggregateAccounts(new Map([[accountId, ledgers.get(accountId)]]), latestPrices);
+    const broken = new Set(issues.map(issue => issue.symbol));
+    return {
+      accountId,
+      portfolioId: account.portfolioId ? String(account.portfolioId) : null,
+      buckets: buildCurrencyBuckets(positions),
+      unvalued: positions.filter(item => item.marketValue == null).map(({ symbol, currency }) => ({
+        symbol, currency: currency || 'UNKNOWN', reason: broken.has(symbol) ? 'LEDGER_INVALID' : 'PRICE_MISSING'
+      }))
+    };
+  });
 }
 
 /**
@@ -118,38 +125,55 @@ function buildFamilySummary({ portfolioValues = [], rates = {} }) {
  * @param {Date} [options.now] 测试可注入
  */
 async function computeFamilySummary({ now = new Date() } = {}) {
-  const portfolios = await Portfolio.find({ archived: { $ne: true } }).sort({ createdAt: -1 }).lean();
-  const portfolioById = new Map(portfolios.map(p => [p._id.toString(), p]));
+  const [portfolios, accounts] = await Promise.all([
+    Portfolio.find({}).sort({ createdAt: -1 }).lean(),
+    SourceAccount.find({}).sort({ _id: 1 }).lean()
+  ]);
+  const portfolioNames = new Map(portfolios.map(item => [String(item._id), item.name]));
+  const accountById = new Map(accounts.map(item => [String(item._id), item]));
+  const occupied = new Set(accounts.map(item => String(item.portfolioId)));
 
-  const portfolioValues = [];
-  for (const portfolio of portfolios) {
-    const positions = await tracker.aggregate(portfolio._id);
-    portfolioValues.push({
-      portfolioId: portfolio._id,
-      name: portfolio.name,
-      currency: portfolio.currency,
-      buckets: buildCurrencyBuckets(positions)
-    });
-  }
-
-  const [rates, recentTransactions, recentRebalanceRecords] = await Promise.all([
+  const [accountValues, rates, recentTransactions, recentRebalanceRecords] = await Promise.all([
+    valueAccounts(accounts),
     fxRateService.getLatestRates(now),
     Transaction.find(visibleQuery()).sort({ date: -1, _id: -1 }).limit(RECENT_LIMIT).lean(),
     RebalanceRecord.find().sort({ timestamp: -1, _id: -1 }).limit(RECENT_LIMIT).lean()
   ]);
 
-  const summary = buildFamilySummary({ portfolioValues, rates });
-
-  const decoratePortfolioName = item => ({
-    ...item,
-    portfolioName: portfolioById.get(String(item.portfolioId || ''))?.name || '已删除组合'
+  const summary = buildFamilySummary({
+    accounts: accountValues,
+    // 归档组合仅在仍有成员账户时列出，使各项贡献与总额对得上
+    portfolios: portfolios
+      .filter(item => !item.archived || occupied.has(String(item._id)))
+      .map(item => ({ portfolioId: String(item._id), name: item.name, currency: item.currency, archived: Boolean(item.archived) })),
+    rates
   });
+  const unvaluedByAccount = new Map(accountValues.map(item => [item.accountId, item.unvalued]));
 
   return {
     asOf: now,
     ...summary,
-    recentTransactions: recentTransactions.map(decoratePortfolioName),
-    recentRebalanceRecords: recentRebalanceRecords.map(decoratePortfolioName)
+    // 缺项附账户名，以及导致 VALUE_MISSING 的标的与原因
+    missing: summary.missing.map(item => ({
+      ...item,
+      accountName: displayName(accountById.get(item.accountId)),
+      symbols: unvaluedByAccount.get(item.accountId)
+        .filter(({ currency }) => currency === item.currency)
+        .map(({ symbol, reason }) => ({ symbol, reason }))
+    })),
+    // 归属以账户当前所属组合为准，不看流水上的历史组合字段
+    recentTransactions: recentTransactions.map(item => {
+      const account = accountById.get(String(item.sourceAccountId));
+      return {
+        ...item,
+        portfolioName: portfolioNames.get(String(account?.portfolioId)) || null,
+        accountName: account ? displayName(account) : null
+      };
+    }),
+    recentRebalanceRecords: recentRebalanceRecords.map(item => ({
+      ...item,
+      portfolioName: portfolioNames.get(String(item.portfolioId)) || '已删除组合'
+    }))
   };
 }
 

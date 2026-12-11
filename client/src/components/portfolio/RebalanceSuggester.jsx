@@ -1,23 +1,29 @@
 import { useContext, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { EmptyState, ErrorState, LoadingState } from '../../components/DataState';
+import { invalidateLedgerReadings } from '../../hooks/useBrokerageAccounts';
+import { usePortfolioOverview } from '../../hooks/usePortfolioMembers';
+import { getApiErrorMessage } from '../../services/api.client';
 import { getActualRatios } from '../../services/portfolio.service';
 import {
   checkRebalance,
-  executeSuggestions,
   getHistory,
-  getSuggestions
+  getSuggestions,
+  markAdjusted
 } from '../../services/rebalance.service';
 import { RebalanceTabContext } from './rebalanceTabContext';
 import { DataTable } from '../DataTable';
 import { TRANSACTION_ACTION_LABELS } from '../../constants/enums';
+import { lastRebalanceDateStr } from '../../utils/priceDisplay';
+import PortfolioAccountGuide from '../brokerageAccount/PortfolioAccountGuide';
 import { Banner, Button, Card, Input } from '../ui';
 
 export default function RebalanceSuggester() {
   const { id } = useParams();
   const { switchSubTab } = useContext(RebalanceTabContext);
-  const [lastRun, setLastRun] = useState(null);
+  const { data: overview } = usePortfolioOverview(id);
   const [actualRatios, setActualRatios] = useState([]);
   const [suggestions, setSuggestions] = useState([]);
   const [recordId, setRecordId] = useState('');
@@ -31,6 +37,7 @@ export default function RebalanceSuggester() {
   const [loadError, setLoadError] = useState(false);
   const [action, setAction] = useState('');
   const [actionError, setActionError] = useState('');
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     let active = true;
@@ -39,7 +46,6 @@ export default function RebalanceSuggester() {
     Promise.all([getHistory(id, { page: 1, pageSize: 20 }), getActualRatios(id)])
       .then(([history, ratios]) => {
         if (!active) return;
-        setLastRun(history.data.find(record => record.status === 'EXECUTED') || null);
         const pending = history.data.find(record => record.status === 'PENDING');
         if (pending) {
           setRecordId(pending._id);
@@ -60,8 +66,8 @@ export default function RebalanceSuggester() {
     setActionError('');
     try {
       await operation();
-    } catch {
-      setActionError('操作失败，请稍后重试');
+    } catch (error) {
+      setActionError(getApiErrorMessage(error, '操作失败，请稍后重试'));
     } finally {
       setAction('');
     }
@@ -85,10 +91,12 @@ export default function RebalanceSuggester() {
     setThresholdDetails(result.thresholdDetails || []);
   });
 
-  const handleExecute = () => {
-    if (!window.confirm('确认按“先卖后买”创建这些交易吗？')) return;
-    run('execute', async () => {
-      await executeSuggestions(id, recordId, suggestions, 'MANUAL');
+  // 只改建议的状态并重置再平衡间隔，不写流水；成交由用户在成员账户中录入或导入（TASK-120）
+  const handleMark = () => {
+    if (!window.confirm('标记为已调仓只更新这条建议的状态，不会记录任何交易。确认标记吗？')) return;
+    run('mark', async () => {
+      await markAdjusted(recordId);
+      invalidateLedgerReadings(queryClient);
       switchSubTab('history');
     });
   };
@@ -104,7 +112,7 @@ export default function RebalanceSuggester() {
       <h2 className="text-xl font-semibold">再平衡建议</h2>
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-sm text-gray-600">
-          最近执行：{lastRun ? `${lastRun.timestamp} (${lastRun.mode})` : '暂无记录'}
+          最近调仓：{overview ? lastRebalanceDateStr(overview.lastExecutedAt) ?? '暂无记录' : '—'}
         </span>
         <Button variant="primary" onClick={handleCheck} disabled={Boolean(action)}>
           {action === 'check' ? '检查中…' : '检查再平衡'}
@@ -112,9 +120,12 @@ export default function RebalanceSuggester() {
         <Button variant="primary" onClick={handleSuggest} disabled={Boolean(action)}>
           {action === 'suggest' ? '生成中…' : '生成建议'}
         </Button>
-        <Button variant="primary" onClick={handleExecute} disabled={Boolean(action) || suggestions.length === 0 || !recordId}
-         >
-          {action === 'execute' ? '执行中…' : '执行建议'}
+        <Button
+          variant="primary"
+          onClick={handleMark}
+          disabled={Boolean(action) || suggestions.length === 0 || !recordId}
+        >
+          {action === 'mark' ? '标记中…' : '标记为已调仓'}
         </Button>
       </div>
       <Card bodyClassName="grid gap-3 sm:grid-cols-4">
@@ -140,7 +151,11 @@ export default function RebalanceSuggester() {
       </Card>
       {checkMessage && <Banner tone="info">{checkMessage}</Banner>}
       {actionError && <Banner tone="danger">{actionError}</Banner>}
-      {recordId && <div className="text-sm text-gray-600">待确认记录：{recordId}</div>}
+      {recordId && suggestions.length > 0 && (
+        <PortfolioAccountGuide portfolioId={id} title="本页不会下单，也不记录交易">
+          在券商完成调仓后，到成交所在的账户录入或导入流水，再把这条建议标记为已调仓。标记只更新建议状态并重新计算再平衡间隔。
+        </PortfolioAccountGuide>
+      )}
       {warnings.length > 0 && <Banner tone="warning">{warnings.join('；')}</Banner>}
       {funding && <div className="text-sm text-gray-600">
         卖出净所得 {Number(funding.saleProceeds || 0).toFixed(2)}；买入可用资金 {Number(funding.availableForBuys || 0).toFixed(2)}；剩余现金 {Number(funding.remainingCash || 0).toFixed(2)}

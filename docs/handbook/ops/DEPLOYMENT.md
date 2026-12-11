@@ -257,7 +257,7 @@ server {
   index index.html;
 
   location /api/ {
-    # 流水导入以 JSON 携带完整报表（服务端仅对 /api/transactions/import 放宽到 2mb）；
+    # 流水导入以 JSON 携带完整报表（服务端仅对导入端点放宽到 2mb）；
     # nginx 默认 1m 会先于应用返回 413，需同步放宽
     client_max_body_size 2m;
     proxy_pass http://127.0.0.1:8080;
@@ -320,6 +320,38 @@ node server/scripts/verify-taskrun-lock.cjs
 ```
 
 验证内容：旧 TaskRun 兼容、部分唯一索引生效、同锁活跃冲突、终态释放、过期恢复。生产库索引变更需单独批准，不由该脚本执行。
+
+存量账户核验命令的端到端验证（#116；自启一次性 `mongod` 与合成数据，不连接已有数据库）：
+
+```bash
+node server/scripts/verify-account-audit.cjs
+```
+
+核验命令本身的用法见 [存量账户核验操作说明](./ACCOUNT_AUDIT.md)。
+
+券商账户唯一索引、并发新建 / 补齐与删除规则的真实 MongoDB 验证（TASK-117；不读取 `.env`，须显式指向一次性实例，数据写入随机命名的临时库并在结束时删除）：
+
+```bash
+VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-brokerage-account.cjs
+```
+
+账户账本互斥的真实 MongoDB 验证（TASK-118；同样只用一次性实例）：并发与跨进程超卖、写入与删除账户并发、对向删除划转、持有者被 SIGKILL 后的接管、导入确认与删除账户并发。
+
+```bash
+VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-account-ledger.cjs
+```
+
+账户导入整批一致性的真实 MongoDB 验证（TASK-119；同样只用一次性实例）：同进程与跨进程并发确认、两账户对向配对划转、确认各阶段被 SIGKILL 后的回滚或补完、旧形状批次的回收。
+
+```bash
+VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-account-import.cjs
+```
+
+组合成员归属与再平衡标记的真实 MongoDB 验证（TASK-120；同样只用一次性实例）：并发转入不同组合、转入与移出并发、转入与删除组合并发、并发标记与取消标记。
+
+```bash
+VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-portfolio-members.cjs
+```
 
 > **不要把测试数量写进文档**：用例数随开发变动，以 `npm test` 实际输出为准。
 

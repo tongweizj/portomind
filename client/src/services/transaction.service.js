@@ -1,12 +1,13 @@
+// 跨组合 / 组合内流水的只读查询。写入只在券商账户中进行，见 brokerageAccount.service.js（TASK-118）。
 import { api } from './api.client';
 
 function listResult(response) {
   return { data: response.data, pagination: response.pagination };
 }
 
-export async function getTransactions({ page = 1, pageSize = 20, portfolioId, symbol } = {}) {
+export async function getTransactions({ page = 1, pageSize = 20, portfolioId, sourceAccountId, symbol } = {}) {
   return listResult(await api.get('/transactions', {
-    params: { page, pageSize, portfolioId, symbol }
+    params: { page, pageSize, portfolioId, sourceAccountId, symbol }
   }));
 }
 export async function getPortfolioTransactions(portfolioId, { page = 1, pageSize = 50, symbol } = {}) {
@@ -15,7 +16,3 @@ export async function getPortfolioTransactions(portfolioId, { page = 1, pageSize
   });
   return listResult(response);
 }
-export const getTransaction = async (id) => (await api.get(`/transactions/${id}`)).data;
-export const createTransaction = async (tx) => (await api.post('/transactions', tx)).data;
-export const updateTransaction = async (id, tx) => (await api.put(`/transactions/${id}`, tx)).data;
-export const deleteTransaction = async (id) => (await api.delete(`/transactions/${id}`)).data;

@@ -1,0 +1,33 @@
+// TASK-117：券商账户 API。服务端资源名沿用 source-accounts（同一集合与 _id），界面一律称「券商账户」。
+// 账户标识只在提交时发送，响应只有末 4 位。
+import { api } from './api.client';
+
+export const listBrokerageAccounts = async () => (await api.get('/source-accounts')).data;
+
+export const getBrokerageAccount = async (id) => (await api.get(`/source-accounts/${id}`)).data;
+
+export const createBrokerageAccount = async (payload) => (await api.post('/source-accounts', payload)).data;
+
+export const updateBrokerageAccount = async (id, patch) => (await api.patch(`/source-accounts/${id}`, patch)).data;
+
+export const deleteBrokerageAccount = async (id) => (await api.delete(`/source-accounts/${id}`)).data;
+
+// ── 账户账本（TASK-118）──
+const ledgerPath = (accountId, txId) => `/source-accounts/${accountId}/transactions${txId ? `/${txId}` : ''}`;
+
+export async function listAccountTransactions(accountId, { page, pageSize }) {
+  const { data, pagination } = await api.get(ledgerPath(accountId), { params: { page, pageSize } });
+  return { data, pagination };
+}
+
+export const getAccountTransaction = async (accountId, txId) => (await api.get(ledgerPath(accountId, txId))).data;
+
+export const createAccountTransaction = async (accountId, payload) => (await api.post(ledgerPath(accountId), payload)).data;
+
+export const updateAccountTransaction = async (accountId, txId, patch) => (await api.put(ledgerPath(accountId, txId), patch)).data;
+
+export const deleteAccountTransaction = async (accountId, txId) => (await api.delete(ledgerPath(accountId, txId))).data;
+
+export const getAccountPositions = async accountId => (await api.get(`/source-accounts/${accountId}/positions`)).data;
+
+export const getAccountCash = async accountId => (await api.get(`/source-accounts/${accountId}/cash`)).data;

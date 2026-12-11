@@ -1,5 +1,5 @@
-// 来源账户现金核对（TASK-103，Spec #93 AC-02 / AC-08）。
-// 按「来源账户 + 实际现金币种」汇总跨组合的已入账流水，按现金日期归入核对期间：
+// 券商账户现金核对（TASK-103，Spec #93 AC-02 / AC-08）。
+// 按「券商账户 + 实际现金币种」汇总已入账流水（账户整体归属于一个组合，不按组合拆分），按现金日期归入核对期间：
 // - 成交（buy / sell / div_reinvest）按券商结算日；结算日未知的成交不计入已知变动，单列于 unknownSettlement；
 // - 现金类流水（分红、税、利息、划入划出、费用、换汇）有结算日用结算日，否则用活动日（报表现金到账日）；
 // - 换汇两端各归本币种；两端按 (importBatchId, pairGroupId) 分组互指（显式组号可能跨文件重复）。
@@ -11,22 +11,21 @@
 const mongoose = require('mongoose');
 const dayjs = require('dayjs');
 const utc = require('dayjs/plugin/utc');
-const timezone = require('dayjs/plugin/timezone');
 const Transaction = require('../../models/transaction');
-const Portfolio = require('../../models/portfolio');
 const SourceAccount = require('../../models/sourceAccount');
 const ImportBatch = require('../../models/importBatch');
 const { ASSET_CURRENCIES } = require('../../constants/asset.constants');
-const { CASH_ACTIONS, PAIRED_ACTIONS } = require('../../constants/transaction.constants');
+const { PAIRED_ACTIONS } = require('../../constants/transaction.constants');
 const { visibleQuery, pendingQuery } = require('../transaction/visibility');
-const { toView } = require('./sourceAccount.service');
+const { localTradeDay } = require('../transaction/positionCalculator');
+const {
+  SETTLED_TRADE_ACTIONS, roundMoney, utcDay, cashCurrencyOf, hasCashAmount, settlementKnown, hasCashEffect, cashDateOf
+} = require('../transaction/cashFlow');
+const { toView } = require('../brokerageAccount.service');
 const { businessError } = require('./common');
 
 dayjs.extend(utc);
-dayjs.extend(timezone);
 
-// 有现金效果、须按结算日核对的成交动作（拆股、证券划转无现金效果，不参与）。
-const SETTLED_TRADE_ACTIONS = Object.freeze(['buy', 'sell', 'div_reinvest']);
 // 结算日未知的成交：成交日落在 [from − 回看天数, to] 内即可能在期间内结算，单列。
 const SETTLEMENT_LOOKBACK_DAYS = 10;
 
@@ -36,40 +35,12 @@ const CASH_DATE_RULES = Object.freeze([
   { code: 'CASH_ACTIVITY_DATE', text: '分红、税款、利息、现金划入划出、费用、换汇：报表有结算日用结算日，没有结算日按活动日（报表日期）计入，不视为结算日未知。' }
 ]);
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const DEFAULT_TIME_ZONE = process.env.MARKET_TIMEZONE || 'America/Toronto';
 
 const STATUS_LABELS = Object.freeze({ reconciled: '余额已核对', unreconciled: '未核对' });
 
 
-function roundMoney(value) {
-  return Math.round((value + Number.EPSILON) * 100) / 100 || 0;
-}
-
 function isDay(value) {
   return typeof value === 'string' && DAY_PATTERN.test(value) && dayjs.utc(value).format('YYYY-MM-DD') === value;
-}
-
-function utcDay(value) {
-  return value ? dayjs.utc(value).format('YYYY-MM-DD') : null;
-}
-
-// 活动日：仅日期的流水存当日 UTC 零点；有时刻的流水按其时区（缺省 MARKET_TIMEZONE）取本地日。
-function activityDay(tx) {
-  if (!tx.date) return null;
-  if (tx.dateKind === 'datetime') return dayjs(tx.date).tz(tx.timeZone || DEFAULT_TIME_ZONE).format('YYYY-MM-DD');
-  return utcDay(tx.date);
-}
-
-function cashCurrencyOf(tx) {
-  return tx.cashCurrency || tx.currency;
-}
-
-function hasCashAmount(tx) {
-  return typeof tx.cashAmount === 'number' && Number.isFinite(tx.cashAmount);
-}
-
-function settlementKnown(tx) {
-  return tx.settlementStatus !== 'unknown' && Boolean(tx.settlementDate);
 }
 
 function pairKeyOf(tx) {
@@ -107,14 +78,12 @@ function parseInput(input = {}) {
   return { from, to, balances };
 }
 
-function itemView(tx, extra, portfolioNames) {
+function itemView(tx, extra) {
   return {
     id: String(tx._id),
-    portfolioId: String(tx.portfolioId),
-    portfolioName: portfolioNames.get(String(tx.portfolioId)) ?? null,
     action: tx.action,
     symbol: tx.symbol || null,
-    tradeDate: activityDay(tx),
+    tradeDate: localTradeDay(tx),
     settlementDate: utcDay(tx.settlementDate),
     settlementStatus: tx.settlementStatus || null,
     cashAmount: hasCashAmount(tx) ? tx.cashAmount : null,
@@ -148,10 +117,6 @@ async function reconcileCash(sourceAccountId, input) {
     ImportBatch.find({ sourceAccountId }).lean()
   ]);
 
-  const portfolioIds = [...new Set(visible.map(tx => String(tx.portfolioId)))];
-  const portfolios = portfolioIds.length ? await Portfolio.find({ _id: { $in: portfolioIds } }).lean() : [];
-  const portfolioNames = new Map(portfolios.map(doc => [String(doc._id), doc.name]));
-
   // 换汇两端按 (导入批次, 组号) 分组；在全部可见流水中找对端（对端可落在期间外）
   const pairs = new Map();
   for (const tx of visible) {
@@ -170,26 +135,23 @@ async function reconcileCash(sourceAccountId, input) {
   const inPeriod = day => day !== null && day >= from && day <= to;
 
   for (const tx of visible) {
+    if (!hasCashEffect(tx)) continue;
     const isTrade = SETTLED_TRADE_ACTIONS.includes(tx.action);
-    if (!isTrade && !CASH_ACTIONS.includes(tx.action)) continue;
-    // 分红再投未记券商现金额：分红与再投抵消，无现金效果
-    if (tx.action === 'div_reinvest' && !hasCashAmount(tx)) continue;
     const currency = cashCurrencyOf(tx);
-    const tradeDay = activityDay(tx);
+    const tradeDay = localTradeDay(tx);
 
     if (isTrade && !settlementKnown(tx)) {
       if (tradeDay >= lookbackFrom && tradeDay <= to) {
-        bucket(currency).unknownSettlement.push(itemView(tx, { cashDate: null, cashDateBasis: null }, portfolioNames));
+        bucket(currency).unknownSettlement.push(itemView(tx, { cashDate: null, cashDateBasis: null }));
       }
       continue;
     }
-    const basis = settlementKnown(tx) ? 'settlement' : 'activity';
-    const cashDate = basis === 'settlement' ? utcDay(tx.settlementDate) : tradeDay;
+    const { day: cashDate, basis } = cashDateOf(tx);
     if (!inPeriod(cashDate)) continue;
 
     const target = bucket(currency);
     if (!hasCashAmount(tx)) {
-      target.cashAmountMissing.push(itemView(tx, { cashDate, cashDateBasis: basis }, portfolioNames));
+      target.cashAmountMissing.push(itemView(tx, { cashDate, cashDateBasis: basis }));
       continue;
     }
     let pair = null;
@@ -206,16 +168,16 @@ async function reconcileCash(sourceAccountId, input) {
       };
       if (!other) target.fxIncomplete.push(String(tx._id));
     }
-    target.items.push(itemView(tx, { cashDate, cashDateBasis: basis, pair }, portfolioNames));
+    target.items.push(itemView(tx, { cashDate, cashDateBasis: basis, pair }));
   }
 
   for (const tx of pending) bucket(cashCurrencyOf(tx)).pending += 1;
   for (const currency of Object.keys(balances)) bucket(currency);
 
-  // 被拆批推迟的行：同组合同文件最近一次确认仍有 deferred → 期间流水可能不完整（无法判定币种，计入全部币种）
+  // 被拆批推迟的行：同文件最近一次确认仍有 deferred → 期间流水可能不完整（无法判定币种，计入全部币种）
   const latestByFile = new Map();
   for (const batch of batches.filter(item => item.status === 'committed')) {
-    const key = `${batch.portfolioId}:${batch.fileName ?? ''}`;
+    const key = batch.fileName ?? '';
     const previous = latestByFile.get(key);
     if (!previous || new Date(batch.createdAt) > new Date(previous.createdAt)) latestByFile.set(key, batch);
   }
@@ -253,15 +215,6 @@ async function reconcileCash(sourceAccountId, input) {
       missing.push({ code: 'BALANCE_MISMATCH', reason: '计算期末与券商期末余额不一致', difference });
     }
 
-    const byPortfolio = new Map();
-    for (const item of items) {
-      const entry = byPortfolio.get(item.portfolioId) ||
-        { portfolioId: item.portfolioId, portfolioName: item.portfolioName, knownChange: 0, count: 0 };
-      entry.knownChange = roundMoney(entry.knownChange + item.cashAmount);
-      entry.count += 1;
-      byPortfolio.set(item.portfolioId, entry);
-    }
-
     const status = opening !== null && closing !== null && missing.length === 0 ? 'reconciled' : 'unreconciled';
     return {
       currency,
@@ -273,7 +226,6 @@ async function reconcileCash(sourceAccountId, input) {
       computedClosing,
       difference,
       missing,
-      portfolios: [...byPortfolio.values()],
       items,
       unknownSettlement: sortItems(data.unknownSettlement),
       incomplete: sortItems(data.cashAmountMissing)

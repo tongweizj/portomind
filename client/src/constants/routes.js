@@ -8,6 +8,8 @@ export const ROUTE_PATTERNS = Object.freeze({
   ASSET_NEW: '/instruments/new',
   ASSET_EDIT: '/instruments/edit/:id',
   ASSET_DETAIL: '/instruments/:id',
+  // TASK-122：「家庭投资」默认页。/family 是 TASK-050 前的旧书签地址，恢复为同一用途
+  FAMILY_OVERVIEW: '/family',
   PORTFOLIO_LIST: '/portfolios',
   PORTFOLIO_NEW: '/portfolios/new',
   // ⚠️ 路由歧义约束（TASK-044 / FS §4.2 / AC4）：
@@ -16,31 +18,45 @@ export const ROUTE_PATTERNS = Object.freeze({
   // 优先级高于动态段）。但将来**若新增 2 段 `/portfolios/:id` 直连页**，本聚合页会被 `:id`
   // 吞掉 —— 届时必须改用其它字面量或加精确匹配，勿直接加 `:id` 两段路由。
   PORTFOLIO_TX_ALL: '/portfolios/transactions',
+  // NEW / EDIT / IMPORT 已停写（TASK-118 / TASK-119），仅为旧书签保留，页面给出去券商账户的引导
   PORTFOLIO_TX_NEW: '/portfolios/:id/transactions/new',
   PORTFOLIO_TX_EDIT: '/portfolios/:id/transactions/edit/:txId',
   PORTFOLIO_TX_IMPORT: '/portfolios/:id/transactions/import',
   PORTFOLIO_VIEW: '/portfolios/view/:id',
   PORTFOLIO_TAB: '/portfolios/view/:id/:tab',
-  PORTFOLIO_EDIT: '/portfolios/edit/:id'
+  PORTFOLIO_EDIT: '/portfolios/edit/:id',
+  // TASK-117：券商账户（与 /account 登录账户设置无关）
+  BROKERAGE_ACCOUNT_LIST: '/brokerage-accounts',
+  BROKERAGE_ACCOUNT_NEW: '/brokerage-accounts/new',
+  BROKERAGE_ACCOUNT_DETAIL: '/brokerage-accounts/:id',
+  BROKERAGE_ACCOUNT_EDIT: '/brokerage-accounts/:id/edit',
+  // TASK-118：流水写入只在账户内进行，路径即写入目标
+  BROKERAGE_ACCOUNT_TX_NEW: '/brokerage-accounts/:id/transactions/new',
+  BROKERAGE_ACCOUNT_TX_EDIT: '/brokerage-accounts/:id/transactions/edit/:txId',
+  BROKERAGE_ACCOUNT_TX_IMPORT: '/brokerage-accounts/:id/transactions/import'
 });
 
 export const ROUTES = Object.freeze({
   LOGIN: ROUTE_PATTERNS.LOGIN,
   ACCOUNT: ROUTE_PATTERNS.ACCOUNT,
   ACCOUNT_USERS: ROUTE_PATTERNS.ACCOUNT_USERS,
+  FAMILY_OVERVIEW: ROUTE_PATTERNS.FAMILY_OVERVIEW,
   PORTFOLIO_LIST: ROUTE_PATTERNS.PORTFOLIO_LIST,
   PORTFOLIO_NEW: ROUTE_PATTERNS.PORTFOLIO_NEW,
-  // 「全部交易」跨组合聚合页（只读）
+  // 「全部交易」：全部券商账户的流水（只读）
   PORTFOLIO_TX_ALL: ROUTE_PATTERNS.PORTFOLIO_TX_ALL,
-  // 写操作一律带组合 id：路径即上下文，不存在「未指定组合」的写入路径（OQ2）
-  PORTFOLIO_TX_NEW: id => `/portfolios/${id}/transactions/new`,
-  PORTFOLIO_TX_EDIT: (id, txId) => `/portfolios/${id}/transactions/edit/${txId}`,
-  PORTFOLIO_TX_IMPORT: id => `/portfolios/${id}/transactions/import`,
   // 组合详情「交易记录」Tab 的显式别名（等价于 PORTFOLIO_TAB(id, 'transactions')）
   PORTFOLIO_TX_TAB: id => `/portfolios/view/${id}/transactions`,
   PORTFOLIO_VIEW: id => `/portfolios/view/${id}/basic`,
   PORTFOLIO_TAB: (id, tab) => `/portfolios/view/${id}/${tab}`,
   PORTFOLIO_EDIT: id => `/portfolios/edit/${id}`,
+  BROKERAGE_ACCOUNT_LIST: ROUTE_PATTERNS.BROKERAGE_ACCOUNT_LIST,
+  BROKERAGE_ACCOUNT_NEW: ROUTE_PATTERNS.BROKERAGE_ACCOUNT_NEW,
+  BROKERAGE_ACCOUNT_DETAIL: id => `/brokerage-accounts/${id}`,
+  BROKERAGE_ACCOUNT_EDIT: id => `/brokerage-accounts/${id}/edit`,
+  BROKERAGE_ACCOUNT_TX_NEW: id => `/brokerage-accounts/${id}/transactions/new`,
+  BROKERAGE_ACCOUNT_TX_EDIT: (id, txId) => `/brokerage-accounts/${id}/transactions/edit/${txId}`,
+  BROKERAGE_ACCOUNT_TX_IMPORT: id => `/brokerage-accounts/${id}/transactions/import`,
   ASSET_LIST: ROUTE_PATTERNS.ASSET_LIST,
   ASSET_EDIT: id => `/instruments/edit/${id}`,
   ASSET_DETAIL: id => `/instruments/${id}`,

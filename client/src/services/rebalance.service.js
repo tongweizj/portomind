@@ -6,13 +6,6 @@ export const checkRebalance = async (portfolioId) =>
 export const getSuggestions = async (portfolioId, { feeModel = {}, cashBudget = 0 } = {}) =>
   (await api.post(`/portfolios/${portfolioId}/rebalance/suggestions`, { feeModel, cashBudget })).data;
 
-export const executeSuggestions = async (portfolioId, recordId, suggestions, mode = 'MANUAL') =>
-  (await api.post(`/portfolios/${portfolioId}/rebalance/execute`, {
-    recordId,
-    suggestions,
-    mode
-  })).data;
-
 export async function getHistory(portfolioId, { page = 1, pageSize = 20 } = {}) {
   const response = await api.get(`/portfolios/${portfolioId}/rebalance/history`, {
     params: { page, pageSize }
@@ -20,8 +13,7 @@ export async function getHistory(portfolioId, { page = 1, pageSize = 20 } = {}) 
   return { data: response.data, pagination: response.pagination };
 }
 
-export const revoke = async (recordId) =>
-  (await api.post(`/rebalance/${recordId}/revoke`)).data;
+// 只改记录状态，不写流水（TASK-120）
+export const markAdjusted = async (recordId) => (await api.post(`/rebalance/${recordId}/mark-adjusted`)).data;
 
-export const reexecute = async (recordId) =>
-  (await api.post(`/rebalance/${recordId}/reexecute`)).data;
+export const unmarkAdjusted = async (recordId) => (await api.post(`/rebalance/${recordId}/unmark-adjusted`)).data;
