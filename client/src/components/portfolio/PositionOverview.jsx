@@ -9,6 +9,7 @@ import { Search, RefreshCw } from 'lucide-react';
 import { getPositions } from '../../services/portfolio.service';
 import { EmptyState, ErrorState, LoadingState } from '../../components/DataState';
 import { colors, fontStack } from '../../constants/design-tokens';
+import { formatQuantity } from '../../utils/ledgerDisplay';
 import { DataTable, TablePager } from '../DataTable';
 import KpiCards from './KpiCards';
 import { Button, Card, Input, Select } from '../ui';
@@ -44,21 +45,21 @@ const POSITION_COLUMNS = [
       <>
         <div style={{ fontWeight: 600, color: colors.textPrimary }}>{pos.symbol}</div>
         <div style={{ fontSize: 11, color: colors.textMuted }}>
-          {pos.market ? `${pos.market} · ` : ''}{pos.assetType || ''}
+          {[pos.market, pos.currency, pos.assetType].filter(Boolean).join(' · ')}
         </div>
       </>
     ),
   },
   { key: 'symbol', title: '代码', render: pos => <span style={{ color: colors.brand, fontWeight: 600 }}>{pos.symbol}</span> },
   { key: 'assetType', title: '类型', render: pos => <span style={{ color: typeColor(pos.assetType), fontWeight: 600 }}>{pos.assetType || '-'}</span> },
-  { key: 'quantity', title: '数量', align: 'right', render: pos => formatNum(pos.quantity, 0) },
+  { key: 'quantity', title: '数量', align: 'right', render: pos => formatQuantity(pos.quantity) },
   { key: 'avgCost', title: '平均成本', align: 'right', render: pos => (pos.avgCost != null ? pos.avgCost.toFixed(2) : '-') },
   { key: 'latestPrice', title: '现价', align: 'right', render: pos => formatNum(pos.latestPrice, 2) },
   { key: 'marketValue', title: '市值', align: 'right', sortKey: 'marketValue', render: pos => <b>{formatNum(pos.marketValue, 2)}</b> },
   { key: 'dayPnl', title: '日收益', align: 'right', render: () => <span style={{ color: colors.textMuted }}>-</span> },
   {
     key: 'pnlPct', title: '持有收益', align: 'right', sortKey: 'pnlPct',
-    render: pos => <b style={{ color: pos.pnlPct >= 0 ? colors.up : colors.down }}>{signedPct(pos.pnlPct)}</b>,
+    render: pos => <b style={{ color: pos.pnlPct == null ? colors.textMuted : pos.pnlPct >= 0 ? colors.up : colors.down }}>{signedPct(pos.pnlPct)}</b>,
   },
 ];
 

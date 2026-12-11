@@ -39,13 +39,15 @@ Portfolio 枚举：`type`（风险定位）为 `活钱 | 稳健 | 长期`；`acc
 
 交易方向统一使用小写 `buy | sell`。持仓采用移动平均成本：买入增加数量和 `quantity * price` 的账面成本；卖出按卖出前的平均成本减少账面成本，已实现盈亏为 `(卖出价 - 卖出前平均成本) * 卖出数量`。系统不允许做空，任何新增、修改或删除导致交易时点可用数量不足的操作都返回 `400`。交易查询统一按 `date DESC, _id DESC` 排序；计算持仓时则按相反顺序重放账本。
 
-删除组合采用应用层级联：先删除该组合未归入券商账户的旧流水和再平衡记录，再删除组合本身；已归入账户的流水属于账户账本，不随组合删除（TASK-118）。并在响应中返回删除数量。若子资源清理失败，组合会保留，避免新增孤儿记录。
+组合的持仓、现金、流水、历史、实际占比、阈值检查与建议都由**当前成员券商账户**（`SourceAccount.portfolioId`）的账本逐户重放后按（标的, 币种）相加得到（TASK-120），流水上的 `portfolioId` 只是历史字段，不参与读取。归属变化后整段历史按新成员重算。
+
+删除组合不删除任何流水：成员账户变为未分配，再平衡记录随组合删除，响应返回两者数量。子资源处理失败时组合保留。组合下还有未归入任何账户的旧流水时拒绝删除（它们只靠该组合追溯来源），须先迁移。
 
 持仓概览和持仓历史共用移动平均成本计算器。持仓字段包括 `quantity`、`avgCost`、`remainingCost`、`latestPrice`、`marketValue`、`unrealizedPnl` 和 `pnlPct`；缺少最新价格时，后三个估值字段为 `null`，不会按零价格计算。当前阶段不引入汇率，金额保留资产的原始 `currency`；历史与实际比例仅在相同币种内汇总，不允许直接跨币种相加。
 
 组合 `targets` 可以为空；非空时 symbol 不得重复、每个 `targetRatio` 必须位于 0–100，且比例总和必须为 100%（容差 `0.000001`）。创建与编辑接口均执行同一校验，失败返回 `400`。
 
-再平衡第一版采用人工确认闭环：生成建议时创建 `PENDING` 记录但不创建交易；确认执行仅接受 `MANUAL`，按先卖后买顺序创建交易并标记 `EXECUTED`；撤销按原执行交易的逆序创建反向交易后标记 `REVOKED`；重做只创建一条关联原记录的新 `PENDING` 记录，仍需再次确认。自动调度只能生成建议，不能自动交易。买入资金仅来自请求中的 `cashBudget` 和卖出扣除手续费、税费后的净所得，不允许无资金买入。手续费为固定费用加成交额比例费用；第一版税费仅按卖出成交额计提。
+再平衡只给建议，**任何路径都不写流水**（TASK-120）：生成建议时创建 `PENDING` 记录；用户在券商成交后到所属账户录入或导入，再把建议标记为已调仓（`EXECUTED` + `executedAt`，时间间隔阈值由此重新计时），可取消标记。两者都是对单条记录的条件更新，并发时只有一个成功。停用前由系统执行的历史记录（`executedTransactionIds` 非空）及其流水原样保留，不可取消标记；`REVOKED` 只存在于历史记录。自动调度只能生成建议。买入资金仅来自请求中的 `cashBudget` 和卖出扣除手续费、税费后的净所得，不允许无资金买入。手续费为固定费用加成交额比例费用；第一版税费仅按卖出成交额计提。
 
 错误响应：
 
@@ -108,19 +110,22 @@ Portfolio 枚举：`type`（风险定位）为 `活钱 | 稳健 | 长期`；`acc
 | `POST /api/portfolios` | Body: `{name,description?,type?,currency?,accountType?,archived?,targets?,rebalanceSettings?}`。targets 每项：`{symbol,targetRatio,level?:'asset'\|'asset_class'}`（CM-08：缺省 asset；大类代码 equity/bond/gold/cash 小写；混合模式 400） | 新 Portfolio | `201`; `400` |
 | `GET /api/portfolios/:id` | Path: `id` | Portfolio | `200`; ID 无效 `400`; `404` |
 | `PUT /api/portfolios/:id` | Path: `id`; Body: Portfolio 可更新字段 | 更新后 Portfolio | `200`; `400`; `404` |
-| `DELETE /api/portfolios/:id` | Path: `id` | `{portfolio,deletedTransactions,deletedRebalanceRecords}`；级联删除交易和再平衡记录 | `200`; `400`; `404` |
+| `DELETE /api/portfolios/:id` | Path: `id` | `{portfolio,unassignedAccounts,deletedRebalanceRecords}`；成员账户变为未分配，流水不受影响 | `200`; `400`; `404`; 有未归入账户的旧流水 `409 PORTFOLIO_HAS_UNMIGRATED_TRANSACTIONS` |
+| `GET /api/portfolios/:id/overview` | Path: `id` | 成员汇总 `{accountCount, positionCount, totals:[{currency,remainingCost,marketValue,unrealizedPnl,realizedPnl}], issues:[{accountId,symbol,currency,code,message}], cash:{asOf,currencies,rules}}`；`cash` 同 `GET /api/source-accounts/:id/cash`。各币种分开；任一成员的某标的账本不成立时列入 `issues`，该币种合计为 `null` | `200`; `400 INVALID_PORTFOLIO_ID`; `404 PORTFOLIO_NOT_FOUND` |
+| `PUT /api/portfolios/:id/accounts/:accountId` | Body: `{fromPortfolioId}`：用户确认时看到的原组合，未分配传 `null`，必填 | 加入 / 转入后的账户（同 `GET /api/source-accounts/:id`）。仅当账户当前归属仍等于 `fromPortfolioId` 时更新；已在目标组合视为重复提交，直接成功 | `200`; `400 FROM_PORTFOLIO_REQUIRED` / `INVALID_PORTFOLIO_ID` / `INVALID_SOURCE_ACCOUNT_ID`; 归属已变 `409 ACCOUNT_MEMBERSHIP_CHANGED`（`details.account` 为当前账户）; `404 PORTFOLIO_NOT_FOUND` / `SOURCE_ACCOUNT_NOT_FOUND` |
+| `DELETE /api/portfolios/:id/accounts/:accountId` | 无 | 移出后的账户（未分配）；已是未分配时直接成功 | `200`; 账户已属于其他组合 `409 ACCOUNT_MEMBERSHIP_CHANGED`; `400`; `404` |
 | `GET /api/portfolios/:id/stats` | Path: `id` | 按 symbol 聚合的统计数组 | `200`; `500` |
 | `GET /api/portfolios/:id/stats/actual-ratios` | Path: `id`; Query: `level?`（`asset` 默认 / `asset_class`：按币种内大类占比返回，symbol 为大类代码） | `[{symbol,currency,ratio}]`；比例按原币种分别计算 | `200`; `500` |
-| `GET /api/portfolios/:pid/stats/positions` | Path: `pid`; Query: `page,pageSize,symbol?,sortBy?,sortOrder?` | 持仓数组 + 分页；缺价时估值字段为 null | `200`; 非法账本 `400`; `500` |
-| `GET /api/portfolios/:pid/positions/history` | Path: `pid`; Query: `symbol?`, `interval=day\|week\|month` | 按日期及原币种分行的持仓时间序列 | `200`; interval 或账本无效 `400` |
-| `GET /api/portfolios/:pid/transactions` | Path: `pid`; Query: `symbol?,page,pageSize` | Transaction 数组 + 分页 | `200`; `500` |
+| `GET /api/portfolios/:pid/stats/positions` | Path: `pid`; Query: `page,pageSize,symbol?,sortBy?,sortOrder?` | 成员账户汇总后的持仓数组 + 分页；缺价时估值字段为 null；某成员的该标的账本不成立时数值全为 null，原因见 `overview.issues` | `200`; `500` |
+| `GET /api/portfolios/:pid/positions/history` | Path: `pid`; Query: `symbol?`, `interval=day\|week\|month` | 按日期及原币种分行的持仓时间序列，按当前成员全部流水重算 | `200`; interval 或账本无效 `400` |
+| `GET /api/portfolios/:pid/transactions` | Path: `pid`; Query: `symbol?,page,pageSize` | 当前成员账户的 Transaction 数组 + 分页，`sourceAccountId` 指向所属账户 | `200`; `500` |
 | `GET /api/portfolios/:pid/rebalance-settings` | Path: `pid` | RebalanceSettings | `200`; `404` |
 | `PUT /api/portfolios/:pid/rebalance-settings` | Path: `pid`; Body: `{absoluteDeviation?,relativeDeviation?,timeInterval?,rebalanceSchedule?}` | 更新后 RebalanceSettings | `200`; `400`; `404` |
 | `POST /api/portfolios/:pid/rebalance/check` | Path: `pid`; 空 Body | `{needsRebalance,triggeredThresholds,totalValue,details,reasons}` | `200`; `404`; `500` |
 | `POST /api/portfolios/:pid/rebalance/suggestions` | Path: `pid`; Body: `{feeModel?: {fixedFee?,ratioFee?,taxRate?},cashBudget?: number}` | `{recordId,status:"PENDING",suggestions,triggeredThresholds,thresholdDetails,warnings,funding,classMode?}`。CM-08：大类目标模式下建议按类内市值占比摊分并标注 `assetClass`；warnings 含 `CLASS_NO_POSITIONS:xx` / `UNCLASSIFIED_POSITIONS` | `201`; 参数无效 `400`; `404` |
-| `POST /api/portfolios/:pid/rebalance/execute` | Path: `pid`; Body: `{recordId,suggestions: object[],mode:"MANUAL",sourceAccountId?}`。交易写入该组合的成员券商账户：恰好一个成员时可省略 `sourceAccountId`（TASK-118） | `{recordId,status:"EXECUTED",transactionIds}` | `200`; 请求体/自动执行 `400`; `400 ACCOUNT_NOT_IN_PORTFOLIO`; 没有成员或多个成员未指定 `409 EXECUTION_ACCOUNT_REQUIRED`; 状态冲突 `409`; `404` |
+| `POST /api/portfolios/:pid/rebalance/execute`、`POST /api/rebalance/:recordId/revoke`、`POST /api/rebalance/:recordId/reexecute` | 已停用（TASK-120） | — | `410 REBALANCE_EXECUTION_RETIRED` |
 | `GET /api/portfolios/:pid/rebalance/history` | Path: `pid`; Query: `page,pageSize` | RebalanceRecord 数组 + 分页 | `200`; `500` |
-| `GET /api/transactions` | Query: `page,pageSize,portfolioId?,symbol?`；按 `date DESC,_id DESC` | Transaction 数组 + 分页 | `200` |
+| `GET /api/transactions` | Query: `page,pageSize,portfolioId?,symbol?`；`portfolioId` 按账户当前归属筛选；按 `date DESC,_id DESC` | Transaction 数组 + 分页 | `200` |
 | `GET /api/alerts/rules` | Query: `page,pageSize,active?,scope?,portfolioId?,ruleType?` | AlertRule 数组 + 分页 | `200` |
 | `POST /api/alerts/rules` | Body: `{name,scope,portfolioId?,symbol?,ruleType,params?,direction?(signal),reason?(signal),validUntil?(signal),cooldownDays?,active?}`；scope=asset 须 symbol、scope=portfolio 须 portfolioId、signal 须 direction、price/gain/drift 须对应 params；`high_52w/low_52w` 可选 `params.lookbackDays`（1-3650）；`valuation_percentile` 须 `params.{indexCode,metric:'pe'\|'pb',threshold:0-100,direction:'above'\|'below'}` | 新 AlertRule | `201`; `400` |
 | `GET/PUT/DELETE /api/alerts/rules/:id` | Path: `id` | 详情 / 更新 / 删除（事件保留审计） | `200`; `400`; `404` |
@@ -128,7 +133,7 @@ Portfolio 枚举：`type`（风险定位）为 `活钱 | 稳健 | 长期`；`acc
 | `PATCH /api/alerts/events/:id/read` | Path: `id`; Body: `{status:"read"\|"dismissed"}` | 更新后 AlertEvent | `200`; `400`; `404` |
 | `GET /api/alerts/events/unread-count` | 无 | `{count}`（Dashboard 徽标） | `200` |
 | `POST /api/alerts/evaluate` | 空 Body | 手动触发评估跑批：`{evaluated,created,archived,failed}` | `200` |
-| `GET /api/family/summary` | 无 | 家庭汇总：`{totalCny, buckets:{USD|CAD|CNY|HKD:{amount,cnyValue,rate}}, fxRates, portfolioContributions:[{portfolioId,name,currency,marketValueByCurrency,cnyValue,ratio}], recentTransactions, recentRebalanceRecords}`。RMB 基准折算（最新 FxRate）；币种桶内缺价或该币种无汇率 → cnyValue/ratio 为 null 且不计入总额（不误报）；归档组合排除 | `200` |
+| `GET /api/family/summary` | 无 | 家庭汇总：`{asOf, totalCny, buckets:{<币种>:{amount,cnyValue,rate}}, fxRates, portfolioContributions:[{portfolioId\|null,name,currency,archived?,marketValueByCurrency,cnyValue,ratio}], missing:[{accountId,portfolioId\|null,currency,code:'VALUE_MISSING'\|'FX_RATE_MISSING'}], recentTransactions（每项另含当前 `portfolioName`、`accountName`）, recentRebalanceRecords}`。覆盖全部券商账户、每户一次（含未分配账户与归档组合的成员）；未分配账户合并为 `portfolioId:null` 的一项。RMB 基准折算；（账户, 币种）内缺价、账本不成立或该币种无汇率 → 列入 `missing` 且不计入总额，所在组合的 `cnyValue/ratio` 为 `null` | `200` |
 | `GET /api/family/fx/rates` | 无 | 各外币对 CNY 最新汇率详情数组（含 date/source） | `200` |
 | `PUT /api/family/fx/rates/:currency` | Path: `currency`（USD/CAD/HKD）；Body: `{rateToCny,date?,note?}` | 按 (currency, date) 幂等写入（source='manual'） | `201`; `400` |
 | `POST /api/family/fx/sync` | 空 Body | 手动触发汇率采集（er-api）：`{count,records}`；采集失败 `502` | `200`; `502` |
@@ -168,8 +173,8 @@ Portfolio 枚举：`type`（风险定位）为 `活钱 | 稳健 | 长期`；`acc
 | `GET /api/source-accounts/:id/positions` | 无 | `{positions, issues:[{symbol,currency,code,message}], totals:[{currency,remainingCost,marketValue,unrealizedPnl,realizedPnl}]}`。只重放本账户流水；缺价时估值字段为 `null`；账本不成立的标的列入 `issues`，其币种合计为 `null` | `200`; `400`; `404` |
 | `GET /api/source-accounts/:id/cash` | 无 | `{asOf, currencies:[{currency,balance,settledBalance,derivedCount,missing:[{code,count,reason}]}], rules:string[]}`。按原币种，无跨币种合计；`missing` 码 `CASH_AMOUNT_MISSING`（余额为 `null`）/ `SETTLEMENT_UNKNOWN` / `IMPORT_PENDING`；`rules` 为界面原样展示的口径说明 | `200`; `400`; `404` |
 | `POST /api/source-accounts/:id/cash-reconciliation` | Body: `{from:'YYYY-MM-DD', to:'YYYY-MM-DD', balances?:{<币种>:{opening?:number\|null, closing?:number\|null}}}`（TASK-103；只读计算，余额为用户按券商对账单填写，不落库；POST 仅因携带余额） | `{sourceAccount, period:{from,to}, cashDateRules:[{code,text}], reconciled, currencies:[{currency, status:'reconciled'\|'unreconciled', statusLabel:'余额已核对'\|'未核对', openingBalance, closingBalance, knownChange, computedClosing, difference, missing:[{code,reason,count?,difference?}], items:[{id,action,symbol,tradeDate,settlementDate,settlementStatus,cashDate,cashDateBasis:'settlement'\|'activity',cashAmount,cashAmountSource,rowNumber,importBatchId,pair:{key,groupId,counterpart:{id,currency,cashAmount}\|null}\|null}], unknownSettlement:[item], incomplete:[item]}]}`。汇总该账户的全部已入账流水（pending 不可见），按 `cashCurrency` 分币种计算，**无跨币种合计**。现金日期：成交（buy/sell/有现金额的 div_reinvest）用结算日，结算日未知的成交（成交日在 `from` 前 10 天至 `to`）不计入变动、列入 `unknownSettlement`；现金类流水有结算日用结算日，否则用活动日（Human 决定 7：不视为结算日未知；规则文字由 `cashDateRules` 返回，界面原样展示，条目以 `cashDateBasis` 标注依据）。换汇两端各归本币种，按 `(importBatchId, pairGroupId)` 互指对端。`missing` 码：`OPENING_BALANCE_MISSING` / `CLOSING_BALANCE_MISSING` / `SETTLEMENT_UNKNOWN` / `CASH_AMOUNT_MISSING` / `FX_PAIR_INCOMPLETE` / `IMPORT_PENDING`（未完成提交残留）/ `IMPORT_DEFERRED`（本账户同文件最近一次确认仍有拆批推迟行，计入全部币种）/ `BALANCE_MISMATCH`。缺期初时 `computedClosing`/`difference` 为 `null`。仅当期初、期末齐备、`missing` 为空（差额为 0，按分取整）时 `status='reconciled'`；`reconciled` = 至少一个币种且全部已核对 | `200`; 期间无效 `400 INVALID_PERIOD`; 币种 / 余额无效 `400 INVALID_CURRENCY` / `INVALID_BALANCE`; `404 SOURCE_ACCOUNT_NOT_FOUND` |
-| `POST /api/rebalance/:recordId/revoke` | Path: `recordId`; 空 Body | `{recordId,status:"REVOKED",reversalTransactionIds}`；反向交易写回原交易所在账户 | `200`; 状态冲突 `409`; 原交易未归入账户 `409 EXECUTED_TRADES_NOT_IN_ACCOUNT`; `404` |
-| `POST /api/rebalance/:recordId/reexecute` | Path: `recordId`; 空 Body | `{recordId,sourceRecordId,status:"PENDING",suggestions}` | `201`; 状态冲突 `409`; `404` |
+| `POST /api/rebalance/:recordId/mark-adjusted` | Path: `recordId`; 空 Body | 更新后的 RebalanceRecord（`status:"EXECUTED"`, `executedAt`）。只改状态，不写流水 | `200`; 不是待确认 `409 REBALANCE_RECORD_NOT_PENDING`; `400 INVALID_REBALANCE_RECORD_ID`; `404 REBALANCE_RECORD_NOT_FOUND` |
+| `POST /api/rebalance/:recordId/unmark-adjusted` | Path: `recordId`; 空 Body | 恢复待确认的 RebalanceRecord（`status:"PENDING"`, `executedAt:null`） | `200`; 有历史交易 `409 REBALANCE_RECORD_HAS_TRADES`; 未标记 `409 REBALANCE_RECORD_NOT_MARKED`; `400`; `404` |
 | `GET /api/logs` | Query: `date?` (`YYYY-MM-DD`，默认市场当日), `level?` (`all\|error\|warn\|info\|verbose\|debug\|silly`), `page,pageSize` | 应用日志条目数组 + 分页 | `200`; 查询参数无效 `400`; `500` |
 | `GET /api/logs/tasks` | Query: `date?` (`YYYY-MM-DD`，默认市场当日), `level?`, `page,pageSize` | 任务日志条目数组 + 分页 | `200`; 查询参数无效 `400`; `500` |
 | `GET /api/cron/status` | Query: `detail?`（缺省＝主视图；`rebalance`＝再平衡逐组合明细；其它非空值 `400`）、`date?`（`YYYY-MM-DD`，**仅 detail 校验/使用**；detail 下非法 `400`，主视图忽略该参数）、`portfolioId?`（ObjectId，仅 detail；非法/不存在仍 `200` + 空 `rows` + `notes[].code`） | **只读**聚合快照：`{generatedAt,timezone,staleThresholdHours,tasks:[5]}`。每项含 `taskName/lastRun(无记录 null)/stale/contractReady/dataState/dataStateLevel(ok\|warn\|bad\|unknown)/notes[]`。价格数据态：`{targetMarketDate,calendarPrevOpenDay,expected,fetched,missing[],byMarket,notListed[],unsupportedMarkets[],dayPriceSymbolCount}`；完整性/提醒/汇率/再平衡的 `result` 派生值在缺失时为 `null`（`contractReady=false` + `CONTRACT_NOT_READY`）；TASK-057 落地后按冻结 `result` 归一化。detail 形态：`{date,contractReady,generatedAt,summary:{totalPortfolios,due,generated,failed,skipped},rows[],notes[]}` | `200`; `detail` 非法 `400`；detail 下 `date` 非法 `400`；`portfolioId` 非法/不存在不报错（`200` + 空结果）。**不触发任何任务、不写任何集合** |

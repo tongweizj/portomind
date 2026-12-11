@@ -1,10 +1,6 @@
 const { thresholdChecker, suggestionGenerator, recorder } = require('@portomind/shared/services/rebalance');
-const {
-  executeRebalance,
-  revokeExecution,
-  prepareReexecution
-} = require('@portomind/shared/services/rebalance/executeRebalance');
 const { success, failure, pagination, parsePagination } = require('../utils/apiResponse');
+const { respondServiceError } = require('../utils/errorResponse');
 
 exports.check = async (req, res, next) => {
   try {
@@ -26,29 +22,6 @@ exports.suggestions = async (req, res, next) => {
   }
 };
 
-exports.execute = async (req, res, next) => {
-  const { recordId, suggestions, mode = 'MANUAL', sourceAccountId } = req.body;
-  if (!Array.isArray(suggestions) || suggestions.length === 0) {
-    return failure(req, res, 400, 'suggestions must be a non-empty array');
-  }
-  if (!recordId) {
-    return failure(req, res, 400, 'recordId is required');
-  }
-  if (mode !== 'MANUAL') {
-    return failure(req, res, 400, 'mode must be MANUAL; automatic execution is disabled');
-  }
-  try {
-    const updated = await executeRebalance(req.params.pid, { recordId, suggestions, mode, sourceAccountId });
-    return success(res, {
-      recordId: updated._id,
-      status: updated.status,
-      transactionIds: updated.executedTransactionIds
-    });
-  } catch (err) {
-    next(err);
-  }
-};
-
 exports.history = async (req, res, next) => {
   try {
     const { page, pageSize } = parsePagination(req.query);
@@ -59,29 +32,21 @@ exports.history = async (req, res, next) => {
   }
 };
 
-exports.revoke = async (req, res, next) => {
+const changeRecord = change => async (req, res, next) => {
   try {
-    const record = await revokeExecution(req.params.recordId);
-    return success(res, {
-      recordId: record._id,
-      status: record.status,
-      reversalTransactionIds: record.reversalTransactionIds
-    });
+    return success(res, await change(req.params.recordId));
   } catch (err) {
-    next(err);
+    return respondServiceError(req, res, next, err);
   }
 };
 
-exports.reexecute = async (req, res, next) => {
-  try {
-    const record = await prepareReexecution(req.params.recordId);
-    return success(res, {
-      recordId: record._id,
-      sourceRecordId: record.sourceRecordId,
-      status: record.status,
-      suggestions: record.suggestions
-    }, { status: 201 });
-  } catch (err) {
-    next(err);
-  }
-};
+exports.markAdjusted = changeRecord(recorder.markAdjusted);
+exports.unmarkAdjusted = changeRecord(recorder.unmarkAdjusted);
+
+// TASK-120：再平衡只给建议，不再写入流水。执行、撤销、重新执行的旧入口统一停用。
+exports.executionRetired = (req, res) => failure(
+  req, res, 410,
+  '再平衡不再写入交易：请在券商成交后到所属账户录入或导入流水，并把建议标记为已调仓',
+  undefined,
+  { code: 'REBALANCE_EXECUTION_RETIRED' }
+);

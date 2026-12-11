@@ -121,7 +121,7 @@ export const CURRENCY_LABELS = Object.freeze(
  */
 export const REBALANCE_STATUSES = Object.freeze([
   { value: 'PENDING', label: '待确认' },
-  { value: 'EXECUTED', label: '已执行' },
+  { value: 'EXECUTED', label: '已调仓' },
   { value: 'REVOKED', label: '已撤销' },
 ]);
 

@@ -1,107 +1,74 @@
 // src/components/portfolio/KpiCards.jsx
-// 对齐 Ardot 设计稿 KpiRow：4 张 KPI 卡
-//   持仓总市值 / 今日盈亏 / 累计盈亏比 / 持有资产
-// 数据从 /positions 接口聚合（前端计算，不新增后端接口）。
-// 说明：后端暂无「前收价」字段，故「今日盈亏」无法精确计算，展示为「—」。
-import { useEffect, useState } from 'react';
+// 组合概览 4 张 KPI 卡：持仓总市值 / 未实现盈亏 / 现金 / 持有资产。
+// 数值由服务端按当前成员账户汇总（TASK-120），各币种分行，不跨币种折算（规则 10）；缺值显示「—」（规则 2）。
 import { useParams } from 'react-router';
-import { getPositions } from '../../services/portfolio.service';
 import { colors, fontStack } from '../../constants/design-tokens';
-import { Card } from '../ui';
+import { usePortfolioOverview } from '../../hooks/usePortfolioMembers';
+import { useBrokerageAccounts } from '../../hooks/useBrokerageAccounts';
+import { getApiErrorMessage } from '../../services/api.client';
+import { formatMoney } from '../../utils/ledgerDisplay';
+import { Banner, Card } from '../ui';
 
-const MONEY_FORMATTER = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  maximumFractionDigits: 2,
-});
+const toneOf = value => (value == null ? colors.textPrimary : value >= 0 ? colors.up : colors.down);
 
-function formatMoney(value) {
-  if (value == null || Number.isNaN(value)) return '—';
-  return MONEY_FORMATTER.format(value);
+function unrealizedPct({ unrealizedPnl, remainingCost }) {
+  if (unrealizedPnl == null || !remainingCost) return '';
+  const pct = (unrealizedPnl / remainingCost) * 100;
+  return `（${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%）`;
 }
 
 export default function KpiCards() {
   const { id: portfolioId } = useParams();
-  const [positions, setPositions] = useState([]);
+  const { data, isError, error } = usePortfolioOverview(portfolioId);
+  const { data: accounts = [] } = useBrokerageAccounts();
+  const aliases = new Map(accounts.map(account => [account.id, account.alias]));
 
-  useEffect(() => {
-    let active = true;
-    getPositions(portfolioId, { page: 1, pageSize: 100 })
-      .then(({ data }) => active && setPositions(data))
-      .catch(() => active && setPositions([]));
-    return () => { active = false; };
-  }, [portfolioId]);
-
-  const totalMarketValue = positions.reduce(
-    (sum, p) => sum + (Number(p.marketValue) || 0), 0
-  );
-  const totalUnrealizedPnl = positions.reduce(
-    (sum, p) => sum + (Number(p.unrealizedPnl) || 0), 0
-  );
-  const totalCost = positions.reduce(
-    (sum, p) => sum + (Number(p.remainingCost) || 0), 0
-  );
-  const pnlPct = totalCost > 0 ? (totalUnrealizedPnl / totalCost) * 100 : 0;
-  const assetCount = positions.length;
-
+  const totals = data?.totals ?? [];
+  const cash = data?.cash.currencies ?? [];
   const cards = [
-    { label: '持仓总市值', value: formatMoney(totalMarketValue), tone: 'neutral' },
-    { label: '今日盈亏', value: '—', tone: 'neutral' },
+    { label: '持仓总市值', lines: totals.map(row => ({ key: row.currency, text: `${row.currency ?? ''} ${formatMoney(row.marketValue)}` })) },
     {
-      label: '累计盈亏比',
-      value: `${totalUnrealizedPnl >= 0 ? '+' : ''}${totalUnrealizedPnl.toFixed(2)}`,
-      sub: `${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}%`,
-      tone: totalUnrealizedPnl >= 0 ? 'up' : 'down',
+      label: '未实现盈亏',
+      lines: totals.map(row => ({
+        key: row.currency, text: `${row.currency ?? ''} ${formatMoney(row.unrealizedPnl)}${unrealizedPct(row)}`, color: toneOf(row.unrealizedPnl),
+      })),
     },
-    { label: '持有资产', value: `${assetCount} 项`, tone: 'neutral' },
+    {
+      label: '现金',
+      lines: cash.map(row => ({ key: row.currency, text: `${row.currency} ${formatMoney(row.balance)}` })),
+      note: cash.some(row => row.missing.length > 0) ? '部分流水缺现金金额或结算日，详见成员账户的「现金」' : '',
+    },
+    { label: '持有资产', lines: data ? [{ key: 'count', text: `${data.positionCount} 项` }] : [] },
   ];
 
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(4, 1fr)',
-        gap: 12,
-        marginBottom: 24,
-      }}
-    >
-      {cards.map((card) => {
-        const valueColor = card.tone === 'up'
-          ? colors.up
-          : card.tone === 'down'
-            ? colors.down
-            : colors.textPrimary;
-        return (
+    <div className="mb-6 space-y-3">
+      {isError && <Banner tone="danger">{getApiErrorMessage(error, '加载组合概览失败')}</Banner>}
+      {data?.issues.length > 0 && (
+        <Banner tone="warning" title="以下标的的流水无法推算出持仓，相关币种合计不给出">
+          <ul className="list-disc pl-5">
+            {data.issues.map(issue => (
+              <li key={`${issue.accountId}-${issue.symbol}`}>{aliases.get(issue.accountId) ?? '成员账户'} · {issue.symbol}：{issue.message}</li>
+            ))}
+          </ul>
+        </Banner>
+      )}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {cards.map(card => (
           <Card key={card.label} style={{ minHeight: 96 }}>
-            <div style={{ fontSize: 12, color: colors.textMuted, fontWeight: 500 }}>
-              {card.label}
-            </div>
-            <div
-              style={{
-                fontSize: 22,
-                fontWeight: 600,
-                color: valueColor,
-                fontFamily: fontStack.numeric,
-                marginTop: 6,
-              }}
-            >
-              {card.value}
-            </div>
-            {card.sub && (
+            <div style={{ fontSize: 12, color: colors.textMuted, fontWeight: 500 }}>{card.label}</div>
+            {(card.lines.length > 0 ? card.lines : [{ key: 'empty', text: '—' }]).map(line => (
               <div
-                style={{
-                  fontSize: 12,
-                  fontWeight: 500,
-                  color: valueColor,
-                  marginTop: 4,
-                }}
+                key={line.key ?? 'unknown'}
+                style={{ fontSize: 18, fontWeight: 600, color: line.color ?? colors.textPrimary, fontFamily: fontStack.numeric, marginTop: 6 }}
               >
-                {card.sub}
+                {line.text}
               </div>
-            )}
+            ))}
+            {card.note && <div style={{ fontSize: 12, color: colors.warn, marginTop: 4 }}>{card.note}</div>}
           </Card>
-        );
-      })}
+        ))}
+      </div>
     </div>
   );
 }

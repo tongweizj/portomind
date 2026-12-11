@@ -1,6 +1,7 @@
 const Portfolio = require('../../models/portfolio');
 const RebalanceRecord = require('../../models/rebalanceRecord');
-const { aggregatePositions } = require('../portfolio');
+// 不经 ../portfolio 入口：它依赖本文件（summary），循环加载时会拿到 undefined
+const { aggregate: aggregatePositions } = require('../portfolio/positionTracker');
 const {
   getAssetClassMap,
   buildClassPositions,
@@ -82,6 +83,11 @@ async function checkThresholds(portfolioId) {
     RebalanceRecord.findOne({ portfolioId, status: 'EXECUTED' }).sort({ executedAt: -1, timestamp: -1 }).lean()
   ]);
   if (!portfolio) throw businessError(404, 'PORTFOLIO_NOT_FOUND', 'Portfolio not found');
+  // 成员账户的账本推算不出持仓时，占比无从计算；不当作零持仓继续（建议生成也经过此处）
+  const unknown = positions.find(position => position.quantity == null);
+  if (unknown) {
+    throw businessError(409, 'ACCOUNT_LEDGER_INVALID', `成员账户中 ${unknown.symbol} 的流水无法推算出持仓，请先到账户中修正`);
+  }
 
   // CM-08 大类目标模式：把持仓按大类聚合为伪持仓后复用 evaluateThresholds
   const classMode = hasClassTargets(portfolio.targets);

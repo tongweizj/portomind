@@ -3,7 +3,15 @@ const assert = require('node:assert/strict');
 
 process.env.LOG_DIR = '/tmp/portomind-family-summary-test-logs';
 
-const { buildFamilySummary, buildCurrencyBuckets } = require('@portomind/shared/services/familySummary.service');
+const familySummary = require('@portomind/shared/services/familySummary.service');
+
+const { buildCurrencyBuckets } = familySummary;
+/** 每个组合恰好一个成员账户的简写 */
+const buildFamilySummary = ({ portfolioValues, rates }) => familySummary.buildFamilySummary({
+  portfolios: portfolioValues.map(({ portfolioId, name, currency }) => ({ portfolioId, name, currency })),
+  accounts: portfolioValues.map(({ portfolioId, buckets }) => ({ accountId: `${portfolioId}-account`, portfolioId, buckets })),
+  rates
+});
 
 // ───────────────────────── 纯函数：buildCurrencyBuckets ─────────────────────────
 
@@ -14,7 +22,7 @@ test('buildCurrencyBuckets：多币种聚合，缺价桶为 null', () => {
     { symbol: '0700.HK', currency: 'HKD', marketValue: null } // 缺价
   ]);
   assert.equal(buckets.USD, 10000);
-  assert.equal(buckets.CAD, 5000.01);
+  assert.equal(buckets.CAD, 5000.005); // 舍入在家庭合计后进行
   assert.equal(buckets.HKD, null);
 });
 

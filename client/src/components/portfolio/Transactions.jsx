@@ -1,5 +1,5 @@
 // src/components/portfolio/Transactions.jsx
-// 组合详情「交易记录」Tab：只读流水。新增 / 编辑 / 删除 / 导入在券商账户中进行（TASK-118 / TASK-119）。
+// 组合详情「交易记录」Tab：当前成员账户的流水，只读。新增 / 编辑 / 删除 / 导入都在券商账户中进行（TASK-120）。
 // 表格渲染收敛到唯一实现 TransactionTable（组合内不显示组合列）。
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
@@ -8,8 +8,7 @@ import { TablePager } from '../../components/DataTable';
 import { colors } from '../../constants/design-tokens';
 import { getApiErrorMessage } from '../../services/api.client';
 import { usePortfolioTransactions } from '../../hooks/usePortfolioTransactions';
-import { useBrokerageAccounts } from '../../hooks/useBrokerageAccounts';
-import PortfolioAccountGuide from '../brokerageAccount/PortfolioAccountGuide';
+import { usePortfolioMembers } from '../../hooks/usePortfolioMembers';
 import CashReconciliation from './CashReconciliation';
 import { Banner } from '../ui';
 
@@ -21,7 +20,7 @@ export default function Transactions() {
   const { id } = useParams();
   const [page, setPage] = useState(1);
   // TASK-094：来源列按 sourceAccountId 显示账户别名；失败时退化为「导入」，不影响流水展示
-  const { data: sourceAccounts = [] } = useBrokerageAccounts();
+  const { members } = usePortfolioMembers(id);
   const transactionsQuery = usePortfolioTransactions(id, { page, pageSize: PAGE_SIZE });
   const result = transactionsQuery.data || { data: [], pagination: { page: 1, pageSize: PAGE_SIZE, total: 0 } };
   const loading = transactionsQuery.isLoading;
@@ -36,16 +35,13 @@ export default function Transactions() {
 
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 style={{ fontSize: 18, fontWeight: 600, color: colors.textPrimary, margin: 0 }}>交易记录</h2>
-          <p style={{ fontSize: 13, color: colors.textMuted, margin: '4px 0 0' }}>
-            本组合内的交易流水。
-          </p>
-        </div>
+      <div>
+        <h2 style={{ fontSize: 18, fontWeight: 600, color: colors.textPrimary, margin: 0 }}>交易记录</h2>
+        <p style={{ fontSize: 13, color: colors.textMuted, margin: '4px 0 0' }}>
+          当前成员账户的全部流水。新增、编辑、删除与导入请从「券商账户」列进入对应账户。
+        </p>
       </div>
 
-      <PortfolioAccountGuide portfolioId={id} />
       {error && <Banner tone="danger">{error}</Banner>}
 
       {loading ? (
@@ -54,19 +50,18 @@ export default function Transactions() {
         </div>
       ) : result.data.length === 0 ? (
         <div className="rounded p-6 text-center text-sm" style={{ border: `1px dashed ${colors.border}`, color: colors.textMuted }}>
-          本组合暂无交易记录，可进入券商账户新增或导入流水。
+          成员账户暂无交易记录。
         </div>
       ) : (
         <TransactionTable
           transactions={result.data}
           columns={TABLE_COLUMNS}
-          sourceAccounts={sourceAccounts}
-          showPortfolio={false}
+          sourceAccounts={members}
           footer={totalPages > 1 ? <TablePager page={page} totalPages={totalPages} onPageChange={setPage} /> : null}
         />
       )}
 
-      <CashReconciliation accounts={sourceAccounts.filter(account => account.portfolioId === id || account.portfolioIds?.includes(id))} />
+      <CashReconciliation accounts={members} />
     </section>
   );
 }

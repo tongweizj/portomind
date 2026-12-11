@@ -113,7 +113,7 @@
 |---|---|---|---|
 | TR-04 | 移动平均成本重放 | **纯函数**（不访问 DB、不做汇率）：按 `date`+`_id` 排序重放；buy 累加数量与成本（含费）；sell 按卖出前均价减记成本并计 `realizedPnl`（净得扣费）；输出 `avgCost / remainingCost / marketValue / unrealizedPnl / pnlPct`；**缺价时估值字段为 `null`，不按零价误算** | `shared/services/transaction/positionCalculator.js` |
 | TR-05 | 持仓历史快照 | 按 `day/week/month` 分桶，逐期推进账本后逐期调用 `calculatePositions`，**保证与概览口径一致**；多币种按 currency 分行，`costBaseline` 供成本线叠加 | `/api/portfolios/:pid/positions/history` |
-| — | 持仓概览（API + 前端） | 分页 + 排序（`symbol/marketValue/pnlPct/quantity/avgCost`，`null` 排最后）；`PositionOverview` 内嵌 4 张 KPI 卡（持仓总市值 / 今日盈亏〔固定 `—`，缺前收价〕/ 累计盈亏比 / 持有资产数）+ 9 列表格 | 组合详情「持仓概览」Tab |
+| — | 持仓概览（API + 前端） | 分页 + 排序（`symbol/marketValue/pnlPct/quantity/avgCost`，`null` 排最后）；`PositionOverview` 内嵌 4 张 KPI 卡（持仓总市值 / 未实现盈亏 / 现金 / 持有资产数，按币种分行）+ 9 列表格 | 组合详情「持仓概览」Tab |
 | — | 持仓历史可视化 | 多币种折线图（市值实线 + 剩余成本虚线）+ 明细表 | `PositionHistory`（组合详情 Tab） |
 
 ---
@@ -188,7 +188,7 @@
 | GET | `/api/transactions` | 全局列表：`page,pageSize,portfolioId,symbol` |
 | POST | `/api/transactions` | 新建（返回 `warnings`） |
 | GET / PUT / DELETE | `/api/transactions/:id` | 详情 / 更新 / 删除（均重放校验账本） |
-| GET | `/api/portfolios/:pid/transactions` | 组合内流水 |
+| GET | `/api/portfolios/:pid/transactions` | 组合当前成员账户的流水 |
 
 ### 6.3 持仓与成本引擎（TR-04 ~ TR-05）
 
@@ -226,7 +226,7 @@
 
 **前端**（组合详情 Tab）：
 
-- `PositionOverview`：内嵌 4 张 KPI 卡（**持仓总市值 / 今日盈亏（固定 `—`，因缺前收价）/ 累计盈亏比 / 持有资产数**）+ 9 列表格（资产 / 代码 / 类型 / 数量 / 平均成本 / 现价 / 市值 / 日收益 / 持有收益）。
+- `PositionOverview`：内嵌 4 张 KPI 卡（**持仓总市值 / 未实现盈亏 / 现金 / 持有资产数**，按币种分行，数据来自 `/overview`）+ 9 列表格（资产 / 代码 / 类型 / 数量 / 平均成本 / 现价 / 市值 / 日收益 / 持有收益）。
 - `PositionHistory`：多币种折线图（市值实线 + 剩余成本虚线）+ 明细表。
 
 **数据模型**（`shared/models/*.js`，唯一实现）

@@ -16,7 +16,7 @@ const BASE = process.env.E2E_BASE || 'http://localhost:5173';
 const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const SHOT_DIR = path.join(os.tmpdir(), 'portomind-r1');
 
-const SCOPE_NOTE = '分桶与占比仅含未归档组合；已归档组合需在下方卡片中单独查看。';
+const SCOPE_NOTE = '按账户当前归属合计：未加入组合的账户列为「未分配账户」，已归档组合只要仍有成员账户也计入。';
 const TITLE = '组合占比';
 
 const results = [];

@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const Transaction = require('@portomind/shared/models/transaction');
+const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const Price = require('@portomind/shared/models/price');
 const {
   calculatePositions,
@@ -243,15 +244,17 @@ test.afterEach(() => {
   Price.find = originalPriceFind;
 });
 
-test('历史数据库适配层使用 portfolioId、timestamp 和 price', async () => {
+test('历史数据库适配层按当前成员账户取流水，并使用 timestamp 和 price', async (t) => {
   sequence = 0;
-  const transactions = [trade()];
+  const accountId = '64b000000000000000000011';
+  t.mock.method(SourceAccount, 'find', () => ({ select: () => ({ lean: async () => [{ _id: accountId }] }) }));
+  const transactions = [{ ...trade(), sourceAccountId: accountId }];
   const prices = [{ symbol: 'VTI', timestamp: new Date('2026-01-01T20:00:00Z'), price: 120 }];
   let transactionQuery;
   let priceQuery;
   Transaction.find = query => {
     transactionQuery = query;
-    return { sort: () => ({ lean: async () => transactions }) };
+    return { lean: async () => transactions };
   };
   Price.find = query => {
     priceQuery = query;
@@ -261,7 +264,7 @@ test('历史数据库适配层使用 portfolioId、timestamp 和 price', async (
   const history = await getHistory('64b000000000000000000010', 'vti', 'day');
   // TASK-094：pending（导入未翻转）行对历史快照不可见
   assert.deepEqual(transactionQuery, {
-    portfolioId: '64b000000000000000000010',
+    sourceAccountId: { $in: [accountId] },
     symbol: 'VTI',
     status: { $ne: 'pending' }
   });
