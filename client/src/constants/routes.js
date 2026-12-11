@@ -33,7 +33,9 @@ export const ROUTE_PATTERNS = Object.freeze({
   // TASK-118：流水写入只在账户内进行，路径即写入目标
   BROKERAGE_ACCOUNT_TX_NEW: '/brokerage-accounts/:id/transactions/new',
   BROKERAGE_ACCOUNT_TX_EDIT: '/brokerage-accounts/:id/transactions/edit/:txId',
-  BROKERAGE_ACCOUNT_TX_IMPORT: '/brokerage-accounts/:id/transactions/import'
+  BROKERAGE_ACCOUNT_TX_IMPORT: '/brokerage-accounts/:id/transactions/import',
+  // TASK-121：从该账户转出，只选对方账户
+  BROKERAGE_ACCOUNT_TRANSFER_NEW: '/brokerage-accounts/:id/transfers/new'
 });
 
 export const ROUTES = Object.freeze({
@@ -57,6 +59,7 @@ export const ROUTES = Object.freeze({
   BROKERAGE_ACCOUNT_TX_NEW: id => `/brokerage-accounts/${id}/transactions/new`,
   BROKERAGE_ACCOUNT_TX_EDIT: (id, txId) => `/brokerage-accounts/${id}/transactions/edit/${txId}`,
   BROKERAGE_ACCOUNT_TX_IMPORT: id => `/brokerage-accounts/${id}/transactions/import`,
+  BROKERAGE_ACCOUNT_TRANSFER_NEW: id => `/brokerage-accounts/${id}/transfers/new`,
   ASSET_LIST: ROUTE_PATTERNS.ASSET_LIST,
   ASSET_EDIT: id => `/instruments/edit/${id}`,
   ASSET_DETAIL: id => `/instruments/${id}`,
