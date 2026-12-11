@@ -163,11 +163,11 @@ export default function PortfolioHealthTable({ portfolios = [], isLoading, isErr
   ];
 
   return (
-    // 标题栏 + 「组合管理 →」链接（FS §4.3 线框；样式对齐原型 .card-h）
+    // 标题栏 + 「组合列表 →」链接（FS §4.3 线框；样式对齐原型 .card-h）
     <Card
       title="组合健康"
       bodyPadding={false}
-      extra={<Button variant="link" onClick={() => navigate('/portfolios')}>组合管理 →</Button>}
+      extra={<Button variant="link" onClick={() => navigate('/portfolios')}>组合列表 →</Button>}
     >
 
       {isLoading ? (

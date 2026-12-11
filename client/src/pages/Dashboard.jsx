@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Check, EyeOff, RefreshCw } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '../components/DataState';
-import TotalAssetsCard from '../components/Household/TotalAssetsCard';
 import PortfolioHealthTable from '../components/Dashboard/PortfolioHealthTable';
 import { usePortfolios } from '../hooks/usePortfolios';
 import { useAlertEvents, useMarkAlertEventRead, useEvaluateAlerts } from '../hooks/useAlerts';
@@ -102,9 +101,6 @@ export default function Dashboard() {
           </Button>
         </div>
       </div>
-
-      {/* 家庭总资产卡（TASK-049：从 /family 搬入，点击进入组合管理） */}
-      <TotalAssetsCard />
 
       {/* TASK-066：组合健康表（AC-01：复用 usePortfolios 同一 queryKey，零新增请求） */}
       <PortfolioHealthTable

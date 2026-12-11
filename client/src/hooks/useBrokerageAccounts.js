@@ -90,12 +90,15 @@ export function useAccountCash(accountId) {
   return useQuery(ledgerQuery(accountId, ['cash'], () => getAccountCash(accountId)));
 }
 
-/** 流水或账户归属变化后要重读的全部查询：账户（成对流水会改动另一个账户）、组合与家庭读数。 */
-export function invalidateLedgerReadings(queryClient) {
+/**
+ * 流水或账户归属变化后要重读的全部查询：账户（成对流水会改动另一个账户）、组合与家庭读数。
+ * options 传给 invalidateQueries，如 { refetchType: 'none' } 只标记过期，等页面下次进入再读。
+ */
+export function invalidateLedgerReadings(queryClient, options) {
   for (const queryKey of [
     BROKERAGE_ACCOUNTS_KEY, ['portfolio-overview'], ['portfolio-transactions'], ['portfolios-summary'], ['family-summary']
   ]) {
-    queryClient.invalidateQueries({ queryKey });
+    queryClient.invalidateQueries({ queryKey, ...options });
   }
 }
 

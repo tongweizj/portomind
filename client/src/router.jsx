@@ -21,6 +21,7 @@ import BrokerageAccountDetail from './pages/BrokerageAccount/BrokerageAccountDet
 import BrokerageAccountForm from './pages/BrokerageAccount/BrokerageAccountForm';
 import BrokerageAccountList from './pages/BrokerageAccount/BrokerageAccountList';
 import Dashboard from './pages/Dashboard';
+import FamilyOverview from './pages/FamilyOverview';
 import Login from './pages/Login';
 import LogViewer from './pages/LogViewer';
 import AlertRules from './pages/Alerts/AlertRules';
@@ -52,6 +53,8 @@ export default function AppRouter() {
             <Route element={<AppLayout />}>
               <Route path="/" element={<Dashboard />} />
 
+              <Route path={ROUTE_PATTERNS.FAMILY_OVERVIEW} element={<FamilyOverview />} />
+
               <Route path="/alerts/rules" element={<AlertRules />} />
 
               {/* TASK-058 U2/U3：账户页与系统设置页（入口在顶栏头像下拉，不占侧栏导航位） */}
@@ -60,7 +63,7 @@ export default function AppRouter() {
 
               {/*
                 交易已收拢为组合子资源（TASK-044）：
-                - `/portfolios/transactions` = 跨组合「全部交易」聚合页（只读，2 段字面量）
+                - `/portfolios/transactions` = 「全部交易」：全部券商账户的流水（只读，2 段字面量）
                 - 手工写入在 `/brokerage-accounts/:id/transactions/*`（TASK-118）；组合下的 new / edit 只给引导，import 仍可用
                 - 旧 `/transactions` 路由族已删除，不做重定向（OQ3：命中 `*` 通配落 /portfolios）
                 ⚠️ 字面量路由需先于动态路由声明：将来若新增 2 段 `/portfolios/:id`，聚合页会被吞掉。
@@ -104,9 +107,7 @@ export default function AppRouter() {
                 D-2：`/assets*` 三条重定向**保留一个版本周期**，避免旧书签/历史链接 404。
                 它们指向的是现行 `/instruments*` 路由，本身不承载页面。
 
-                TASK-050：原「家庭视图」页已下线（五区块并入 /portfolios），不设显式重定向，
-                书签访问由下方 `*` 通配承接落到组合列表页。
-                TASK-044：旧 `/transactions` 路由族已删除，同样由 `*` 通配承接。
+                TASK-044：旧 `/transactions` 路由族已删除，由下方 `*` 通配承接落到组合列表页。
               */}
               <Route path="/assets" element={<Navigate to={ROUTES.ASSET_LIST} replace />} />
               <Route path="/assets/new" element={<Navigate to={ROUTES.ASSET_NEW()} replace />} />

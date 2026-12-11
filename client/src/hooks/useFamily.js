@@ -11,7 +11,8 @@ export function useFamilySummary() {
   const { data = null, isLoading, isError, refetch } = useQuery({
     queryKey: ['family-summary'],
     queryFn: getFamilySummary,
-    staleTime: 1000 * 60,
+    // 总额随流水、归属、账户名与行情变化，进入页面即重读（不沿用全局 60s staleTime）
+    staleTime: 0,
     retry: 1,
   });
   return { data, isLoading, isError, refetch };

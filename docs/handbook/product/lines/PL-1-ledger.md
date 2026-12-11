@@ -66,7 +66,7 @@
 | AS-02 | 资产属性 | 保留 | 字段够用，`active` 与 `watchlist` 语义已清晰区分 | 后续可选加「费率 / 分红率」等投资属性 | P3 |
 | AS-03 | 资产列表 | **强化** | 缺批量操作；存量资产需逐条补大类，是 CM-08 大类目标的前置痛点 | 增加批量分类 / 批量启用停用、「未分类」快捷筛选与一键补全 | **P1** |
 | AS-09 | 大类字段 | **强化** | 字段与正交语义到位，但**存量补分类缺工具**（与 AS-03 同一问题） | 与 AS-03 合并解决；提供「未分类资产」专列表 | P1 |
-| TR-01 | 交易 CRUD | 保留 | 手工增 / 改 / 删在**券商账户**内完成（账户由路径锁定，TASK-118）；组合详情「交易记录」Tab 只读，跨组合查阅走「组合管理 → 全部交易」聚合页 | — | — |
+| TR-01 | 交易 CRUD | 保留 | 手工增 / 改 / 删在**券商账户**内完成（账户由路径锁定，TASK-118）；组合详情「交易记录」Tab 只读，跨组合查阅走「家庭投资 → 全部交易」聚合页 | — | — |
 | TR-02 | 交易字段 | **修改** | `fee` 单一字段无法区分佣金 / 税费；长期记账需要分列 | 评估拆分 `fee`（佣金）与 `tax`（税费），或增加可选备注字段 | P2 |
 | TR-03 | 超卖校验 | **强化** | 后端强校验已足够；前端缺少提交前的即时提示，报错才反查 | 表单侧实时计算「当日可用持仓」并提示；错误文案附可用数量 | P2 |
 | TR-06 | fee 字段 | 保留 | 成本含费、净得扣费、与再平衡费用口径统一，逻辑自洽 | — | — |
@@ -105,7 +105,7 @@
 | TR-09 | CSV 批量导入 | 上传 → 解析 → 自动列映射 → 人工校正 → 预览校验 → 提交 → 结果报告；失败**整批回滚**（`422`）、幂等去重、超卖重放、≤500 行 / 批；**入口仅在券商账户内**（TASK-119） | `/brokerage-accounts/:id/transactions/import` |
 | — | 导入解析 | 解析、列映射、判重与校验全部在服务端完成，前端只上传文件并展示预览 | `shared/services/transactionImport/` |
 
-**组合列表页职责扩展（TASK-050，2026-10-21）**：`/portfolios` 除组合卡片外，同一页还承接家庭横向汇总——币种分桶、组合占比条（点图例直达该组合持仓）、**最近交易 5 条预览**（全量走 `查看全部 →` `/portfolios/transactions`）、最近再平衡 10 条、家庭汇率折叠面板。原独立「家庭视图」页已下线；这些区块的数据仍来自 `GET /api/family/summary`，**口径归 [PL-6](./PL-6-household.md)**，本线只负责其中的交易与再平衡展示（交易类型标签走 `constants/enums.js` 的 `TRANSACTION_ACTION_LABELS`，再平衡状态标签走 `REBALANCE_STATUS_LABELS`）。
+**「全部交易」与最近交易（TASK-122）**：「全部交易」覆盖全部券商账户（含未分配），组合 / 账户 / 标的筛选取交集；家庭总览的最近交易预览来自 `GET /api/family/summary`，口径归 [PL-6](./PL-6-household.md)。交易类型标签走 `constants/enums.js` 的 `TRANSACTION_ACTION_LABELS`。
 
 ### M1.3 持仓与成本引擎
 
@@ -160,7 +160,7 @@
 
 | 功能 | 说明 | 前端入口 |
 |---|---|---|
-| TR-01 交易 CRUD | 券商账户内流水（增 / 改 / 删，账户由路径锁定，TASK-118）+ 组合「交易记录」（只读）+ 跨组合「全部交易」聚合页（只读，含组合/标的筛选与分页）；查询按 `date DESC, _id DESC`；表格为单一实现 | 券商账户详情「流水」、组合详情「交易记录」Tab、`/portfolios/transactions` |
+| TR-01 交易 CRUD | 券商账户内流水（增 / 改 / 删，账户由路径锁定，TASK-118）+ 组合「交易记录」（只读）+ 跨组合「全部交易」聚合页（只读，含组合 / 账户 / 标的筛选与分页）；查询按 `date DESC, _id DESC`；表格为单一实现 | 券商账户详情「流水」、组合详情「交易记录」Tab、`/portfolios/transactions` |
 | TR-02 交易字段 | `sourceAccountId` / `symbol` / `market` / `currency` / `assetType` / `action` / `quantity` / `price` / `fee` / `date` / `notes` | `AccountTransactionForm` |
 | TR-03 超卖校验 | 重放时 `INSUFFICIENT_POSITION` 报错（消息含 symbol 与发生日期）；新增/修改/删除/导入**全部**校验 | 前端错误提示 |
 | TR-06 fee 字段 | 买入 / 分红再投成本**含费**；卖出所得**扣费**、已实现盈亏口径同步 | 表单 fee 输入 |
@@ -185,7 +185,7 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/api/source-accounts/:id/import/preview`、`/api/source-accounts/:id/import/commit` | 流水导入预览 / 整批确认（见 API 契约） |
-| GET | `/api/transactions` | 全局列表：`page,pageSize,portfolioId,symbol` |
+| GET | `/api/transactions` | 全局列表：`page,pageSize,portfolioId,sourceAccountId,symbol` |
 | POST | `/api/transactions` | 新建（返回 `warnings`） |
 | GET / PUT / DELETE | `/api/transactions/:id` | 详情 / 更新 / 删除（均重放校验账本） |
 | GET | `/api/portfolios/:pid/transactions` | 组合当前成员账户的流水 |
