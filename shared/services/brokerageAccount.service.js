@@ -221,10 +221,17 @@ async function updateBrokerageAccount(id, input = {}) {
   if (!Object.keys(update).length) throw businessError(400, 'NO_CHANGES', '没有可更新的内容');
 
   await SourceAccount.init();
-  const updated = await guardIdentity(
+  const write = () => guardIdentity(
     { broker: $set.broker, accountKeyHash: $set.accountKeyHash },
     () => SourceAccount.findOneAndUpdate(filter, update, { new: true, runValidators: true }).lean()
   );
+  // 身份编辑须持账户锁：导入确认在锁内按券商与标识核对报表，核对与写入之间身份不能变
+  const updated = editsIdentity
+    ? await withAccountLock([id], async (lock) => {
+      await lock.confirm();
+      return write();
+    })
+    : await write();
   if (!updated) {
     if (!editsIdentity) throw notFound();
     throw businessError(409, 'SOURCE_ACCOUNT_CHANGED', '账户资料已被其他操作修改，请刷新后重试');
