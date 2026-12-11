@@ -2,6 +2,7 @@
 
 const brokerageAccounts = require('@portomind/shared/services/brokerageAccount.service');
 const accountLedger = require('@portomind/shared/services/transaction/accountLedger');
+const accountTransfer = require('@portomind/shared/services/transaction/accountTransfer');
 const transactions = require('@portomind/shared/services/transaction.service');
 const cashReconciliation = require('@portomind/shared/services/transactionImport/cashReconciliation');
 const { success, pagination, parsePagination } = require('../utils/apiResponse');
@@ -54,5 +55,15 @@ exports.updateTransaction = handle(
   async req => withWarnings(await transactions.updateAccountTransaction(req.params.id, req.params.txId, req.body))
 );
 exports.deleteTransaction = handle(req => transactions.deleteAccountTransaction(req.params.id, req.params.txId, req.body));
+// TASK-121：从当前账户划转到对方账户。重复提交同一 requestId 返回首次结果（200），首次入账 201
+exports.previewTransfer = handle(req => accountTransfer.previewAccountTransfer(req.params.id, req.body));
+exports.createTransfer = async (req, res, next) => {
+  try {
+    const result = await accountTransfer.createAccountTransfer(req.params.id, req.body);
+    return success(res, result, { status: result.replayed ? 200 : 201 });
+  } catch (error) {
+    return respondServiceError(req, res, next, error);
+  }
+};
 exports.positions = handle(req => accountLedger.getAccountPositions(req.params.id));
 exports.cash = handle(req => accountLedger.getAccountCash(req.params.id));

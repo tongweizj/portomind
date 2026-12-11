@@ -1,9 +1,10 @@
-// 应用层整批提交（TASK-094，Human 决定：不引入副本集事务）。
+// 应用层整批提交（TASK-094，Human 决定：不引入副本集事务）。导入确认与账户划转（TASK-121）共用 runAtomicCommit；
+// 成对删除只用其中的 withBatch（锁 + 预写日志 + 失败回收）。
 //
 // 1. 以批次名义持有本账户与划转对端账户的账户锁（transaction/accountLock.js），这是唯一的互斥：
 //    同账户并发确认只有一个成功，其余 409 IMPORT_IN_PROGRESS；也与手工写入、删除账户互斥。
-//    锁内先回收这些账户遗留的 committing 批次，再登记 ImportBatch{status:'committing'}。
-// 2. 锁内重算预览并核对 token / 账本指纹（prepare），确保写入与确认一致。
+//    锁内先回收这些账户遗留的 committing 批次。
+// 2. 锁内重算预览并核对 token / 账本指纹（prepare），确保写入与确认一致；通过后才登记 ImportBatch{status:'committing'}。
 // 3. 新行以 status='pending' 写入（对所有读取方不可见，见 transaction/visibility.js）。
 //    更新（#95）：先把目标旧流水的原值写入 ImportBatch.updates（预写日志），再改写旧流水。
 //    取舍：更新在翻转前即可见（窗口极短）；失败时按原值恢复。
@@ -38,25 +39,22 @@ async function recoverLeftoverBatches(accountIds) {
 }
 
 /**
- * @param {object} plan
- * @param {string} plan.accountId 写入的券商账户
- * @param {string[]} plan.lockAccountIds 本账户与划转对端账户
- * @param {() => Promise<object>} plan.prepare 锁内重算预览；抛错即放弃（不写入）
- * @param {(preview, ctx) => Array<{rowKey, doc}>} plan.buildDocuments
- * @param {(preview, ctx) => Array<{rowKey, transactionId, set}>} plan.buildUpdates
- * @param {(preview) => Array} plan.claimLegs TASK-099：要占用的暂存对端 id
- * @param {(preview, ctx) => Array<{rowKey, doc}>} plan.buildStagedLegs TASK-099：要暂存的先到一端
- * @param {(preview, ctx) => object} plan.summarize
+ * 在 accountIds 的账户锁内执行 work({ batchId, lock, open })。多文档写入之前须先 await open(fields) 登记批次日志；
+ * 此后任何失败都先按日志回滚或补完再释放锁，回收不成则留下锁给接管者继续。
  */
-async function runAtomicCommit(plan) {
+async function withBatch(accountIds, kind, work) {
   const batchId = new mongoose.Types.ObjectId();
-  const lock = await acquireAccountLock(plan.lockAccountIds, { kind: 'import', importBatchId: batchId });
+  const lock = await acquireAccountLock(accountIds, { kind, importBatchId: batchId });
   let settled = true;
-  try {
-    await recoverLeftoverBatches(plan.lockAccountIds);
-    await ImportBatch.create({ _id: batchId, sourceAccountId: plan.accountId, status: 'committing' });
+  const open = async (fields) => {
+    await lock.confirm();
+    // 先标记再写：登记请求本身超时也可能已落库
     settled = false;
-    const result = await writeBatch(plan, batchId, lock);
+    await ImportBatch.create({ ...fields, _id: batchId, kind, accountIds, status: 'committing' });
+  };
+  try {
+    await recoverLeftoverBatches(accountIds);
+    const result = await work({ batchId, lock, open });
     settled = true;
     return result;
   } catch (error) {
@@ -77,21 +75,44 @@ async function runAtomicCommit(plan) {
   }
 }
 
-/** 持有全部锁之后：锁内重算预览并整批写入。每次写库前都确认仍持有锁。 */
-async function writeBatch(plan, batchId, lock) {
-  const preview = await plan.prepare();
-  const ctx = { sourceAccountId: plan.accountId, importBatchId: batchId };
-  const planned = plan.buildDocuments(preview, ctx);
-  await ImportBatch.updateOne({ _id: batchId }, {
-    $set: {
+/**
+ * @param {object} plan
+ * @param {'import'|'transfer'} plan.kind
+ * @param {string} plan.accountId 写入的券商账户
+ * @param {string[]} plan.lockAccountIds 本账户与划转对端账户
+ * @param {() => Promise<object|null>} [plan.replay] 锁内、遗留批次回收之后先执行；返回非空即该请求此前已入账，直接返回
+ * @param {object} [plan.batchFields] 写入批次日志的附加字段
+ * @param {() => Promise<object>} plan.prepare 锁内重算预览；抛错即放弃（不写入）
+ * @param {(preview, ctx) => Array<{rowKey, doc}>} plan.buildDocuments
+ * @param {(preview, ctx) => Array<{rowKey, transactionId, set}>} plan.buildUpdates
+ * @param {(preview) => Array} plan.claimLegs TASK-099：要占用的暂存对端 id
+ * @param {(preview, ctx) => Array<{rowKey, doc}>} plan.buildStagedLegs TASK-099：要暂存的先到一端
+ * @param {(preview, ctx) => object} plan.summarize 可返回 Promise
+ * buildUpdates / claimLegs / buildStagedLegs 可省略（账户划转没有这些写入）。
+ */
+async function runAtomicCommit(plan) {
+  return withBatch(plan.lockAccountIds, plan.kind, async ({ batchId, lock, open }) => {
+    const earlier = await plan.replay?.();
+    if (earlier) return earlier;
+    const preview = await plan.prepare();
+    await open({
+      ...plan.batchFields,
+      sourceAccountId: plan.accountId,
       format: preview.format,
       fileName: preview.file?.name,
       previewToken: preview.previewToken,
       ledgerFingerprint: preview.ledgerFingerprint
-    }
+    });
+    return writeBatch(plan, preview, batchId, lock);
   });
+}
+
+/** 持有全部锁、日志已登记之后整批写入。每次写库前都确认仍持有锁。 */
+async function writeBatch(plan, preview, batchId, lock) {
+  const ctx = { sourceAccountId: plan.accountId, importBatchId: batchId };
+  const planned = plan.buildDocuments(preview, ctx);
   // TASK-099：先占用暂存对端（条件更新），失败即放弃（尚未写入任何流水）
-  for (const legId of plan.claimLegs(preview)) {
+  for (const legId of plan.claimLegs?.(preview) || []) {
     await lock.confirm();
     const outcome = await TransferLeg.updateOne(
       { _id: legId, status: 'staged' },
@@ -108,16 +129,16 @@ async function writeBatch(plan, batchId, lock) {
   }));
   for (const [index, item] of planned.entries()) {
     const legId = item.doc.transfer?.stagedLegId;
-    if (item.counterpart && legId) {
+    if (legId) {
       await TransferLeg.updateOne({ _id: legId, consumedBatchId: batchId }, { $set: { transactionId: created[index]._id } });
     }
   }
-  const stagedPlan = plan.buildStagedLegs(preview, ctx);
+  const stagedPlan = plan.buildStagedLegs?.(preview, ctx) || [];
   await lock.confirm();
   const stagedDocs = stagedPlan.length ? await TransferLeg.insertMany(stagedPlan.map(item => item.doc), { ordered: true }) : [];
   stagedPlan.forEach((item, index) => written.push({ rowKey: item.rowKey, transactionId: stagedDocs[index]._id, kind: 'stage' }));
   const journal = [];
-  for (const update of plan.buildUpdates(preview, ctx)) {
+  for (const update of plan.buildUpdates?.(preview, ctx) || []) {
     await lock.confirm();
     const current = await Transaction.findById(update.transactionId).lean();
     if (!current) throw businessError(409, 'PREVIEW_STALE', '待更新的旧流水已不存在，请重新预览', { reason: 'LEDGER_CHANGED' });
@@ -146,10 +167,10 @@ async function writeBatch(plan, batchId, lock) {
   );
   const flipped = await ImportBatch.updateOne({ _id: batchId, status: 'committing' }, { $set: { phase: 'flipped' } });
   if (!flipped.matchedCount) {
-    throw businessError(409, 'IMPORT_IN_PROGRESS', '本次导入耗时过长，已由其他操作接手处理，请重新预览核对结果');
+    throw businessError(409, 'IMPORT_IN_PROGRESS', '本次写入耗时过长，已由其他操作接手处理，请重新预览核对结果');
   }
   await finishLegs(batchId);
-  const result = plan.summarize(preview, { ...ctx, written });
+  const result = await plan.summarize(preview, { ...ctx, written });
   await ImportBatch.updateOne({ _id: batchId }, {
     $set: {
       status: 'committed',
@@ -159,4 +180,4 @@ async function writeBatch(plan, batchId, lock) {
   return result;
 }
 
-module.exports = { runAtomicCommit };
+module.exports = { runAtomicCommit, withBatch };

@@ -19,6 +19,9 @@ router.delete('/:id/transactions/:txId', controller.deleteTransaction);
 // TASK-119：报表导入的完整批次预览 + 确认（JSON 上传文件内容；请求体上限见 app.js）
 router.post('/:id/import/preview', importController.preview);
 router.post('/:id/import/commit', importController.commit);
+// TASK-121：发起证券划转（当前账户转出，两端一起入账）
+router.post('/:id/transfers/preview', controller.previewTransfer);
+router.post('/:id/transfers', controller.createTransfer);
 router.get('/:id/positions', controller.positions);
 router.get('/:id/cash', controller.cash);
 // TASK-103：POST 仅因请求体携带用户提供的期初 / 期末余额；不写库
