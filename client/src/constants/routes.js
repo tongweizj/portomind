@@ -18,7 +18,7 @@ export const ROUTE_PATTERNS = Object.freeze({
   // 优先级高于动态段）。但将来**若新增 2 段 `/portfolios/:id` 直连页**，本聚合页会被 `:id`
   // 吞掉 —— 届时必须改用其它字面量或加精确匹配，勿直接加 `:id` 两段路由。
   PORTFOLIO_TX_ALL: '/portfolios/transactions',
-  // NEW / EDIT 已停写（TASK-118），仅为旧书签保留，页面给出去券商账户的引导
+  // NEW / EDIT / IMPORT 已停写（TASK-118 / TASK-119），仅为旧书签保留，页面给出去券商账户的引导
   PORTFOLIO_TX_NEW: '/portfolios/:id/transactions/new',
   PORTFOLIO_TX_EDIT: '/portfolios/:id/transactions/edit/:txId',
   PORTFOLIO_TX_IMPORT: '/portfolios/:id/transactions/import',
@@ -32,7 +32,8 @@ export const ROUTE_PATTERNS = Object.freeze({
   BROKERAGE_ACCOUNT_EDIT: '/brokerage-accounts/:id/edit',
   // TASK-118：流水写入只在账户内进行，路径即写入目标
   BROKERAGE_ACCOUNT_TX_NEW: '/brokerage-accounts/:id/transactions/new',
-  BROKERAGE_ACCOUNT_TX_EDIT: '/brokerage-accounts/:id/transactions/edit/:txId'
+  BROKERAGE_ACCOUNT_TX_EDIT: '/brokerage-accounts/:id/transactions/edit/:txId',
+  BROKERAGE_ACCOUNT_TX_IMPORT: '/brokerage-accounts/:id/transactions/import'
 });
 
 export const ROUTES = Object.freeze({
@@ -44,7 +45,6 @@ export const ROUTES = Object.freeze({
   PORTFOLIO_NEW: ROUTE_PATTERNS.PORTFOLIO_NEW,
   // 「全部交易」：全部券商账户的流水（只读）
   PORTFOLIO_TX_ALL: ROUTE_PATTERNS.PORTFOLIO_TX_ALL,
-  PORTFOLIO_TX_IMPORT: id => `/portfolios/${id}/transactions/import`,
   // 组合详情「交易记录」Tab 的显式别名（等价于 PORTFOLIO_TAB(id, 'transactions')）
   PORTFOLIO_TX_TAB: id => `/portfolios/view/${id}/transactions`,
   PORTFOLIO_VIEW: id => `/portfolios/view/${id}/basic`,
@@ -56,6 +56,7 @@ export const ROUTES = Object.freeze({
   BROKERAGE_ACCOUNT_EDIT: id => `/brokerage-accounts/${id}/edit`,
   BROKERAGE_ACCOUNT_TX_NEW: id => `/brokerage-accounts/${id}/transactions/new`,
   BROKERAGE_ACCOUNT_TX_EDIT: (id, txId) => `/brokerage-accounts/${id}/transactions/edit/${txId}`,
+  BROKERAGE_ACCOUNT_TX_IMPORT: id => `/brokerage-accounts/${id}/transactions/import`,
   ASSET_LIST: ROUTE_PATTERNS.ASSET_LIST,
   ASSET_EDIT: id => `/instruments/edit/${id}`,
   ASSET_DETAIL: id => `/instruments/${id}`,

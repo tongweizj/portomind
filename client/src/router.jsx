@@ -71,7 +71,7 @@ export default function AppRouter() {
               <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_ALL} element={<TransactionList />} />
               <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_NEW} element={<RetiredPortfolioTransaction />} />
               <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_EDIT} element={<RetiredPortfolioTransaction />} />
-              <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_IMPORT} element={<ImportTransactions />} />
+              <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_IMPORT} element={<RetiredPortfolioTransaction />} />
 
               {/* 标的：列表从「今日行情」屏底进入，不占顶层导航 */}
               <Route path={ROUTE_PATTERNS.ASSET_LIST} element={<AssetList />} />
@@ -97,6 +97,7 @@ export default function AppRouter() {
 
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TX_NEW} element={<AccountTransactionForm />} />
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TX_EDIT} element={<AccountTransactionForm />} />
+              <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TX_IMPORT} element={<ImportTransactions />} />
 
               <Route path="/logs" element={<LogViewer />} />
 

@@ -12,6 +12,7 @@ const PRICES_TODAY = ['/prices', '今日行情'];
 const INSTRUMENT_LIST = ['/instruments', '标的列表'];
 
 const TX_PAGE_TITLES = { new: '添加交易', edit: '编辑交易', import: '导入流水' };
+const ACCOUNT_TX_TITLES = { new: '新增流水', edit: '编辑流水', import: '导入流水' };
 
 /**
  * @param {string} pathname
@@ -60,7 +61,7 @@ export function resolveBreadcrumb(pathname, entityLabel) {
     if (!second) return crumb('券商账户', [FAMILY_CHANNEL]);
     if (second === 'new') return crumb('新建券商账户', [FAMILY_CHANNEL, ACCOUNT_LIST]);
     if (third === 'edit' || third === 'transactions') {
-      return crumb(third === 'edit' ? '编辑券商账户' : fourth === 'new' ? '新增流水' : '编辑流水', [
+      return crumb(third === 'edit' ? '编辑券商账户' : ACCOUNT_TX_TITLES[fourth] || '流水', [
         FAMILY_CHANNEL, ACCOUNT_LIST, [ROUTES.BROKERAGE_ACCOUNT_DETAIL(second), entityLabel || '账户详情'],
       ]);
     }
