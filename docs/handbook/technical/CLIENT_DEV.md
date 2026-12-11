@@ -73,7 +73,7 @@ client/src/
 | `/portfolios/view/:id/:tab` | `Portfolio/Detail` | 组合详情（非法 tab 也 redirect 到默认 Tab） |
 | `/portfolios/transactions` | `Transaction/TransactionList` | 跨组合「全部交易」聚合页（**只读**） |
 | `/portfolios/:id/transactions/new`、`/portfolios/:id/transactions/edit/:txId` | `Transaction/RetiredPortfolioTransaction` | 已停写（TASK-118），只给出去券商账户操作的引导 |
-| `/portfolios/:id/transactions/import` | `Transaction/ImportTransactions` | CSV 导入向导 |
+| `/brokerage-accounts/:id/transactions/import` | `Transaction/ImportTransactions` | 导入流水（账户由路由锁定，资料待补时引导补齐）；旧 `/portfolios/:id/transactions/import` 只显示引导 |
 | `/brokerage-accounts` | `BrokerageAccount/BrokerageAccountList` | 券商账户列表（掩码标识、资料待补标注） |
 | `/brokerage-accounts/new`、`/brokerage-accounts/:id/edit` | `BrokerageAccount/BrokerageAccountForm` | 新建 / 编辑 / 补齐资料；重复账户给出打开入口 |
 | `/brokerage-accounts/:id` | `BrokerageAccount/BrokerageAccountDetail` | 券商账户详情：资料与删除入口；流水（增删改）/ 持仓 / 现金三个页签 |
@@ -138,7 +138,7 @@ defaultOptions: { queries: { retry: 1, staleTime: 1000 * 60 } }
 | `useAlertEvents(params)` | `['alert-events', query]` | **30s** | `enabled` 被单独摘出，不进 key |
 | `useUnreadAlertCount()` | `['alert-unread-count']` | **`refetchInterval: 5000`** | 全局 5s 轮询；可选 `{ enabled }`（强制改密期间 AppLayout 传 `false`，避免必然 403 的请求） |
 | `useUsers({ enabled })` | `['users']` | 60s | admin 用户列表；`enabled` 由页面按 `isAdmin` 控制（非 admin 不请求） |
-| `useBrokerageAccounts()` / `useBrokerageAccount(id)` | `['source-accounts']` / `['source-accounts', id]` | 60s / 默认 | 券商账户列表（导入页、交易表来源列、现金核对共用）/ 详情（含流水数）；写操作 `useSaveBrokerageAccount` / `useDeleteBrokerageAccount` |
+| `useBrokerageAccounts()` / `useBrokerageAccount(id)` | `['source-accounts']` / `['source-accounts', id]` | 60s / 默认 | 券商账户列表（交易表来源列、现金核对共用）/ 详情（含流水数）；写操作 `useSaveBrokerageAccount` / `useDeleteBrokerageAccount` |
 | `useAccountTransactions` / `useAccountPositions` / `useAccountCash` | `['source-accounts', id, 'transactions' \| 'positions' \| 'cash']` | 0 | 账户账本（TASK-118）；写操作 `useSaveAccountTransaction` / `useDeleteAccountTransaction` 按 `['source-accounts']` 前缀整体失效 |
 
 mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `useUpdateAlertRule` / `useDeleteAlertRule` / `useMarkAlertEventRead` / `useEvaluateAlerts`，各自内部负责失效相关 key（见 §3.4）。

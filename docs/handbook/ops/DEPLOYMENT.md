@@ -257,7 +257,7 @@ server {
   index index.html;
 
   location /api/ {
-    # 流水导入以 JSON 携带完整报表（服务端仅对 /api/transactions/import 放宽到 2mb）；
+    # 流水导入以 JSON 携带完整报表（服务端仅对导入端点放宽到 2mb）；
     # nginx 默认 1m 会先于应用返回 413，需同步放宽
     client_max_body_size 2m;
     proxy_pass http://127.0.0.1:8080;
@@ -339,6 +339,12 @@ VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-brokerage-
 
 ```bash
 VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-account-ledger.cjs
+```
+
+账户导入整批一致性的真实 MongoDB 验证（TASK-119；同样只用一次性实例）：同进程与跨进程并发确认、两账户对向配对划转、确认各阶段被 SIGKILL 后的回滚或补完、旧形状批次的回收。
+
+```bash
+VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-account-import.cjs
 ```
 
 > **不要把测试数量写进文档**：用例数随开发变动，以 `npm test` 实际输出为准。
