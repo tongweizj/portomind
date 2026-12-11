@@ -222,7 +222,7 @@ export function localDateStr(offsetDays = 0) {
 /**
  * RMB 金额展示：`¥` + 千分位 + 最多 2 位小数；`null`/`undefined` 显示「—」。
  *
- * TASK-049 抽为唯一源头，现供**首页总资产卡**与**组合管理页家庭区块**共用
+ * TASK-049 抽为唯一源头，供「家庭总览」各区块共用
  * （「同源同格式」）。TASK-050 起全仓仅此一处实现。
  */
 export function formatCny(value) {
