@@ -65,6 +65,7 @@ async function commitImport(accountId, input) {
   const rehearsal = await computePreview(accountId, input);
   const lockAccountIds = [rehearsal.accountId, ...rehearsal.transferPlan.counterpartAccountIds];
   return runAtomicCommit({
+    kind: 'import',
     accountId: rehearsal.accountId,
     lockAccountIds,
     async prepare() {

@@ -287,6 +287,7 @@ function detectLotWarnings({ asset, action, quantity }) {
 
 module.exports = {
   TRANSACTION_SORT,
+  assetSnapshot,
   getTransactions,
   getTransactionsByPortfolio,
   getTransactionById,

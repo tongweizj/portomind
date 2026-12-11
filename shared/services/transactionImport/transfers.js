@@ -274,6 +274,34 @@ function carryCostOf(resolution, inn, outCurrency, inCurrency, removedCost) {
 }
 
 /**
+ * 核算一对划转（导入配对与账户内直接发起共用的唯一口径）：按转出账户的账本取得转出前移动平均成本，再定承接成本。
+ * @param {object} pair { ledger: 转出账户该标的的流水, outProbe: 转出端流水, outName, inn: 转入端, outCurrency, inCurrency }
+ * @param {object} resolution 用户补填的 { transferCost, fxRate }
+ * @returns {{ error }|{ removedCost, carryCost, carryCostSource, fxRate, outPrice, inPrice }}
+ *   跨币种且成本与换算依据均缺时 carryCost 为 null，须用户补充后才能入账。
+ */
+function settleTransfer({ ledger, outProbe, outName, inn, outCurrency, inCurrency }, resolution = {}) {
+  const { removedCost, error } = removedCostOf(ledger, outProbe);
+  if (error) {
+    return { error: { code: 'TRANSFER_INSUFFICIENT_POSITION', reason: `转出端（${outName}）在转出日的可用持仓不足 ${outProbe.quantity}` } };
+  }
+  const carry = carryCostOf(resolution, inn, outCurrency, inCurrency, removedCost);
+  if (carry.error) return carry;
+  if (carry.carryCost !== null && !(carry.carryCost > 0 && removedCost > 0)) {
+    return { error: { code: 'TRANSFER_COST_INVALID', reason: '承接成本必须大于 0' } };
+  }
+  return {
+    ...carry,
+    removedCost,
+    outPrice: removedCost / outProbe.quantity,
+    inPrice: carry.carryCost === null ? null : carry.carryCost / outProbe.quantity
+  };
+}
+
+const costRequiredReason = (outCurrency, inCurrency) =>
+  `跨币种划转（${outCurrency} → ${inCurrency}）缺少转入成本与换算依据：请补充转入成本（${inCurrency}）或换算依据（1 ${outCurrency} = ? ${inCurrency}）其中一项`;
+
+/**
  * 预览阶段的划转处理。行在调用前 disposition === 'transfer'（已解析标的、算好 rawHash，未参与成交匹配）。
  * @param {object[]} rows 全部预览行（非划转行只读，用于转出成本重放）
  * @param {object} ctx { account, resolutions, probeOf }
@@ -319,9 +347,9 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
     .map(probeOf);
   const partnerProbesIn = new Map();
 
-  const settled = new Set();
+  const handled = new Set();
   for (const row of active) {
-    if (row.disposition !== 'transfer' || settled.has(row.rowKey)) continue;
+    if (row.disposition !== 'transfer' || handled.has(row.rowKey)) continue;
     const partner = pairedWith.get(row.rowKey);
     const self = rowLegs.get(row.rowKey);
     if (!partner) {
@@ -332,7 +360,7 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
       continue;
     }
     const pairRows = partner.kind === 'row' ? [row, partner.row] : [row];
-    pairRows.forEach(item => settled.add(item.rowKey));
+    pairRows.forEach(item => handled.add(item.rowKey));
     const out = self.direction === 'out' ? self : partner;
     const inn = self.direction === 'in' ? self : partner;
     const pairKey = self.pairGroup || partner.pairGroup ||
@@ -363,24 +391,19 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
       ...(out.accountId === accountId ? currentProbes(out.symbol) : []),
       ...(partnerProbesIn.get(`${out.accountId}|${out.symbol}`) || [])
     ];
-    const outProbe = probeOfLeg(out);
-    const removal = removedCostOf(context, outProbe);
-    if (removal.error) {
-      fail('TRANSFER_INSUFFICIENT_POSITION', `转出端（${names.get(out.accountId)}）在转出日的可用持仓不足 ${out.quantity}`);
-      continue;
-    }
-    const removedCost = removal.removedCost;
     const outCurrency = out.currency;
     const inCurrency = inn.currency;
 
     // 承接成本：决议可写在本对任一行上
     const resolution = pairRows.map(item => resolutions[item.rowKey]).find(item => item && (item.transferCost !== undefined || item.fxRate !== undefined)) || {};
-    const carry = carryCostOf(resolution, inn, outCurrency, inCurrency, removedCost);
-    if (carry.error) {
-      fail(carry.error.code, carry.error.reason);
+    const settled = settleTransfer({
+      ledger: context, outProbe: probeOfLeg(out), outName: names.get(out.accountId), inn, outCurrency, inCurrency
+    }, resolution);
+    if (settled.error) {
+      fail(settled.error.code, settled.error.reason);
       continue;
     }
-    const { carryCost, carryCostSource, fxRate } = carry;
+    const { removedCost, carryCost, carryCostSource, fxRate, outPrice, inPrice } = settled;
 
     const transferInfo = item => ({
       direction: rowLegs.get(item.rowKey).direction,
@@ -397,21 +420,13 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
 
     if (carryCost === null) {
       pairRows.forEach(item => {
-        markReview(item, 'TRANSFER_COST_REQUIRED',
-          `跨币种划转（${outCurrency} → ${inCurrency}）缺少转入成本与换算依据：请补充转入成本（${inCurrency}）或换算依据（1 ${outCurrency} = ? ${inCurrency}）其中一项`,
-          ['transferCost', 'fxRate', 'skip']);
+        markReview(item, 'TRANSFER_COST_REQUIRED', costRequiredReason(outCurrency, inCurrency), ['transferCost', 'fxRate', 'skip']);
         item.transfer = transferInfo(item);
       });
       continue;
     }
-    if (!(carryCost > 0) || !(removedCost > 0)) {
-      fail('TRANSFER_COST_INVALID', '承接成本必须大于 0');
-      continue;
-    }
 
     // 落定：本文件行写入候选值；暂存对端生成伴随写入
-    const outPrice = removedCost / out.quantity;
-    const inPrice = carryCost / inn.quantity;
     const counterpartOf = leg => (leg === out ? inn : out);
     for (const item of pairRows) {
       const leg = rowLegs.get(item.rowKey);
@@ -609,6 +624,11 @@ async function discardStagedTransfer(id) {
 
 module.exports = {
   isTransferRow,
+  sameSecurity,
+  compatible,
+  legOfStaged,
+  settleTransfer,
+  costRequiredReason,
   resolveTransfers,
   transferFieldsOfRow,
   partnerDocument,
