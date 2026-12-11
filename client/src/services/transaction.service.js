@@ -5,9 +5,9 @@ function listResult(response) {
   return { data: response.data, pagination: response.pagination };
 }
 
-export async function getTransactions({ page = 1, pageSize = 20, portfolioId, symbol } = {}) {
+export async function getTransactions({ page = 1, pageSize = 20, portfolioId, sourceAccountId, symbol } = {}) {
   return listResult(await api.get('/transactions', {
-    params: { page, pageSize, portfolioId, symbol }
+    params: { page, pageSize, portfolioId, sourceAccountId, symbol }
   }));
 }
 export async function getPortfolioTransactions(portfolioId, { page = 1, pageSize = 50, symbol } = {}) {

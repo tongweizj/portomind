@@ -65,21 +65,22 @@ test('缺汇率币种：该组合折算标 null 且不计入家庭总额', () =>
     rates: { /* USD 汇率缺失 */ CNY: 1 }
   });
   assert.equal(summary.totalCny, 5000);
+  assert.deepEqual(summary.buckets.USD, { amount: 1000, cnyValue: null, rate: null }, '缺汇率不显示为 ¥0');
   const p1 = summary.portfolioContributions.find(item => item.portfolioId === 'p1');
   assert.equal(p1.cnyValue, null);
   assert.equal(p1.ratio, null);
 });
 
-test('缺价持仓桶：组合折算标 null 不误报，分桶跳过 null', () => {
+test('缺价持仓桶：组合折算标 null 不误报，分桶保留该币种并标 null', () => {
   const summary = buildFamilySummary({
     portfolioValues: [
       { portfolioId: 'p1', name: '缺价组合', currency: 'CAD', buckets: { CAD: null } }
     ],
     rates: { CAD: 5.3 }
   });
-  assert.equal(summary.totalCny, 0);
+  assert.equal(summary.totalCny, null, '没有任何可计入的金额时不给出 0');
   assert.equal(summary.portfolioContributions[0].cnyValue, null);
-  assert.deepEqual(summary.buckets, {});
+  assert.deepEqual(summary.buckets, { CAD: { amount: null, cnyValue: null, rate: 5.3 } });
 });
 
 test('无组合与无持仓：总额 0，占比为空', () => {
