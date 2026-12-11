@@ -66,7 +66,7 @@
 | AS-02 | 资产属性 | 保留 | 字段够用，`active` 与 `watchlist` 语义已清晰区分 | 后续可选加「费率 / 分红率」等投资属性 | P3 |
 | AS-03 | 资产列表 | **强化** | 缺批量操作；存量资产需逐条补大类，是 CM-08 大类目标的前置痛点 | 增加批量分类 / 批量启用停用、「未分类」快捷筛选与一键补全 | **P1** |
 | AS-09 | 大类字段 | **强化** | 字段与正交语义到位，但**存量补分类缺工具**（与 AS-03 同一问题） | 与 AS-03 合并解决；提供「未分类资产」专列表 | P1 |
-| TR-01 | 交易 CRUD | 保留 | 手工增 / 改 / 删在**券商账户**内完成（账户由路径锁定，TASK-118）；组合详情「交易记录」Tab 只读并保留导入，跨组合查阅走「组合管理 → 全部交易」聚合页 | — | — |
+| TR-01 | 交易 CRUD | 保留 | 手工增 / 改 / 删在**券商账户**内完成（账户由路径锁定，TASK-118）；组合详情「交易记录」Tab 只读，跨组合查阅走「组合管理 → 全部交易」聚合页 | — | — |
 | TR-02 | 交易字段 | **修改** | `fee` 单一字段无法区分佣金 / 税费；长期记账需要分列 | 评估拆分 `fee`（佣金）与 `tax`（税费），或增加可选备注字段 | P2 |
 | TR-03 | 超卖校验 | **强化** | 后端强校验已足够；前端缺少提交前的即时提示，报错才反查 | 表单侧实时计算「当日可用持仓」并提示；错误文案附可用数量 | P2 |
 | TR-06 | fee 字段 | 保留 | 成本含费、净得扣费、与再平衡费用口径统一，逻辑自洽 | — | — |
@@ -113,7 +113,7 @@
 |---|---|---|---|
 | TR-04 | 移动平均成本重放 | **纯函数**（不访问 DB、不做汇率）：按 `date`+`_id` 排序重放；buy 累加数量与成本（含费）；sell 按卖出前均价减记成本并计 `realizedPnl`（净得扣费）；输出 `avgCost / remainingCost / marketValue / unrealizedPnl / pnlPct`；**缺价时估值字段为 `null`，不按零价误算** | `shared/services/transaction/positionCalculator.js` |
 | TR-05 | 持仓历史快照 | 按 `day/week/month` 分桶，逐期推进账本后逐期调用 `calculatePositions`，**保证与概览口径一致**；多币种按 currency 分行，`costBaseline` 供成本线叠加 | `/api/portfolios/:pid/positions/history` |
-| — | 持仓概览（API + 前端） | 分页 + 排序（`symbol/marketValue/pnlPct/quantity/avgCost`，`null` 排最后）；`PositionOverview` 内嵌 4 张 KPI 卡（持仓总市值 / 今日盈亏〔固定 `—`，缺前收价〕/ 累计盈亏比 / 持有资产数）+ 9 列表格 | 组合详情「持仓概览」Tab |
+| — | 持仓概览（API + 前端） | 分页 + 排序（`symbol/marketValue/pnlPct/quantity/avgCost`，`null` 排最后）；`PositionOverview` 内嵌 4 张 KPI 卡（持仓总市值 / 未实现盈亏 / 现金 / 持有资产数，按币种分行）+ 9 列表格 | 组合详情「持仓概览」Tab |
 | — | 持仓历史可视化 | 多币种折线图（市值实线 + 剩余成本虚线）+ 明细表 | `PositionHistory`（组合详情 Tab） |
 
 ---
@@ -160,7 +160,7 @@
 
 | 功能 | 说明 | 前端入口 |
 |---|---|---|
-| TR-01 交易 CRUD | 券商账户内流水（增 / 改 / 删，账户由路径锁定，TASK-118）+ 组合「交易记录」（只读 + 导入）+ 跨组合「全部交易」聚合页（只读，含组合/标的筛选与分页）；查询按 `date DESC, _id DESC`；表格为单一实现 | 券商账户详情「流水」、组合详情「交易记录」Tab、`/portfolios/transactions` |
+| TR-01 交易 CRUD | 券商账户内流水（增 / 改 / 删，账户由路径锁定，TASK-118）+ 组合「交易记录」（只读）+ 跨组合「全部交易」聚合页（只读，含组合/标的筛选与分页）；查询按 `date DESC, _id DESC`；表格为单一实现 | 券商账户详情「流水」、组合详情「交易记录」Tab、`/portfolios/transactions` |
 | TR-02 交易字段 | `sourceAccountId` / `symbol` / `market` / `currency` / `assetType` / `action` / `quantity` / `price` / `fee` / `date` / `notes` | `AccountTransactionForm` |
 | TR-03 超卖校验 | 重放时 `INSUFFICIENT_POSITION` 报错（消息含 symbol 与发生日期）；新增/修改/删除/导入**全部**校验 | 前端错误提示 |
 | TR-06 fee 字段 | 买入 / 分红再投成本**含费**；卖出所得**扣费**、已实现盈亏口径同步 | 表单 fee 输入 |
@@ -188,7 +188,7 @@
 | GET | `/api/transactions` | 全局列表：`page,pageSize,portfolioId,symbol` |
 | POST | `/api/transactions` | 新建（返回 `warnings`） |
 | GET / PUT / DELETE | `/api/transactions/:id` | 详情 / 更新 / 删除（均重放校验账本） |
-| GET | `/api/portfolios/:pid/transactions` | 组合内流水 |
+| GET | `/api/portfolios/:pid/transactions` | 组合当前成员账户的流水 |
 
 ### 6.3 持仓与成本引擎（TR-04 ~ TR-05）
 
@@ -226,7 +226,7 @@
 
 **前端**（组合详情 Tab）：
 
-- `PositionOverview`：内嵌 4 张 KPI 卡（**持仓总市值 / 今日盈亏（固定 `—`，因缺前收价）/ 累计盈亏比 / 持有资产数**）+ 9 列表格（资产 / 代码 / 类型 / 数量 / 平均成本 / 现价 / 市值 / 日收益 / 持有收益）。
+- `PositionOverview`：内嵌 4 张 KPI 卡（**持仓总市值 / 未实现盈亏 / 现金 / 持有资产数**，按币种分行，数据来自 `/overview`）+ 9 列表格（资产 / 代码 / 类型 / 数量 / 平均成本 / 现价 / 市值 / 日收益 / 持有收益）。
 - `PositionHistory`：多币种折线图（市值实线 + 剩余成本虚线）+ 明细表。
 
 **数据模型**（`shared/models/*.js`，唯一实现）
