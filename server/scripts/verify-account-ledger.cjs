@@ -167,7 +167,8 @@ async function oppositeTransferDeletes() {
       transactions.deleteAccountTransaction(right, docs[1]._id),
       transactions.deleteAccountTransaction(left, docs[3]._id)
     ]));
-    assert.equal(count(codes, 'ok'), 2, codes.join());
+    // TASK-121：同一对从另一端重复删除是幂等的，可能成功，也可能因恰好刚删完而 404
+    assert.ok(count(codes, 'ok') >= 2 && codes.every(code => ['ok', 'TRANSACTION_NOT_FOUND'].includes(code)), codes.join());
     assert.equal(await Transaction.countDocuments({ pairGroupId: { $in: ['A', 'B'] }, sourceAccountId: { $in: [left, right] } }), 0);
     assert.deepEqual([await quantityOf(left), await quantityOf(right)], [10, 10]);
   }
