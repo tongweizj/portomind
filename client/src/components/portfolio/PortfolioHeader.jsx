@@ -5,10 +5,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { usePortfolio } from '../../hooks/usePortfolio';
-import { useDeletePortfolio } from '../../hooks/usePortfolioMembers';
+import { useDeletePortfolio, usePortfolioOverview } from '../../hooks/usePortfolioMembers';
 import { getApiErrorMessage } from '../../services/api.client';
 import { useBreadcrumbLabel } from '../layout/breadcrumbContext';
 import { ROUTES } from '../../constants/routes';
+import { lastRebalanceDateStr } from '../../utils/priceDisplay';
 import { Banner, Button, Card, Chip, Modal } from '../ui';
 
 const TYPE_LABELS = {
@@ -70,11 +71,9 @@ export default function PortfolioHeader({ id }) {
   const type = portfolio?.type;
   const currency = portfolio?.currency || '-';
 
-  // 最近再平衡日期：从后端最近一次已执行记录取（无则显示「暂无」）。
-  // 这里不额外请求，避免 Header 引入重数据；由 rebalance Tab 维护时会回填。
-  const lastRebalance = portfolio?.lastRebalanceAt
-    ? String(portfolio.lastRebalanceAt).slice(0, 10)
-    : null;
+  // 最近一次「已调仓」时间由服务端给出；没有记录显示「暂无」，尚未读到显示「—」
+  const { data: overview } = usePortfolioOverview(id);
+  const lastRebalance = overview ? lastRebalanceDateStr(overview.lastExecutedAt) ?? '暂无' : '—';
 
   return (
     <Card className="mb-4" bodyClassName="flex flex-wrap items-center gap-3">
@@ -82,7 +81,7 @@ export default function PortfolioHeader({ id }) {
       <div className="flex flex-wrap gap-2">
         <Chip tone="brand">类型 · {typeLabel(type)}</Chip>
         <Chip tone="neutral">基础币种 · {currency}</Chip>
-        <Chip tone="neutral">最近再平衡 · {lastRebalance || '暂无'}</Chip>
+        <Chip tone="neutral">最近再平衡 · {lastRebalance}</Chip>
       </div>
 
       <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
