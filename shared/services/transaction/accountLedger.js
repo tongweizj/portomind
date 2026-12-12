@@ -102,12 +102,17 @@ function positionTotals({ positions, closed, issues }) {
   const currencies = [...new Set([...positions, ...closed, ...issues].map(item => item.currency))].sort();
   return currencies.map(currency => {
     const own = list => list.filter(item => item.currency === currency);
-    if (own(issues).length) return { currency, remainingCost: null, marketValue: null, unrealizedPnl: null, realizedPnl: null };
+    if (own(issues).length) {
+      return { currency, remainingCost: null, marketValue: null, unrealizedPnl: null, unrealizedPct: null, realizedPnl: null };
+    }
+    const remainingCost = sum(own(positions), 'remainingCost');
+    const unrealizedPnl = sum(own(positions), 'unrealizedPnl');
     return {
       currency,
-      remainingCost: sum(own(positions), 'remainingCost'),
+      remainingCost,
       marketValue: sum(own(positions), 'marketValue'),
-      unrealizedPnl: sum(own(positions), 'unrealizedPnl'),
+      unrealizedPnl,
+      unrealizedPct: unrealizedPnl === null || !remainingCost ? null : roundMoney(unrealizedPnl / remainingCost * 100),
       realizedPnl: sum([...own(positions), ...own(closed)], 'realizedPnl')
     };
   });

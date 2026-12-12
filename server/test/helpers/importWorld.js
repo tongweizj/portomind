@@ -13,6 +13,7 @@ const ImportBatch = require('@portomind/shared/models/importBatch');
 const TransferLeg = require('@portomind/shared/models/transferLeg');
 const LedgerLock = require('@portomind/shared/models/ledgerLock');
 const LedgerWriteBoundary = require('@portomind/shared/models/ledgerWriteBoundary');
+const LedgerMigration = require('@portomind/shared/models/ledgerMigration');
 
 let sequence = 0;
 function nextId() {
@@ -121,6 +122,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
   const importBatches = world.importBatches || [];
   const transferLegs = world.transferLegs || [];
   const ledgerLocks = world.ledgerLocks || [];
+  const ledgerMigrations = world.ledgerMigrations || [];
 
   t.mock.method(Portfolio, 'exists', async (filter) => (portfolios.some(doc => matches(doc, filter)) ? { _id: filter._id } : null));
   t.mock.method(Portfolio, 'find', (filter) => query(() => portfolios.filter(doc => matches(doc, filter))));
@@ -287,6 +289,8 @@ function installImportWorld(t, world = {}, hooks = {}) {
     return { matchedCount: doc ? 1 : 0 };
   });
 
+  t.mock.method(LedgerMigration, 'find', (filter) => query(() => ledgerMigrations.filter(doc => matches(doc, filter))));
+
   // 账户账本锁：_id 唯一 + 条件更新接管（真实并发由 scripts/verify-account-ledger.cjs 验证）
   // 写入边界默认开放；冻结行为见 ledgerWriteBoundary.api.test.js
   t.mock.method(LedgerWriteBoundary, 'findById', () => single(() => null));
@@ -312,7 +316,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
     ledgerLocks.splice(0, ledgerLocks.length, ...keep);
   });
 
-  return { portfolios, assets, transactions, sourceAccounts, importBatches, transferLegs, ledgerLocks };
+  return { portfolios, assets, transactions, sourceAccounts, importBatches, transferLegs, ledgerLocks, ledgerMigrations };
 }
 
 module.exports = { installImportWorld, matches };
