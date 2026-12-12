@@ -33,6 +33,16 @@ function isSuperseded(timestamp, lastExecutedAt) {
   return Boolean(lastExecutedAt) && new Date(timestamp) <= new Date(lastExecutedAt);
 }
 
+/** 为记录补上 superseded：待确认但已被后续调仓取代（状态本身不改写，取消标记即恢复）。 */
+async function withSuperseded(records) {
+  const portfolioIds = [...new Set(records.filter(item => item.status === 'PENDING').map(item => String(item.portfolioId)))];
+  const lastExecutedAt = new Map(await Promise.all(portfolioIds.map(async id => [id, await getLastExecutedAt(id)])));
+  return records.map(item => ({
+    ...item,
+    superseded: item.status === 'PENDING' && isSuperseded(item.timestamp, lastExecutedAt.get(String(item.portfolioId)))
+  }));
+}
+
 /**
  * 标记为已调仓：只改记录状态，不写任何流水（成交由用户在券商账户中录入或导入）。
  * 时间间隔阈值与「上次再平衡」以最近一条 EXECUTED 记录的 executedAt 计。
@@ -73,7 +83,7 @@ async function getHistory(portfolioId, page = 1, pageSize = 20) {
       .limit(pageSize)
       .lean()
   ]);
-  return { total, data };
+  return { total, data: await withSuperseded(data) };
 }
 
-module.exports = { createRecord, markAdjusted, unmarkAdjusted, isSuperseded, getLastExecutedAt, getHistory };
+module.exports = { createRecord, markAdjusted, unmarkAdjusted, isSuperseded, withSuperseded, getLastExecutedAt, getHistory };
