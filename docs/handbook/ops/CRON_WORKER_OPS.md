@@ -178,6 +178,7 @@ mongosh 'mongodb://127.0.0.1:27017/portomind_dev' \
 | 启动无 `SCHEDULERS_STARTED` | 查看是否抛错 / `SCHEDULER_ENABLED=false` / `MONGO_URI` 未配或连不上 |
 | 任务「没跑」 | 先确认 worker 进程存活（`count:5`）；`server` 不跑定时任务，定时任务只在 cron-worker |
 | `SKIPPED`（`runTrackedTask` 返回值） | 正常防重（已在跑 / 重复 runKey）；**不写 `taskruns`**，事件查 `taskskips`；误起多实例时多余实例不会重复跑 |
+| `SKIPPED` 且 `reason` 为 `LEDGER_WRITE_FROZEN` | 账本迁移期间，再平衡检查与提醒评估整轮跳过；**不写 `taskruns` 与 `taskskips`**，当日仍可手动触发。见 [账本迁移](./LEDGER_MIGRATION.md) |
 | 上游限流 / 超时 | `yahooFetcher` 自动回退域名 + 指数退避重试（最多 3 次）；批量回补调低 `--concurrency` |
 | CN 节假日错判 | `shared/config/markets.js` 的 `CN_HOLIDAYS` 是静态表，需逐年按交易所公告补充（2027+ 未维护） |
 | 价格日期错位 | 改 `MARKET_TIMEZONE` 会重排日期归桶，导致新旧数据边界错位，**改动前先评估** |

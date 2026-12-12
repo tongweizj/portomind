@@ -45,6 +45,7 @@ const Asset = require('@portomind/shared/models/asset');
 | **ImportBatch** | 导入整批提交的状态与补偿记录（非长期历史） | 无（互斥由 LedgerLock 承担） | [PL-1](../product/lines/PL-1-ledger.md) |
 | **TransferLeg** | 证券划转先到一端的服务端暂存（TASK-099，不进账本） | 无 | [PL-1](../product/lines/PL-1-ledger.md) |
 | **LedgerLock** | 账户账本写入锁的租约（TASK-118，非业务数据） | `_id` 即锁键 | [PL-1](../product/lines/PL-1-ledger.md) |
+| **LedgerWriteBoundary** | 账本写入边界：开放 / 冻结（TASK-123，非业务数据） | `_id` 恒为 `ledger` | [PL-1](../product/lines/PL-1-ledger.md) |
 
 ---
 
@@ -426,6 +427,22 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 - 手工增删改、导入确认、删除账户都先取得锁，再在锁内「读账本 → 校验 → 续期确认 → 写入」。多账户按键排序取锁，最多等待 3 秒，仍被占用返回 `409`。
 - 持有者崩溃后最多 60 秒可被接管。**没有 TTL 索引**：过期记录上的 `importBatchId` 表示该导入尚未回收，自动删除会让半成品留在账本里。
 - 入口：`shared/services/transaction/accountLock.js`。真实 MongoDB 验证见 [DEPLOYMENT](../ops/DEPLOYMENT.md)。
+
+### 4.17 LedgerWriteBoundary（`shared/models/ledgerWriteBoundary.js`，TASK-123）
+
+单文档，不存在即开放。只由迁移命令改写，操作见 [账本迁移](../ops/LEDGER_MIGRATION.md)。
+
+| 字段 | 定义 |
+|---|---|
+| `state` | `open` / `draining`（等待在途写入结束）/ `frozen` |
+| `backup` | 操作者登记的备份标识 |
+| `frozenAt` / `openedAt` | 最近一次冻结 / 放行时间 |
+| `fences[]` | 冻结前各集合原有的校验器选项，放行时恢复 |
+
+- `Transaction`、`TransferLeg`、`ImportBatch`、`SourceAccount`、`Portfolio`、`RebalanceRecord`、`AlertEvent` 挂有 `ledgerWriteGuard` 插件：每次写入前读取边界，冻结时抛 `423 LEDGER_WRITE_FROZEN`。**新增会写账本或其派生记录的模型须挂同一插件**，并加入 `shared/services/ledgerMigration/boundary.js` 的 `PROTECTED_COLLECTIONS`。
+- 插件不覆盖 `Model.bulkWrite` 与 `Model.collection.*` 原生写入；这两条路径在冻结时由集合校验器拒绝（新增与修改），业务代码不要使用。
+
+迁移另有两个没有 Mongoose 模型的集合，业务代码不读取：`ledgermigrations`（每次迁移的阶段与所用映射）、`ledgermigrationbaselines`（迁移前五个业务集合的完整存档，供续跑、核对、回退与追溯；含可识别数据，不要删除）。
 
 ## 5. 已知契约缺口（改之前先读这一节）
 

@@ -12,6 +12,7 @@
 
 const mongoose = require('mongoose');
 const { LedgerLease } = require('./ledgerLease');
+const { assertLedgerOpen } = require('../../models/ledgerWriteGuard');
 const { recoverImportBatch } = require('../transactionImport/recovery');
 const { businessError } = require('../transactionImport/common');
 
@@ -50,6 +51,8 @@ async function acquireAccountLock(accountIds, { kind = 'manual', importBatchId, 
   const lease = new LedgerLease({ kind, importBatchId, waitMs, onTakeover: recoverImportBatch });
   try {
     await mapped(() => lease.add(sortedKeys(accountIds)));
+    // 先占锁再核对边界：冻结方先关边界再等锁清空（ledgerMigration/boundary.js），两者必有一方看到对方
+    await assertLedgerOpen();
   } catch (error) {
     await lease.release();
     throw error;
