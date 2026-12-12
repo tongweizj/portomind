@@ -9,7 +9,7 @@ const BUCKET_ORDER = ['USD', 'CAD', 'CNY', 'HKD'];
 
 /** 未能计入的部分在卡片上就地说明；具体账户与标的见页面的缺项提示。 */
 function gapText(currency, bucket, missing) {
-  if (bucket.amount === null) return '持仓无法估值';
+  if (bucket.amount === null) return '持仓或现金无法计算';
   const notes = [];
   if (bucket.rate === null) notes.push(`缺少 ${currency} 汇率，无法折算`);
   const unvalued = missing.filter(item => item.currency === currency && item.code === 'VALUE_MISSING').length;
