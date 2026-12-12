@@ -5,6 +5,7 @@
 //    同账户并发确认只有一个成功，其余 409 IMPORT_IN_PROGRESS；也与手工写入、删除账户互斥。
 //    锁内先回收这些账户遗留的 committing 批次。
 // 2. 锁内重算预览并核对 token / 账本指纹（prepare），确保写入与确认一致；通过后才登记 ImportBatch{status:'committing'}。
+// 每一步写入都带 DURABLE（j:true，见 common.js）：后一步依赖前一步已落盘，mongod 崩溃重启也不会出现前一步丢失、后一步生效。
 // 3. 新行以 status='pending' 写入（对所有读取方不可见，见 transaction/visibility.js）。
 //    更新（#95）：先把目标旧流水的原值写入 ImportBatch.updates（预写日志），再改写旧流水。
 //    取舍：更新在翻转前即可见（窗口极短）；失败时按原值恢复。
@@ -27,7 +28,7 @@ const TransferLeg = require('../../models/transferLeg');
 const { logger } = require('../../config/logger');
 const { acquireAccountLock } = require('../transaction/accountLock');
 const { finishLegs, recoverImportBatch } = require('./recovery');
-const { businessError } = require('./common');
+const { DURABLE, businessError } = require('./common');
 
 /**
  * 回收这些账户遗留的 committing 批次。须持有账户锁：持锁即说明这些批次的进程已退出或已失去写入权。
@@ -50,7 +51,7 @@ async function withBatch(accountIds, kind, work) {
     await lock.confirm();
     // 先标记再写：登记请求本身超时也可能已落库
     settled = false;
-    await ImportBatch.create({ ...fields, _id: batchId, kind, accountIds, status: 'committing' });
+    await ImportBatch.create([{ ...fields, _id: batchId, kind, accountIds, status: 'committing' }], DURABLE);
   };
   try {
     await recoverLeftoverBatches(accountIds);
@@ -116,26 +117,26 @@ async function writeBatch(plan, preview, batchId, lock) {
     await lock.confirm();
     const outcome = await TransferLeg.updateOne(
       { _id: legId, status: 'staged' },
-      { $set: { status: 'consuming', consumedBatchId: batchId } }
+      { $set: { status: 'consuming', consumedBatchId: batchId } }, DURABLE
     );
     if (!outcome.matchedCount) {
       throw businessError(409, 'PREVIEW_STALE', '划转对端已被其他导入配对或放弃，请重新预览', { reason: 'LEDGER_CHANGED' });
     }
   }
   await lock.confirm();
-  const created = planned.length ? await Transaction.insertMany(planned.map(item => item.doc), { ordered: true }) : [];
+  const created = planned.length ? await Transaction.insertMany(planned.map(item => item.doc), { ordered: true, ...DURABLE }) : [];
   const written = planned.map((item, index) => ({
     rowKey: item.rowKey, transactionId: created[index]._id, kind: 'add', counterpart: Boolean(item.counterpart)
   }));
   for (const [index, item] of planned.entries()) {
     const legId = item.doc.transfer?.stagedLegId;
     if (legId) {
-      await TransferLeg.updateOne({ _id: legId, consumedBatchId: batchId }, { $set: { transactionId: created[index]._id } });
+      await TransferLeg.updateOne({ _id: legId, consumedBatchId: batchId }, { $set: { transactionId: created[index]._id } }, DURABLE);
     }
   }
   const stagedPlan = plan.buildStagedLegs?.(preview, ctx) || [];
   await lock.confirm();
-  const stagedDocs = stagedPlan.length ? await TransferLeg.insertMany(stagedPlan.map(item => item.doc), { ordered: true }) : [];
+  const stagedDocs = stagedPlan.length ? await TransferLeg.insertMany(stagedPlan.map(item => item.doc), { ordered: true, ...DURABLE }) : [];
   stagedPlan.forEach((item, index) => written.push({ rowKey: item.rowKey, transactionId: stagedDocs[index]._id, kind: 'stage' }));
   const journal = [];
   for (const update of plan.buildUpdates?.(preview, ctx) || []) {
@@ -154,18 +155,18 @@ async function writeBatch(plan, preview, batchId, lock) {
       if (current[key] === undefined) unset.push(key); else before[key] = current[key];
     }
     journal.push({ transactionId: update.transactionId, before, unset });
-    await ImportBatch.updateOne({ _id: batchId }, { $set: { updates: journal } });
+    await ImportBatch.updateOne({ _id: batchId }, { $set: { updates: journal } }, DURABLE);
     const change = { $set: set };
     if (unsetKeys.length) change.$unset = Object.fromEntries(unsetKeys.map(key => [key, '']));
-    await Transaction.updateOne({ _id: update.transactionId }, change);
+    await Transaction.updateOne({ _id: update.transactionId }, change, DURABLE);
     written.push({ rowKey: update.rowKey, transactionId: update.transactionId, kind: 'update' });
   }
   await lock.confirm();
   await Transaction.updateMany(
     { 'source.importBatchId': batchId, status: 'pending' },
-    { $set: { status: 'committed' } }
+    { $set: { status: 'committed' } }, DURABLE
   );
-  const flipped = await ImportBatch.updateOne({ _id: batchId, status: 'committing' }, { $set: { phase: 'flipped' } });
+  const flipped = await ImportBatch.updateOne({ _id: batchId, status: 'committing' }, { $set: { phase: 'flipped' } }, DURABLE);
   if (!flipped.matchedCount) {
     throw businessError(409, 'IMPORT_IN_PROGRESS', '本次写入耗时过长，已由其他操作接手处理，请重新预览核对结果');
   }
@@ -176,7 +177,7 @@ async function writeBatch(plan, preview, batchId, lock) {
       status: 'committed',
       counts: { added: result.added, updated: result.updated, skipped: result.skipped, deferred: result.deferred }
     }
-  });
+  }, DURABLE);
   return result;
 }
 
