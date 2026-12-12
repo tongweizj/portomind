@@ -1,6 +1,7 @@
 // 券商账户详情「流水」（TASK-118）：在当前账户内新增、编辑、删除；写校验与成对删除全部由服务端完成。
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
+import StagedTransfers from './StagedTransfers';
 import { TablePager } from '../DataTable';
 import { ErrorState, LoadingState } from '../DataState';
 import { TransactionTable } from '../TransactionTable';
@@ -70,35 +71,39 @@ export default function AccountTransactions({ account }) {
   }, [result, page, totalPages]);
 
   return (
-    <Card
-      title="流水"
-      extra={(
-        <div className="flex gap-2">
-          <Button
-            to={ROUTES.BROKERAGE_ACCOUNT_TX_IMPORT(account.id)}
-            title={isProfilePending(account) ? '补齐账户资料后才能导入' : undefined}
-          >
-            导入报表
-          </Button>
-          <Button variant="primary" to={ROUTES.BROKERAGE_ACCOUNT_TX_NEW(account.id)}>新增流水</Button>
-        </div>
-      )}
-    >
-      {isLoading ? <LoadingState /> : isError ? (
-        <ErrorState>{getApiErrorMessage(error, '加载流水失败')}</ErrorState>
-      ) : rows.length === 0 ? (
-        <p className="text-sm" style={{ color: colors.textMuted }}>该账户还没有流水。</p>
-      ) : (
-        <TransactionTable
-          transactions={rows}
-          columns={COLUMNS}
-          sourceAccounts={sourceAccounts}
-          onEdit={tx => navigate(ROUTES.BROKERAGE_ACCOUNT_TX_EDIT(account.id, tx._id))}
-          onDelete={setDeleting}
-          footer={totalPages > 1 ? <TablePager page={page} totalPages={totalPages} onPageChange={setPage} /> : null}
-        />
-      )}
-      {deleting && <DeleteTransactionModal account={account} transaction={deleting} onClose={() => setDeleting(null)} />}
-    </Card>
+    <div className="space-y-6">
+      <Card
+        title="流水"
+        extra={(
+          <div className="flex gap-2">
+            <Button
+              to={ROUTES.BROKERAGE_ACCOUNT_TX_IMPORT(account.id)}
+              title={isProfilePending(account) ? '补齐账户资料后才能导入' : undefined}
+            >
+              导入报表
+            </Button>
+            <Button to={ROUTES.BROKERAGE_ACCOUNT_TRANSFER_NEW(account.id)}>证券划转</Button>
+            <Button variant="primary" to={ROUTES.BROKERAGE_ACCOUNT_TX_NEW(account.id)}>新增流水</Button>
+          </div>
+        )}
+      >
+        {isLoading ? <LoadingState /> : isError ? (
+          <ErrorState>{getApiErrorMessage(error, '加载流水失败')}</ErrorState>
+        ) : rows.length === 0 ? (
+          <p className="text-sm" style={{ color: colors.textMuted }}>该账户还没有流水。</p>
+        ) : (
+          <TransactionTable
+            transactions={rows}
+            columns={COLUMNS}
+            sourceAccounts={sourceAccounts}
+            onEdit={tx => navigate(ROUTES.BROKERAGE_ACCOUNT_TX_EDIT(account.id, tx._id))}
+            onDelete={setDeleting}
+            footer={totalPages > 1 ? <TablePager page={page} totalPages={totalPages} onPageChange={setPage} /> : null}
+          />
+        )}
+        {deleting && <DeleteTransactionModal account={account} transaction={deleting} onClose={() => setDeleting(null)} />}
+      </Card>
+      <StagedTransfers accountId={account.id} />
+    </div>
   );
 }

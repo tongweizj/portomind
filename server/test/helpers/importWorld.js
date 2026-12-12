@@ -43,6 +43,8 @@ function matches(doc, filter = {}) {
     const actual = readPath(doc, path);
     // 与 MongoDB 一致：{ field: null } 同时匹配显式 null 与缺字段
     if (expected === null) return actual == null;
+    // 与 MongoDB 一致：标量条件匹配包含它的数组字段
+    if (Array.isArray(actual) && typeof expected !== 'object') return actual.some(item => same(item, expected));
     if (expected && typeof expected === 'object' && !(expected instanceof Date) &&
         Object.keys(expected).some(key => key.startsWith('$'))) {
       if ('$in' in expected && !expected.$in.some(item => actual !== undefined && same(actual, item))) return false;
@@ -229,14 +231,16 @@ function installImportWorld(t, world = {}, hooks = {}) {
     return { matchedCount: doc ? 1 : 0 };
   });
 
-  t.mock.method(ImportBatch, 'create', async (doc) => {
+  const createBatch = async (doc) => {
     if (doc.lockKey && importBatches.some(item => item.status === 'committing' && item.lockKey === doc.lockKey)) {
       throw duplicateKeyError();
     }
     const created = { _id: nextId(), createdAt: new Date(), updatedAt: new Date(), ...clone(doc) };
     importBatches.push(created);
     return { ...created, toObject: () => ({ ...created }) };
-  });
+  };
+  // 与 Model.create 相同：传数组（可带写关注等选项）返回数组
+  t.mock.method(ImportBatch, 'create', async (docs) => (Array.isArray(docs) ? Promise.all(docs.map(createBatch)) : createBatch(docs)));
   t.mock.method(ImportBatch, 'updateMany', async (filter, update) => {
     const matched = importBatches.filter(doc => matches(doc, filter));
     matched.forEach(doc => applyUpdate(doc, update));

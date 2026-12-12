@@ -272,6 +272,17 @@ test('两个身份编辑并发：后写者得到 409，不会留下券商与标�
   assert.equal((await open(TEMPORARY)).broker, winner.body.data.broker);
 });
 
+test('导入正在确认时更正券商或标识：409 且资料不变；只改名称不受影响', async (t) => {
+  const world = installImportWorld(t, {
+    sourceAccounts: [{ _id: TEMPORARY, portfolioIds: [] }],
+    ledgerLocks: [{ _id: `account:${TEMPORARY}`, owner: 'importer', kind: 'import', expiresAt: new Date(Date.now() + 60_000) }]
+  });
+  const refused = await edit(TEMPORARY, { broker: 'questrade', accountNumber: NUMBER });
+  assert.deepEqual([refused.status, refused.body.code], [409, 'IMPORT_IN_PROGRESS']);
+  assert.equal(world.sourceAccounts[0].broker, undefined);
+  assert.equal((await edit(TEMPORARY, { alias: '合成账户 甲' })).status, 200);
+});
+
 // ── 删除 ──
 
 const remove = (id) => call('DELETE', `/api/source-accounts/${id}`);

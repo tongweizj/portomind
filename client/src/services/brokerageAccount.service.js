@@ -28,6 +28,13 @@ export const updateAccountTransaction = async (accountId, txId, patch) => (await
 
 export const deleteAccountTransaction = async (accountId, txId) => (await api.delete(ledgerPath(accountId, txId))).data;
 
+// 证券划转（TASK-121）：accountId 为转出方；确认须带预览的 previewToken 与本次操作的 requestId
+export const previewTransfer = async (accountId, payload) =>
+  (await api.post(`/source-accounts/${accountId}/transfers/preview`, payload)).data;
+
+export const confirmTransfer = async (accountId, payload) =>
+  (await api.post(`/source-accounts/${accountId}/transfers`, payload)).data;
+
 export const getAccountPositions = async accountId => (await api.get(`/source-accounts/${accountId}/positions`)).data;
 
 export const getAccountCash = async accountId => (await api.get(`/source-accounts/${accountId}/cash`)).data;

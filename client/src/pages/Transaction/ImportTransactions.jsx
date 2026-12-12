@@ -22,20 +22,20 @@ import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
 import { TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { ROUTES } from '../../constants/routes';
 import { getApiErrorMessage } from '../../services/api.client';
-import { createImportRunId, subscribeInstrumentSaved } from '../../utils/importInstrumentChannel';
+import { subscribeInstrumentSaved } from '../../utils/importInstrumentChannel';
+import { createRandomId } from '../../utils/randomId';
 import { useBrokerageAccount } from '../../hooks/useBrokerageAccounts';
 import { brokerLabel, isProfilePending, maskedAccountNumber, missingFieldsText, portfolioText } from '../../utils/brokerageAccountDisplay';
 import { downloadImportTemplate } from '../../services/transactionImport.service';
 import {
-  useDiscardStagedTransfer,
   useImportCommit,
   useImportFormat,
   useImportPreview,
-  useStagedTransfers,
 } from '../../hooks/useTransactionImport';
 import ImportMatchResolution from './ImportMatchResolution';
 import ImportInstrumentIssues from './ImportInstrumentIssues';
 import { useInstrumentSelections } from '../../hooks/useInstrumentSelections';
+import StagedTransfers from '../../components/brokerageAccount/StagedTransfers';
 import { DataTable } from '../../components/DataTable';
 import { ErrorState, LoadingState } from '../../components/DataState';
 import { formatShareChange, formatSplitRatio } from '../../utils/splitDisplay';
@@ -177,7 +177,8 @@ function AccountImport({ account }) {
   const instruments = useInstrumentSelections();
   const { symbolMap, markSaved } = instruments;
   // #111：本页实例标识（区分多个导入页）
-  const [importRunId] = useState(createImportRunId);
+  // 区分同时打开的多个导入页
+  const [importRunId] = useState(createRandomId);
   const [addNotice, setAddNotice] = useState(null);
   const [rowFilter, setRowFilter] = useState('all');
   const [preview, setPreview] = useState(null);
@@ -186,8 +187,6 @@ function AccountImport({ account }) {
   const [loading, setLoading] = useState(false);
   // { text, code?, accounts? }
   const [error, setError] = useState(null);
-  const { data: stagedTransfers = [] } = useStagedTransfers();
-  const discardStaged = useDiscardStagedTransfer();
   const previewMutation = useImportPreview(account.id);
   // 输入修订号：任何使预览失效的变化（输入、选择、添加页保存通知）都递增。预览请求记下发起时的修订号，
   // 只有发起后没有新变化的那次预览才能清除失效与「待重新预览」标记；previewSeq 让过期的响应直接作废。
@@ -672,30 +671,7 @@ function AccountImport({ account }) {
         {error && <ImportError error={error} />}
       </Card>
 
-      {stagedTransfers.length > 0 && (
-        <Card bodyClassName="space-y-2 text-sm">
-          <h3 className={PANEL_TITLE}>暂存待配对的证券划转（{stagedTransfers.length}）</h3>
-          <p className="text-gray-500">先到的一端不进账本；导入另一端的报表时自动配对并共同确认。放弃后需重新提供该端的报表行。</p>
-          <ul className="divide-y">
-            {stagedTransfers.map(leg => (
-              <li key={leg.id} className="flex flex-wrap items-center justify-between gap-2 py-1">
-                <span>
-                  {leg.direction === 'out' ? '转出' : '转入'} {leg.symbol} × {leg.quantity} · {String(leg.date).slice(0, 10)}
-                  {' · '}{leg.sourceAccountAlias || '账户已不存在'}
-                  {leg.rowNumber ? ` · ${leg.fileName || ''} 第 ${leg.rowNumber} 行` : ''}
-                </span>
-                <Button variant="danger-link"
-                  onClick={async () => {
-                    try { await discardStaged.mutateAsync(leg.id); invalidate(); }
-                    catch (err) { showError(err, '放弃暂存失败'); }
-                  }}>
-                  放弃暂存
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
+      <StagedTransfers onDiscarded={invalidate} />
 
       {preview && (
         <>

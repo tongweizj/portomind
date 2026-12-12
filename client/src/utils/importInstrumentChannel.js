@@ -12,12 +12,6 @@ function parse(data) {
   return data && data.type === MESSAGE_TYPE && data.run && data.key ? data : null;
 }
 
-/** 生成本导入页实例的标识，用于区分同时打开的多个导入页。 */
-export function createImportRunId() {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-}
-
 /** 添加页保存成功后调用。 */
 export function notifyInstrumentSaved({ run, key, symbol, market, currency }) {
   const message = { type: MESSAGE_TYPE, run, key, symbol, market, currency };
