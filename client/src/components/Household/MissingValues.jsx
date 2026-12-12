@@ -7,12 +7,15 @@ const SYMBOL_REASONS = { PRICE_MISSING: '缺少最新价', LEDGER_INVALID: '流�
 
 const reasonOf = item => (item.code === 'FX_RATE_MISSING'
   ? `缺少 ${item.currency} 对人民币汇率`
-  : item.symbols.map(({ symbol, reason }) => `${symbol} ${SYMBOL_REASONS[reason] || reason}`).join('、'));
+  : [
+    ...item.symbols.map(({ symbol, reason }) => `${symbol} ${SYMBOL_REASONS[reason] || reason}`),
+    ...(item.cashMissing ? ['现金余额无法计算（有流水缺少现金金额）'] : []),
+  ].join('、'));
 
 export default function MissingValues({ missing }) {
   if (missing.length === 0) return null;
   return (
-    <Banner tone="warning" title="以下持仓未计入家庭总资产">
+    <Banner tone="warning" title="以下持仓与现金未计入家庭总资产">
       <ul className="list-disc pl-5">
         {missing.map(item => (
           <li key={`${item.accountId}-${item.currency}`}>

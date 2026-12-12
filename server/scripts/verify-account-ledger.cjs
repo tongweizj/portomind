@@ -21,7 +21,7 @@ const accounts = require('@portomind/shared/services/brokerageAccount.service');
 const transactions = require('@portomind/shared/services/transaction.service');
 const transactionImport = require('@portomind/shared/services/transactionImport');
 const { acquireAccountLock, withAccountLock } = require('@portomind/shared/services/transaction/accountLock');
-const { readAccountLedgers, replayAccount } = require('@portomind/shared/services/transaction/accountLedger');
+const { getAccountCash, readAccountLedgers, replayAccount } = require('@portomind/shared/services/transaction/accountLedger');
 
 const SYMBOL = 'SYNA.US';
 const VTI = { symbol: SYMBOL, assetType: 'etf', market: 'US', currency: 'USD', fee: 0 };
@@ -261,6 +261,19 @@ async function lockExcludes() {
   console.log('PASS 12 个并发持锁者任一时刻只有 1 个在锁内');
 }
 
+async function manualCash() {
+  const id = await newAccount();
+  const balance = async () => (await getAccountCash(id)).currencies.map(row => [row.currency, row.balance]);
+  const entry = await transactions.createAccountTransaction(id, { action: 'cash_in', currency: 'USD', amount: 1000, date: '2026-01-02' });
+  await transactions.createAccountTransaction(id, BUY);
+  assert.deepEqual(await balance(), [['USD', 0]]);
+  await transactions.updateAccountTransaction(id, String(entry._id), { action: 'cash_out', amount: 40, notes: '合成备注' });
+  assert.deepEqual(await balance(), [['USD', -1040]]);
+  await transactions.deleteAccountTransaction(id, String(entry._id));
+  assert.deepEqual(await balance(), [['USD', -1000]]);
+  console.log('PASS 手工入金 / 出金经真实模型校验：新增、改为出金、删除后现金余额随之变化');
+}
+
 async function main() {
   if (!process.env.VERIFY_MONGO_URI) throw new Error('VERIFY_MONGO_URI is required（一次性实例，勿指向业务库）');
   await mongoose.connect(process.env.VERIFY_MONGO_URI, { dbName: `portomind_ledger_verify_${process.pid}_${Date.now()}` });
@@ -269,7 +282,7 @@ async function main() {
     await Asset.create({ symbol: SYMBOL, name: '合成标的', type: 'etf', market: 'US', currency: 'USD', active: true });
     for (const scenario of [
       lockExcludes, concurrentOversell, crossProcessOversell, editVersusSell, writeVersusDelete,
-      oppositeTransferDeletes, crashedHolder, crashedImport, importVersusManual
+      oppositeTransferDeletes, crashedHolder, crashedImport, importVersusManual, manualCash
     ]) await scenario();
     assert.equal(await LedgerLock.countDocuments({}), 0, '全部锁已释放');
   } finally {

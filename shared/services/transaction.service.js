@@ -15,16 +15,64 @@ const { memberAccountIds } = require('./portfolio/members');
 const { withBatch } = require('./transactionImport/commit');
 const { finishDeletion, recoverImportBatch } = require('./transactionImport/recovery');
 const { businessError } = require('./transactionImport/common');
-// 手动录入只开放四类动作；税款 / 利息 / 划转 / 独立费用目前仅经导入写入（TASK-097）。
-const { MANUAL_ACTIONS: ACTIONS, PAIRED_ACTIONS, TRANSFER_ACTIONS } = require('../constants/transaction.constants');
+// 手动录入开放成交、分红与入金 / 出金；税款 / 利息 / 划转 / 独立费用目前仅经导入写入（TASK-097）。
+const { MANUAL_ACTIONS: ACTIONS, CASH_MOVEMENT_ACTIONS, PAIRED_ACTIONS, TRANSFER_ACTIONS } = require('../constants/transaction.constants');
+const { ASSET_CURRENCIES } = require('../constants/asset.constants');
 
 const WRITABLE_FIELDS = ['symbol', 'action', 'quantity', 'price', 'fee', 'date', 'notes'];
+// 入金 / 出金没有标的与成交字段
+const TRADE_ONLY_FIELDS = ['symbol', 'quantity', 'price', 'fee'];
 const TRANSACTION_SORT = { date: -1, _id: -1 };
 
-function normalizeInput(input, existing = {}) {
+const isCashMovement = action => CASH_MOVEMENT_ACTIONS.includes(action);
+
+function assertBody(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw businessError(400, 'INVALID_BODY', '请求内容格式无效');
   }
+}
+
+/** 本次写入的动作（提交值优先于原值） */
+function actionOf(input, existing = {}) {
+  return String((input.action !== undefined ? input.action : existing.action) || '').trim().toLowerCase();
+}
+
+/** 日期与备注：成交与入金 / 出金同一口径 */
+function normalizeDateAndNotes(data) {
+  data.date = data.date ? new Date(data.date) : new Date();
+  if (Number.isNaN(data.date.getTime())) {
+    throw businessError(400, 'INVALID_DATE', '日期无效');
+  }
+  if (data.notes !== undefined && typeof data.notes !== 'string') {
+    throw businessError(400, 'INVALID_NOTES', '备注须为文本');
+  }
+}
+
+/** 入金 / 出金：金额填正数，方向由动作决定，落库为带符号的现金金额。 */
+function normalizeCashInput(input, existing = {}) {
+  if (TRADE_ONLY_FIELDS.some(field => input[field] !== undefined && input[field] !== '')) {
+    throw businessError(400, 'INVALID_CASH_ENTRY', '入金 / 出金只填币种、金额、日期与备注，没有标的、份额、价格与费用');
+  }
+  const action = actionOf(input, existing);
+  const currency = String(input.currency ?? existing.currency ?? '').trim().toUpperCase();
+  const amount = Number(input.amount ?? (existing.cashAmount === undefined ? undefined : Math.abs(existing.cashAmount)));
+  if (!ASSET_CURRENCIES.includes(currency)) {
+    throw businessError(400, 'INVALID_CURRENCY', `币种须为以下之一：${ASSET_CURRENCIES.join('、')}`);
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw businessError(400, 'INVALID_AMOUNT', '金额必须大于 0');
+  }
+  const data = {
+    action, currency, cashCurrency: currency, cashAmount: action === 'cash_out' ? -amount : amount,
+    date: input.date ?? existing.date
+  };
+  const notes = input.notes ?? existing.notes;
+  if (notes !== undefined) data.notes = notes;
+  normalizeDateAndNotes(data);
+  return data;
+}
+
+function normalizeInput(input, existing = {}) {
   const data = {};
   for (const field of WRITABLE_FIELDS) {
     if (existing[field] !== undefined) data[field] = existing[field];
@@ -37,7 +85,6 @@ function normalizeInput(input, existing = {}) {
   data.quantity = Number(data.quantity);
   data.price = Number(data.price);
   data.fee = data.fee === undefined ? 0 : Number(data.fee);
-  data.date = data.date ? new Date(data.date) : new Date();
 
   if (!data.symbol) throw businessError(400, 'INVALID_SYMBOL', '请填写标的代码');
   if (!ACTIONS.includes(data.action)) {
@@ -52,12 +99,7 @@ function normalizeInput(input, existing = {}) {
   if (!Number.isFinite(data.fee) || data.fee < 0) {
     throw businessError(400, 'INVALID_FEE', '手续费不能为负数');
   }
-  if (Number.isNaN(data.date.getTime())) {
-    throw businessError(400, 'INVALID_DATE', '日期无效');
-  }
-  if (data.notes !== undefined && typeof data.notes !== 'string') {
-    throw businessError(400, 'INVALID_NOTES', '备注须为文本');
-  }
+  normalizeDateAndNotes(data);
   return data;
 }
 
@@ -137,12 +179,16 @@ async function getAccountTransaction(accountId, id) {
 async function createAccountTransaction(accountId, input) {
   const account = await requireAccount(accountId);
   assertOwnership(input, account._id);
-  const data = normalizeInput(input);
-  const transaction = { ...data, ...await assetSnapshot(data.symbol), sourceAccountId: account._id };
+  assertBody(input);
+  const cash = isCashMovement(actionOf(input));
+  const data = cash ? normalizeCashInput(input) : normalizeInput(input);
+  const snapshot = cash ? {} : await assetSnapshot(data.symbol);
+  const transaction = { ...data, ...snapshot, sourceAccountId: account._id };
   return withAccountLock([account._id], async (lock) => {
     // 锁内复核：等待期间账户可能已被删除
     await requireAccount(account._id);
-    await assertAccountLedger(account._id, { symbol: transaction.symbol, candidate: transaction });
+    // 入金 / 出金不改变持仓，没有账本可校验
+    if (!cash) await assertAccountLedger(account._id, { symbol: transaction.symbol, candidate: transaction });
     await lock.confirm();
     return (await Transaction.create(transaction)).toObject();
   });
@@ -198,9 +244,25 @@ async function updateAccountTransaction(accountId, id, input) {
   return withAccountLock([account._id], async (lock) => {
     const existing = await requireAccountTransaction(account._id, id);
     assertOwnership(input, account._id, existing);
-    // 导入专有与成对流水不可编辑（Human 决定 10）：只改一端会使两个账本对不上，应删除后重新录入
-    if (!ACTIONS.includes(existing.action)) {
+    // 导入专有与成对流水不可编辑（Human 决定 10）：只改一端会使两个账本对不上，应删除后重新录入。
+    // 导入写入的现金划入 / 划出是报表事实，同样只读。
+    const cash = isCashMovement(existing.action);
+    if (!ACTIONS.includes(existing.action) || (cash && existing.source?.kind === 'import')) {
       throw businessError(400, 'TRANSACTION_NOT_EDITABLE', '该类流水由导入或划转写入，不能编辑；可删除后重新录入');
+    }
+    assertBody(input);
+    const action = actionOf(input, existing);
+    if (ACTIONS.includes(action) && isCashMovement(action) !== cash) {
+      throw businessError(400, 'TRANSACTION_KIND_IMMUTABLE', '不能在成交与入金 / 出金之间改类型；请删除后重新录入');
+    }
+    if (cash) {
+      const next = normalizeCashInput(input, existing);
+      await lock.confirm();
+      const updated = await Transaction.findOneAndUpdate(
+        { _id: id, sourceAccountId: account._id }, { $set: next }, { new: true, runValidators: true, context: 'query' }
+      ).lean();
+      if (!updated) throw transactionNotFound();
+      return updated;
     }
     const data = normalizeInput(input, existing);
     const next = { ...data, ...await assetSnapshot(data.symbol) };

@@ -391,9 +391,11 @@ async function main() {
     ok(migrate('main', 'freeze', freeze), 0);
   });
 
+  let verifiedTotal;
   await scenario('迁移：一个账户承接全部旧流水、无来源一并归入、合并账户、资料待补、空组合与历史保留', async () => {
     const result = ok(migrate('main', 'apply', apply));
     assert.deepEqual(result.read('verification.json').checks.filter(item => !item.ok), []);
+    verifiedTotal = result.read('verification.json').familyTotals.find(item => item.currency === 'CNY 合计').amount;
     reference = await contents(main, { normalize: true });
     const accounts = await main.collection('sourceaccounts').find({}).toArray();
     assert.equal(accounts.length, 4, '4 个原账户 − 1 个被合并 + 1 个新建');
@@ -420,8 +422,11 @@ async function main() {
     assert.deepEqual(await quantityOf(P[2]), [['SYN.TO', 37]]);
     assert.deepEqual(await quantityOf(P[1]), [['VTX.US', 5.125]]);
     assert.deepEqual(await quantityOf(P[3]), []);
-    // 家庭 = 42 股 × 4 加元 × 5 + 5.125 × 100 美元 × 7
-    assert.equal((await app.call('GET', '/family/summary')).data.totalCny, 4427.5);
+    // 持仓：42 股 × 4 加元 × 5 + 5.125 × 100 美元 × 7 = 4427.5
+    // 现金：加元 −204.27（早期手工成交按份额 × 价格推算）× 5；美元 −348.91 × 7 → 合计 963.78
+    const { totalCny } = (await app.call('GET', '/family/summary')).data;
+    assert.equal(totalCny, 963.78);
+    assert.equal(verifiedTotal, totalCny, '迁移核对的家庭总额与界面一致');
     const account = (await app.call('GET', `/source-accounts/${pendingAccount}`)).data;
     assert.equal(account.profileStatus, 'pending');
     assert.match(account.alias, /^券商账户 \d{4}$/);
