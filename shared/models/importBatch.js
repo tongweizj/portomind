@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { ledgerWriteGuard } = require('./ledgerWriteGuard');
 
 // 账本批次（TASK-094）：应用层整批提交的预写日志（单机 MongoDB 无多文档事务）。
 // TASK-121 起除导入外也记录账户划转与成对删除；三类共用同一套写入、翻转与崩溃恢复（transactionImport/commit.js、recovery.js）。
@@ -53,5 +54,7 @@ ImportBatchSchema.index(
 ImportBatchSchema.index({ deletes: 1 }, { partialFilterExpression: { deletes: { $exists: true } } });
 ImportBatchSchema.index({ portfolioId: 1, createdAt: -1 });
 ImportBatchSchema.index({ sourceAccountId: 1, status: 1 });
+
+ImportBatchSchema.plugin(ledgerWriteGuard, { duringDrain: true });
 
 module.exports = mongoose.model('ImportBatch', ImportBatchSchema);

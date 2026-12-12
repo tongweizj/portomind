@@ -1,5 +1,6 @@
 // models/Portfolio.js
 const mongoose = require('mongoose');
+const { ledgerWriteGuard } = require('./ledgerWriteGuard');
 
 
 // —— 新增：再平衡阈值子文档 —— //
@@ -79,5 +80,7 @@ const PortfolioSchema = new mongoose.Schema({
     default: Date.now
   }
 });
+
+PortfolioSchema.plugin(ledgerWriteGuard);
 
 module.exports = mongoose.model('Portfolio', PortfolioSchema);
