@@ -329,6 +329,14 @@ node server/scripts/verify-account-audit.cjs
 
 核验命令本身的用法见 [存量账户核验操作说明](./ACCOUNT_AUDIT.md)。
 
+账本迁移、写入冻结、中断续跑与回退的端到端验证（#123；同样自启一次性 `mongod`，另需本机有 `mongodump` / `mongorestore`）：
+
+```bash
+npm run verify:ledger-migration --workspace server
+```
+
+迁移命令本身的用法见 [账本迁移操作说明](./LEDGER_MIGRATION.md)。
+
 券商账户唯一索引、并发新建 / 补齐与删除规则的真实 MongoDB 验证（TASK-117；不读取 `.env`，须显式指向一次性实例，数据写入随机命名的临时库并在结束时删除）：
 
 ```bash
@@ -417,6 +425,7 @@ VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-portfolio-
 | 前端产物 | `client/dist/` | 静态构建产物，可随时重新构建，不必备份 |
 
 迁移服务器时直接拷贝数据库即可；前端重新 `npm run --workspace client build` 生成。
+从「按组合入账」的旧版升级时，须先迁移账本再启动新版 `cron-worker`，见 [账本迁移操作说明](./LEDGER_MIGRATION.md)。
 恢复后按 §6.2 检查 `cron-worker` 调度启动日志。
 
 ---

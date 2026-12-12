@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { ledgerWriteGuard } = require('./ledgerWriteGuard');
 const { SOURCE_BROKERS } = require('../constants/import.constants');
 
 // 券商账户（TASK-094 建立的来源账户，TASK-117 起作为账本的账户身份）。
@@ -27,5 +28,7 @@ SourceAccountSchema.index(
   }
 );
 SourceAccountSchema.index({ portfolioId: 1 });
+
+SourceAccountSchema.plugin(ledgerWriteGuard);
 
 module.exports = mongoose.model('SourceAccount', SourceAccountSchema);

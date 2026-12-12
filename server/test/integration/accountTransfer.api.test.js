@@ -14,6 +14,7 @@ const marketData = require('@portomind/shared/services/marketData.service');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
 const { installImportWorld } = require('../helpers/importWorld');
 const { completeAccount, importPath, commitBody } = require('../helpers/accountImport');
+const LedgerWriteBoundary = require('@portomind/shared/models/ledgerWriteBoundary');
 
 const PORTFOLIO_A = '64b000000000000000000a01';
 const PORTFOLIO_B = '64b000000000000000000a02';
@@ -455,4 +456,39 @@ test('直接划转前已有相同的暂存端：预览给出提示，避免之�
   // 反方向的划转与它无关
   world.transactions.push(buy(B));
   assert.deepEqual((await prepared(B, A)).preview.warnings, []);
+});
+
+// ── 迁移写入边界（TASK-123） ──
+
+function setBoundary(t, state) {
+  const boundary = { state };
+  t.mock.method(LedgerWriteBoundary, 'findById', () => ({ lean: async () => ({ _id: 'ledger', ...boundary }) }));
+  return boundary;
+}
+
+test('迁移冻结期间：可以核对划转，但确认返回 423 且两端都不写入；放行后同一请求照常入账', async (t) => {
+  const world = freshWorld(t, [buy(A)]);
+  const boundary = setBoundary(t, 'frozen');
+  const { request } = await prepared(A, C);
+  const refused = await confirmTransfer(A, request);
+  assert.equal(refused.status, 423);
+  assert.equal(refused.body.code, 'LEDGER_WRITE_FROZEN');
+  assert.deepEqual([legsIn(world).length, world.importBatches.length, world.ledgerLocks.length], [0, 0, 0]);
+
+  boundary.state = 'draining';
+  assert.equal((await confirmTransfer(A, request)).status, 423, '收尾阶段不接受新的划转');
+  boundary.state = 'open';
+  assert.equal((await confirmTransfer(A, request)).status, 201);
+  assert.equal(legsIn(world).length, 2);
+});
+
+test('迁移冻结期间：删除划转的一端返回 423，两端都保留', async (t) => {
+  const world = freshWorld(t, [buy(A)]);
+  const { result } = await transfer(A, C);
+  setBoundary(t, 'frozen');
+  const refused = await call('DELETE', `/api/source-accounts/${C}/transactions/${result.transactions[1]._id}`);
+  assert.equal(refused.status, 423);
+  assert.equal(refused.body.code, 'LEDGER_WRITE_FROZEN');
+  assert.equal(legsIn(world).length, 2);
+  assert.equal(world.importBatches.filter(batch => batch.kind === 'deletion').length, 0);
 });
