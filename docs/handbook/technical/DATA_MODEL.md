@@ -139,14 +139,14 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `symbol` | String，trim，**uppercase**；持仓类动作（`buy`/`sell`/`div_reinvest`/`split`）required，现金类可空（利息、划转、独立费用） |
 | `market` | String，enum 同 Asset.market；持仓类动作或有标的时 required |
 | `currency` | String，required，enum 同 Asset.currency。有标的为资产币种快照；无标的的现金流水为现金币种 |
-| `action` | String，required，enum 见 `shared/constants/transaction.constants.js`：持仓类 `buy`/`sell`/`div_reinvest`/`split`/`transfer_out`/`transfer_in`（`split` 拆股，TASK-098；`transfer_*` 证券划转两端，TASK-099；均仅经流水导入写入）；现金类 `div_cash`/`tax`/`interest`/`cash_in`/`cash_out`/`fee`（TASK-097）、`fx`（TASK-101 换汇，每端一条，两端同 `pairGroupId`）；后五类及无数量的分红目前仅经导入写入 |
+| `action` | String，required，enum 见 `shared/constants/transaction.constants.js`：持仓类 `buy`/`sell`/`div_reinvest`/`split`/`transfer_out`/`transfer_in`（`split` 拆股，TASK-098；`transfer_*` 证券划转两端，TASK-099；`split` 仅经流水导入写入，`transfer_*` 经导入或账户内「证券划转」写入，TASK-121）；现金类 `div_cash`/`tax`/`interest`/`cash_in`/`cash_out`/`fee`（TASK-097）、`fx`（TASK-101 换汇，每端一条，两端同 `pairGroupId`）；现金类与 `fx` 及无数量的分红目前仅经导入写入 |
 | `quantity` | Number，> 0（`split`：带符号份额变动，拆股为正、合股为负，非零）；持仓类动作 required，现金类可空 |
 | `price` | Number，`min: Number.EPSILON`（> 0）；持仓类动作 required（`split` 除外，拆股不记单价），现金类可空 |
 | `splitRatio` | Number，可选，> 0（TASK-098）：拆股比例 = 新份额 / 旧份额（1 拆 2 为 2，10 合 1 为 0.1）；已知时重放核对 `拆股前份额 ×(splitRatio−1) = quantity` |
 | `fee` | Number，= `0`，min 0。买入计入成本、卖出从净得扣除 |
 | `date` | Date，required，= now。**业务日期**，决定持仓重放的顺序。重放顺序 `(当地交易日, orderRank, date, 导入批次, sequence, _id)`（当地交易日：带时刻流水按其 `timeZone`（缺省 `MARKET_TIMEZONE`）取日历日，仅日期流水取存储的 UTC 日期；`positionCalculator.localTradeDay`）（`positionCalculator.compareTransactions`，预览 / 确认后重放 / 编辑共用；同一时刻手动流水在导入流水之前，字符串按码位比较） |
 | `notes` | String，trim，≤500 |
-| `source` | 子文档，可选：`{kind:'import', format:'standard'\|'wealthsimple'\|'questrade', fileName, rowNumber, rowNumberKind:'original'\|'file', externalId(券商原成交编号，无则 null，从不合成), importBatchId, rawHash}` |
+| `source` | 子文档，可选：`{kind:'import', format:'standard'\|'wealthsimple'\|'questrade', fileName, rowNumber, rowNumberKind:'original'\|'file', externalId(券商原成交编号，无则 null，从不合成), importBatchId, rawHash}`；账户内直接发起的划转为 `{kind:'manual', importBatchId}`（TASK-121） |
 | `dateKind` | `datetime`（保留明确时刻，含午夜）/ `date`（仅日期，存当日 UTC 零点，同手动录入）；手动录入为空 |
 | `timeZone` / `timeZoneSource` | 成交时刻所用 IANA 时区；来源 `report`（报表自带）/ `user`（报表有时间无时区，用户确认北京或多伦多，TASK-096）。仅日期精度不记录 |
 | `settlementDate` / `settlementStatus` | 券商结算日（独立于成交日）；`known` / `unknown`（报表未提供，`settlementDate` 留空，不以成交日代替） |
@@ -164,7 +164,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 - 索引：`{sourceAccountId: 1, date: -1, _id: -1}`（账户内倒序列表）、`{sourceAccountId: 1, symbol: 1, date: 1, _id: 1}`（账户内单标的重放）（TASK-118）；`{portfolioId: 1, date: -1, _id: -1}`（组合内倒序列表）、`{portfolioId: 1, symbol: 1, date: 1, _id: 1}`（组合内单标的重放）；TASK-094 新增部分索引 `{sourceAccountId, source.externalId}`（**非唯一**：判重在业务层按账户进行）、`{sourceAccountId, source.rawHash}`、`{source.importBatchId}`。
 - **无唯一索引**：允许同一 `(portfolioId, symbol, date, action, quantity, price)` 重复落库。CSV 导入的幂等**不靠数据库约束**，靠业务层判重（当前实现有缺陷，见 §5.2）。
 - `action` 语义：`div_reinvest` 转增持仓且成本含费；现金类（`div_cash`/`tax`/`interest`/`cash_in`/`cash_out`/`fee`/`fx`）不进持仓、不参与超卖重放，持仓计算直接跳过（现金余额核对见后续工单）。
-- 划转语义（TASK-099）：`transfer_out` 按转出前均价减记数量与成本、不产生已实现盈亏、不得超过当时持仓；`transfer_in` 按 `carryCost` 增加数量与成本（缺 `carryCost` 报 `INVALID_CARRY_COST`，不猜成本）。划转流水不可编辑（`400 TRANSACTION_NOT_EDITABLE`，界面只对 `MANUAL_ACTIONS` 显示「编辑」，Human 决定 10）；删除划转或换汇的一端时，同一次导入确认写入的同组号另一端一并删除（可跨账户，两端账户同时持锁并各自校验），不留单边。
+- 划转语义（TASK-099）：`transfer_out` 按转出前均价减记数量与成本、不产生已实现盈亏、不得超过当时持仓；`transfer_in` 按 `carryCost` 增加数量与成本（缺 `carryCost` 报 `INVALID_CARRY_COST`，不猜成本）。划转流水不可编辑（`400 TRANSACTION_NOT_EDITABLE`，界面只对 `MANUAL_ACTIONS` 显示「编辑」，Human 决定 10）；删除划转或换汇的一端时，同批写入的同组号另一端一并删除（可跨账户，两端账户同时持锁并各自校验），不留单边。
 - `split` 语义（TASK-098）：份额按 `quantity` 变动、总成本与已实现盈亏不变、单位成本按新份额重算；拆股前须有持仓（否则重放报 `SPLIT_NO_POSITION`），比例与份额变动冲突或拆后份额不为正报 `SPLIT_RATIO_CONFLICT`（均为 `400`，删除 / 编辑使之后拆股失去依据的流水同样被拒）。
 
 ### 4.4 Price（`shared/models/price.js`）
@@ -371,9 +371,15 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 
 ### 4.14 ImportBatch（`shared/models/importBatch.js`，TASK-094）
 
+账本批次的预写日志。TASK-121 起除导入外，也记录账户划转与成对删除，三类共用同一套写入与恢复。
+
 | 字段 | 定义 |
 |---|---|
-| `sourceAccountId` | 目标券商账户 |
+| `kind` | `import`（缺省）/ `transfer` 账户内直接划转 / `deletion` 成对删除 |
+| `sourceAccountId` | 目标券商账户（划转为转出方） |
+| `accountIds` | 本批写入前锁定的全部账户 |
+| `requestKey` / `requestHash` | 仅 `transfer`：`<转出账户>:<requestId>` 与请求内容摘要，保证同一请求只入账一次；回滚时清除 `requestKey`，允许原样重试 |
+| `deletes` | 仅 `deletion`：要一起删除的流水。日志落库即已决定删除，中断后只向前补完 |
 | `portfolioId` / `lockKey` / `parentBatchId` | 历史字段：TASK-119 之前按组合加锁时写入，现行代码不再写入；回收旧批次时清除 `lockKey` |
 | `status` | `committing` → `committed` 或 `rolled_back` |
 | `previewToken` / `ledgerFingerprint` | 本次确认核对过的预览凭据 |
@@ -381,9 +387,9 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `counts` / `updates` / `error` | 当次结果计数；更新类处置（TASK-095）改写前的原值 `[{transactionId, before, unset}]`（先写后改，回滚 / 崩溃回收时恢复）；失败原因 |
 
 - 互斥只靠账户锁（§4.16）：一次确认同时持有本账户与全部划转对端账户的锁，期间其他导入、手工写入与删除账户返回 `409 IMPORT_IN_PROGRESS`；取得锁后先回收所涉账户遗留的 `committing` 批次，再写入。
-- 索引：`{sourceAccountId, status}`（查找遗留批次）；`{lockKey}` 部分唯一索引为历史保留。
+- 索引：`{sourceAccountId, status}`（查找遗留批次）；`{requestKey}` 部分唯一索引（划转幂等）；`{deletes}` 部分索引（识别重复删除）；`{lockKey}` 部分唯一索引为历史保留。
 - 整批写入：新行先以 `status:'pending'` 写入，单语句翻转为 `committed`；失败即删除本批 pending 行、按 `updates` 恢复旧流水并标 `rolled_back`；进程崩溃留下的批次由下一个取得账户锁的写入者回收（未翻转则回滚，已翻转则补完）。单机 MongoDB 无多文档事务，故采用应用层方案。
-- 跨账户划转（TASK-099）：两端流水同属一次翻转，不会单边可见。
+- 跨账户划转（TASK-099）：两端流水同属一次翻转，进程崩溃不会单边可见。mongod 在翻转或成对删除的语句执行途中崩溃时，可能暂时只剩一端可见；租约到期（最多 60 秒）后，任一账户的下一次写入或重试会补完（TASK-121）。此外，与全部账本写入相同，mongod 崩溃前约 100ms 内已应答的写入可能尚未落盘而整笔丢失（两端一起丢失，不会只丢一端）。
 
 ### 4.15 TransferLeg（`shared/models/transferLeg.js`，TASK-099）
 
@@ -391,7 +397,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 
 | 字段 | 定义 |
 |---|---|
-| `sourceAccountId` | 该端所在的券商账户；`portfolioId` 仅见于 TASK-119 之前的记录 |
+| `sourceAccountId` | 该端所在的券商账户；`portfolioId` 仅见于 TASK-119 之前的记录。没有 `sourceAccountId` 的旧记录仍列出但不参与配对，补上账户后恢复（TASK-121） |
 | `direction` | `out` / `in` |
 | `symbol` / `assetType` / `market` / `currency` | 资产快照（ADR-003 存储代码，资产原币种） |
 | `mappedFrom` | 经代码映射（`symbolMap`，TASK-102）前的报表代码，可选；后到一端据此判断是否同一证券 |
