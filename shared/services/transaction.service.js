@@ -23,7 +23,7 @@ const TRANSACTION_SORT = { date: -1, _id: -1 };
 
 function normalizeInput(input, existing = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw businessError(400, 'INVALID_BODY', 'request body must be an object');
+    throw businessError(400, 'INVALID_BODY', '请求内容格式无效');
   }
   const data = {};
   for (const field of WRITABLE_FIELDS) {
@@ -39,24 +39,24 @@ function normalizeInput(input, existing = {}) {
   data.fee = data.fee === undefined ? 0 : Number(data.fee);
   data.date = data.date ? new Date(data.date) : new Date();
 
-  if (!data.symbol) throw businessError(400, 'INVALID_SYMBOL', 'symbol is required');
+  if (!data.symbol) throw businessError(400, 'INVALID_SYMBOL', '请填写标的代码');
   if (!ACTIONS.includes(data.action)) {
-    throw businessError(400, 'INVALID_ACTION', `action must be one of: ${ACTIONS.join(', ')}`);
+    throw businessError(400, 'INVALID_ACTION', `流水类型须为以下之一：${ACTIONS.join('、')}`);
   }
   if (!Number.isFinite(data.quantity) || data.quantity <= 0) {
-    throw businessError(400, 'INVALID_QUANTITY', 'quantity must be greater than zero');
+    throw businessError(400, 'INVALID_QUANTITY', '数量必须大于 0');
   }
   if (!Number.isFinite(data.price) || data.price <= 0) {
-    throw businessError(400, 'INVALID_PRICE', 'price must be greater than zero');
+    throw businessError(400, 'INVALID_PRICE', '单价必须大于 0');
   }
   if (!Number.isFinite(data.fee) || data.fee < 0) {
-    throw businessError(400, 'INVALID_FEE', 'fee must be a non-negative number');
+    throw businessError(400, 'INVALID_FEE', '手续费不能为负数');
   }
   if (Number.isNaN(data.date.getTime())) {
-    throw businessError(400, 'INVALID_DATE', 'date must be a valid date');
+    throw businessError(400, 'INVALID_DATE', '日期无效');
   }
   if (data.notes !== undefined && typeof data.notes !== 'string') {
-    throw businessError(400, 'INVALID_NOTES', 'notes must be a string');
+    throw businessError(400, 'INVALID_NOTES', '备注须为文本');
   }
   return data;
 }
@@ -64,8 +64,8 @@ function normalizeInput(input, existing = {}) {
 /** 标的须存在且启用；返回写入流水的资产快照。 */
 async function assetSnapshot(symbol) {
   const asset = await Asset.findOne({ symbol });
-  if (!asset) throw businessError(404, 'ASSET_NOT_FOUND', `Asset ${symbol} not found`);
-  if (!asset.active) throw businessError(400, 'ASSET_INACTIVE', `Asset ${symbol} is inactive`);
+  if (!asset) throw businessError(404, 'ASSET_NOT_FOUND', `标的 ${symbol} 不存在`);
+  if (!asset.active) throw businessError(400, 'ASSET_INACTIVE', `标的 ${symbol} 已停用`);
   return { assetType: asset.type, market: asset.market, currency: asset.currency };
 }
 

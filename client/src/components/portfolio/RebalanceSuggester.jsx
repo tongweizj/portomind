@@ -14,7 +14,6 @@ import {
   markAdjusted
 } from '../../services/rebalance.service';
 import { RebalanceTabContext } from './rebalanceTabContext';
-import { isSuperseded } from '../../utils/rebalanceDisplay';
 import { DataTable } from '../DataTable';
 import { TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { lastRebalanceDateStr } from '../../utils/priceDisplay';
@@ -55,7 +54,7 @@ export default function RebalanceSuggester() {
     Promise.all([getHistory(id, { page: 1, pageSize: 20 }), getActualRatios(id)])
       .then(([history, ratios]) => {
         if (!active) return;
-        const pending = history.data.find(record => record.status === 'PENDING' && !isSuperseded(record, history.data));
+        const pending = history.data.find(record => record.status === 'PENDING' && !record.superseded);
         if (pending) {
           setRecordId(pending._id);
           setSuggestions(pending.suggestions || []);
