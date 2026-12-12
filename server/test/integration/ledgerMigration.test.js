@@ -10,6 +10,13 @@ const { locateDrift } = require('@portomind/shared/services/ledgerMigration/drif
 const { reconcile } = require('@portomind/shared/services/ledgerMigration/reconcile');
 const { planRollback } = require('@portomind/shared/services/ledgerMigration/rollbackPlan');
 const { PROTECTED_COLLECTIONS } = require('@portomind/shared/services/ledgerMigration/boundary');
+const { computeFamilySummary } = require('@portomind/shared/services/familySummary.service');
+const fxRateService = require('@portomind/shared/services/fxRate.service');
+const marketData = require('@portomind/shared/services/marketData.service');
+const Portfolio = require('@portomind/shared/models/portfolio');
+const RebalanceRecord = require('@portomind/shared/models/rebalanceRecord');
+const SourceAccount = require('@portomind/shared/models/sourceAccount');
+const Transaction = require('@portomind/shared/models/transaction');
 const { isProfilePending, displayName } = require('@portomind/shared/services/brokerageAccount.service');
 const { P, A, T, B, L, portfolio, account, tx, world, fakeDb } = require('../helpers/auditWorld');
 
@@ -125,11 +132,12 @@ test('核对：正确的迁移全部通过，预期取自原账本与映射', as
   const { data, mapping, migrated } = await audited(PARTS, merge);
   const result = reconcile({ mapping, baseline: data, actual: migrated, valuation });
   assert.deepEqual(failed(result), []);
-  // 手算：账户 1 买入 2 份、转出 1 份；家庭共 1 + 1 + (3 + 1) = 6 份 × 2 加元 × 汇率 5
+  // 手算：账户 1 买入 2 份、转出 1 份；家庭共 1 + 1 + (3 + 1) = 6 份 × 2 加元 × 汇率 5 = 60；
+  // 6 笔早期手工买入没有现金金额，按 份额 × 价格 推算现金 −6 加元（划转无现金效果）：(12 − 6) × 5 = 30
   assert.deepEqual(result.issues, []);
   const own = result.positions.find(item => item.key === `${A(1)}|SYN.TO|CAD`);
   assert.equal(own.quantity, 1);
-  assert.equal(result.familyTotals.find(item => item.currency === 'CNY 合计').amount, 60);
+  assert.equal(result.familyTotals.find(item => item.currency === 'CNY 合计').amount, 30);
   assert.deepEqual(result.comparablePortfolioIds, [P(1), P(2)]);
   assert.deepEqual(result.changedPortfolioIds, [P(3), P(4)]);
 });
@@ -152,6 +160,36 @@ test('核对能发现每一类错误迁移', async () => {
   assert.ok(broken(actual => { actual.sourceAccounts.find(doc => doc._id === A(1)).portfolioId = null; }).includes('ACCOUNTS'));
   assert.deepEqual(broken(actual => { actual.portfolios[4] = { ...actual.portfolios[4], targets: [] }; }), ['PORTFOLIOS']);
   assert.deepEqual(broken(actual => { actual.transferLegs[0] = { ...actual.transferLegs[0], status: 'committed' }; }), ['TRANSFER_LEGS']);
+});
+
+test('核对的家庭总额与家庭总览一致（持仓市值 + 现金，含负现金与缺现金金额）', async (t) => {
+  const cash = (n, portfolioN, extra) => tx(n, portfolioN, null, { symbol: undefined, quantity: undefined, price: undefined, ...extra });
+  const { data, mapping, migrated } = await audited({
+    portfolios: [portfolio(1), portfolio(2)],
+    transactions: [tx(1, 1, null), cash(2, 1, { action: 'cash_in', cashAmount: 10, cashCurrency: 'CAD' }), tx(3, 2, null, { price: 7 })]
+  });
+  const reads = docs => ({ sort: () => reads(docs), limit: () => reads(docs), lean: async () => docs });
+  t.mock.method(Portfolio, 'find', () => reads(migrated.portfolios));
+  t.mock.method(SourceAccount, 'find', () => reads(migrated.sourceAccounts));
+  t.mock.method(Transaction, 'find', filter => reads(filter.sourceAccountId ? migrated.transactions : []));
+  t.mock.method(RebalanceRecord, 'find', () => reads([]));
+  t.mock.method(fxRateService, 'getLatestRates', async () => valuation.rates);
+  t.mock.method(marketData, 'getLatestPrices', async () => valuation.latestPrices);
+  const agrees = async (changed) => {
+    const result = reconcile({ mapping, baseline: data, actual: migrated, valuation });
+    const shown = await computeFamilySummary({ now: later });
+    assert.equal(result.familyTotals.find(item => item.currency === 'CNY 合计').amount, shown.totalCny, changed);
+    return shown;
+  };
+  // 账户一：市值 2 + 现金 (10 − 1) = 11；账户二：市值 2 − 7 = −5；(11 − 5) × 5
+  const shown = await agrees('含负现金');
+  assert.equal(shown.totalCny, 30);
+  assert.deepEqual(shown.negativeCash.map(item => item.amount), [-7]);
+
+  const unknown = cash(4, 2, { action: 'interest' });
+  data.transactions.push(unknown);
+  migrated.transactions.push({ ...unknown, sourceAccountId: accountOf(migrated, T(3)) });
+  assert.equal((await agrees('缺现金金额')).totalCny, 55);
 });
 
 test('缺价与缺汇率列为缺项，不按 0 计入家庭总额', async () => {
