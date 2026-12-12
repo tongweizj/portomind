@@ -269,8 +269,8 @@ test('两个账户的持仓、现金、统计与流水：按户重放后相加�
 
   const read = await overview(A);
   assert.deepEqual(read.totals, [
-    { currency: 'CAD', remainingCost: 250, marketValue: 300, unrealizedPnl: 50, realizedPnl: 0 },
-    { currency: 'USD', remainingCost: 2500, marketValue: 1800, unrealizedPnl: -700, realizedPnl: 250 }
+    { currency: 'CAD', remainingCost: 250, marketValue: 300, unrealizedPnl: 50, unrealizedPct: 20, realizedPnl: 0 },
+    { currency: 'USD', remainingCost: 2500, marketValue: 1800, unrealizedPnl: -700, unrealizedPct: -28, realizedPnl: 250 }
   ]);
   assert.deepEqual(read.cash.currencies.map(item => [item.currency, item.balance]), [['CAD', -250], ['USD', -2250]]);
 

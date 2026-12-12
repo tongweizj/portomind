@@ -198,6 +198,20 @@ test('无效请求：一律拒绝且不写入', async (t) => {
 
 // ── 重试与并发 ──
 
+test('确认已入账但页面没收到结果：带同一 requestId 重新核对时认出已入账，不再当作新划转', async (t) => {
+  const world = freshWorld(t, [buy(A, { quantity: 4 })]);
+  const { request, result } = await transfer(A, B);
+  const { previewToken, ...input } = request;
+  // 份额已经转完：不认请求号的话这里只会报份额不足
+  const again = await previewTransfer(A, input);
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  assert.equal(again.body.data.alreadyRecorded.id, result.id);
+  assert.equal(again.body.data.previewToken, undefined);
+  const changed = await previewTransfer(A, { ...input, quantity: 1 });
+  assert.deepEqual([changed.status, changed.body.code], [409, 'REQUEST_ID_REUSED']);
+  assert.equal(legsIn(world).length, 2);
+});
+
 test('重复提交同一请求：返回首次结果，不再写入；同一请求号换了内容则拒绝', async (t) => {
   const world = freshWorld(t, [buy(A)]);
   const { request, result } = await transfer(A, B);
