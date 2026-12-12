@@ -21,7 +21,7 @@ function formatBucket([currency, value]) {
     : `${symbol}${value.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`;
 }
 
-// 上次再平衡日期由共享 `lastRebalanceDateStr` 统一格式化（UTC 日期，TASK-066 F-01），
+// 上次再平衡日期由共享 `lastRebalanceDateStr` 统一格式化（本地时区，各处同口径），
 // 与健康表同源；无值显示「从未」。
 
 function DriftBadge({ drift }) {

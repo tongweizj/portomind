@@ -14,11 +14,20 @@ import {
   markAdjusted
 } from '../../services/rebalance.service';
 import { RebalanceTabContext } from './rebalanceTabContext';
+import { isSuperseded } from '../../utils/rebalanceDisplay';
 import { DataTable } from '../DataTable';
 import { TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { lastRebalanceDateStr } from '../../utils/priceDisplay';
 import PortfolioAccountGuide from '../brokerageAccount/PortfolioAccountGuide';
 import { Banner, Button, Card, Input } from '../ui';
+
+// 这些情况下占比算不出来，不能说成「不需要再平衡」
+const VALUATION_GAPS = {
+  MISSING_MARKET_PRICE: '有持仓缺少最新价，无法判断偏离',
+  SYMBOL_CURRENCY_CONFLICT: '同一标的有两个币种的持仓，无法判断偏离',
+};
+
+const percentText = value => (value == null ? '—' : `${Number(value).toFixed(2)}%`);
 
 export default function RebalanceSuggester() {
   const { id } = useParams();
@@ -46,7 +55,7 @@ export default function RebalanceSuggester() {
     Promise.all([getHistory(id, { page: 1, pageSize: 20 }), getActualRatios(id)])
       .then(([history, ratios]) => {
         if (!active) return;
-        const pending = history.data.find(record => record.status === 'PENDING');
+        const pending = history.data.find(record => record.status === 'PENDING' && !isSuperseded(record, history.data));
         if (pending) {
           setRecordId(pending._id);
           setSuggestions(pending.suggestions || []);
@@ -77,9 +86,11 @@ export default function RebalanceSuggester() {
     const result = await checkRebalance(id);
     const thresholds = result.triggeredThresholds?.join('、');
     setThresholdDetails(result.details || []);
-    setCheckMessage(result.needsRebalance
+    const gap = VALUATION_GAPS[result.reasons?.find(reason => reason in VALUATION_GAPS)];
+    const verdict = result.needsRebalance
       ? `需要再平衡${thresholds ? `：${thresholds}` : ''}`
-      : '当前不需要再平衡');
+      : gap ? '' : '当前不需要再平衡';
+    setCheckMessage([verdict, gap].filter(Boolean).join('。'));
   });
 
   const handleSuggest = () => run('suggest', async () => {
@@ -104,7 +115,7 @@ export default function RebalanceSuggester() {
   if (initialLoading) return <LoadingState />;
   if (loadError) return <ErrorState />;
 
-  const chartCurrent = actualRatios.map(item => ({ name: `${item.symbol} (${item.currency})`, value: item.ratio }));
+  const chartCurrent = actualRatios.filter(item => item.ratio != null).map(item => ({ name: `${item.symbol} (${item.currency})`, value: item.ratio }));
   const chartPost = suggestions.map(item => ({ name: item.symbol, value: item.postRebalanceRatio }));
 
   return (
@@ -168,14 +179,17 @@ export default function RebalanceSuggester() {
           columns={[
             { key: 'symbol', title: '资产' },
             { key: 'targetRatio', title: '目标比例', align: 'right', render: d => `${Number(d.targetRatio).toFixed(2)}%` },
-            { key: 'currentRatio', title: '当前比例', align: 'right', render: d => `${Number(d.currentRatio).toFixed(2)}%` },
-            { key: 'absoluteDeviation', title: '绝对偏离', align: 'right', render: d => (d.absoluteDeviation == null ? '-' : `${Number(d.absoluteDeviation).toFixed(2)}%`) },
-            { key: 'relativeDeviation', title: '相对偏离', align: 'right', render: d => (d.relativeDeviation == null ? '-' : `${Number(d.relativeDeviation).toFixed(2)}%`) },
+            { key: 'currentRatio', title: '当前比例', align: 'right', render: d => percentText(d.currentRatio) },
+            { key: 'absoluteDeviation', title: '绝对偏离', align: 'right', render: d => percentText(d.absoluteDeviation) },
+            { key: 'relativeDeviation', title: '相对偏离', align: 'right', render: d => percentText(d.relativeDeviation) },
             { key: 'triggered', title: '触发项', render: d => d.triggeredThresholds?.join('、') || '-' },
           ]}
         />
       )}
 
+      {actualRatios.some(item => item.ratio == null) && (
+        <Banner tone="warning">有持仓缺少市值，所在币种的当前占比不给出（图中不显示）。</Banner>
+      )}
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="lg:col-span-2">
           {suggestions.length === 0 ? <EmptyState /> : (
