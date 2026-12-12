@@ -32,7 +32,7 @@ function applySplit(position, delta, splitRatio, transactionDate) {
   if (splitRatio !== undefined && splitRatio !== null && splitRatio !== '') {
     const ratio = Number(splitRatio);
     if (!Number.isFinite(ratio) || ratio <= 0) {
-      throw calculationError('INVALID_SPLIT_RATIO', `Invalid split ratio for ${position.symbol}`);
+      throw calculationError('INVALID_SPLIT_RATIO', `${position.symbol} 的拆股比例无效`);
     }
     const expected = position.quantity * (ratio - 1);
     if (Math.abs(expected - delta) > SPLIT_TOLERANCE * Math.max(1, Math.abs(expected))) {
@@ -44,6 +44,9 @@ function applySplit(position, delta, splitRatio, transactionDate) {
   }
   position.quantity = after;
 }
+
+/** 提示文案中的份额：去掉浮点尾数。 */
+const shares = value => Number(value.toFixed(6));
 
 function orderNumber(value, fallback) {
   const number = Number(value);
@@ -144,7 +147,7 @@ function latestPriceFor(latestPrices, symbol) {
  */
 function replayLedger(transactions, options = {}) {
   if (!Array.isArray(transactions)) {
-    throw calculationError('INVALID_TRANSACTIONS', 'transactions must be an array');
+    throw calculationError('INVALID_TRANSACTIONS', '流水列表格式无效');
   }
 
   const positions = new Map();
@@ -159,28 +162,28 @@ function replayLedger(transactions, options = {}) {
     const fee = Number(transaction.fee) || 0;
     const transactionDate = new Date(transaction.date);
 
-    if (!symbol) throw calculationError('INVALID_SYMBOL', 'transaction symbol is required');
+    if (!symbol) throw calculationError('INVALID_SYMBOL', '流水缺少标的代码');
     if (!TRANSACTION_ACTIONS.includes(action)) {
-      throw calculationError('INVALID_ACTION', `Invalid transaction action for ${symbol}`);
+      throw calculationError('INVALID_ACTION', `${symbol} 的流水类型无效`);
     }
     const isSplit = action === 'split';
     if (!Number.isFinite(quantity) || (isSplit ? Math.abs(quantity) < EPSILON : quantity <= 0)) {
-      throw calculationError('INVALID_QUANTITY', `Invalid transaction quantity for ${symbol}`);
+      throw calculationError('INVALID_QUANTITY', `${symbol} 的流水数量无效`);
     }
     const carryCost = Number(transaction.carryCost);
     if (action === 'transfer_in' && (transaction.carryCost === null || transaction.carryCost === undefined ||
         transaction.carryCost === '' || !Number.isFinite(carryCost) || carryCost < 0)) {
-      throw calculationError('INVALID_CARRY_COST', `Transfer-in carry cost is required for ${symbol}`);
+      throw calculationError('INVALID_CARRY_COST', `${symbol} 的转入记录缺少承接成本`);
     }
     // split 不记单价；划转两端的 price 只是成本快照，不参与重放（TASK-099）
     if (!isSplit && !TRANSFER_ACTIONS.includes(action) && (!Number.isFinite(tradePrice) || tradePrice <= 0)) {
-      throw calculationError('INVALID_PRICE', `Invalid transaction price for ${symbol}`);
+      throw calculationError('INVALID_PRICE', `${symbol} 的流水单价无效`);
     }
     if (!Number.isFinite(fee) || fee < 0) {
-      throw calculationError('INVALID_FEE', `Invalid transaction fee for ${symbol}`);
+      throw calculationError('INVALID_FEE', `${symbol} 的流水手续费无效`);
     }
     if (Number.isNaN(transactionDate.getTime())) {
-      throw calculationError('INVALID_DATE', `Invalid transaction date for ${symbol}`);
+      throw calculationError('INVALID_DATE', `${symbol} 的流水日期无效`);
     }
 
     const position = positions.get(symbol) || {
@@ -207,7 +210,7 @@ function replayLedger(transactions, options = {}) {
       if (quantity > position.quantity + EPSILON) {
         throw calculationError(
           'INSUFFICIENT_POSITION',
-          `Sell quantity exceeds available position for ${symbol} on ${transactionDate.toISOString()}`
+          `可用持仓不足：${localTradeDay(transaction)} ${action === 'sell' ? '卖出' : '转出'} ${symbol} ${shares(quantity)} 份，当时可用 ${shares(position.quantity)} 份`
         );
       }
       const averageCost = position.quantity > EPSILON
@@ -271,7 +274,7 @@ function calculatePositions(transactions, latestPrices = {}) {
 
 function periodKey(value, interval) {
   const date = dayjs(value).tz(MARKET_TIMEZONE);
-  if (!date.isValid()) throw calculationError('INVALID_DATE', 'Invalid history event date');
+  if (!date.isValid()) throw calculationError('INVALID_DATE', '历史数据中的日期无效');
   if (interval === 'month') return date.format('YYYY-MM');
   if (interval === 'week') return date.startOf('week').format('YYYY-MM-DD');
   return date.format('YYYY-MM-DD');
@@ -283,10 +286,10 @@ function periodKey(value, interval) {
  */
 function calculatePositionHistory(transactions, prices, interval = 'day', positionsOf = calculatePositions) {
   if (!['day', 'week', 'month'].includes(interval)) {
-    throw calculationError('INVALID_INTERVAL', 'interval must be day, week, or month');
+    throw calculationError('INVALID_INTERVAL', '统计粒度须为 day、week 或 month');
   }
   if (!Array.isArray(transactions) || !Array.isArray(prices)) {
-    throw calculationError('INVALID_HISTORY_INPUT', 'transactions and prices must be arrays');
+    throw calculationError('INVALID_HISTORY_INPUT', '历史数据格式无效');
   }
 
   const transactionGroups = new Map();
