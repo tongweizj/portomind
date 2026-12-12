@@ -73,9 +73,21 @@ export function TransactionTable({
       case 'date':
         // 交易日期可能是 Date 或 ISO 字符串，统一取日历日部分
         return tx.date ? String(tx.date).slice(0, 10) : '—';
-      case 'action':
+      case 'action': {
         // Bug-1：四值映射，分红两类不再被误显为「卖出」
-        return TRANSACTION_ACTION_LABELS[tx.action] || tx.action || '—';
+        const label = TRANSACTION_ACTION_LABELS[tx.action] || tx.action || '—';
+        // TASK-121：划转标明对方账户，可进入另一端的账本
+        const counterpartId = tx.transfer?.counterpartSourceAccountId;
+        if (!counterpartId) return label;
+        return (
+          <>
+            {label}{tx.transfer.direction === 'out' ? ' → ' : ' ← '}
+            <Link to={ROUTES.BROKERAGE_ACCOUNT_DETAIL(counterpartId)} className="transaction-table__link">
+              {accountsById.get(String(counterpartId))?.alias || '对方账户'}
+            </Link>
+          </>
+        );
+      }
       case 'assetType':
         // Bug-3：枚举中文，不再直出 stock/etf
         return ASSET_TYPE_LABELS[tx.assetType] || tx.assetType || '—';
