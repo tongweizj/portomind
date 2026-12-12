@@ -17,6 +17,7 @@ import AssetDetail from './pages/Asset/AssetDetail';
 import AssetForm from './pages/Asset/AssetForm';
 import AssetList from './pages/Asset/AssetList';
 import AccountTransactionForm from './pages/BrokerageAccount/AccountTransactionForm';
+import AccountTransferForm from './pages/BrokerageAccount/AccountTransferForm';
 import BrokerageAccountDetail from './pages/BrokerageAccount/BrokerageAccountDetail';
 import BrokerageAccountForm from './pages/BrokerageAccount/BrokerageAccountForm';
 import BrokerageAccountList from './pages/BrokerageAccount/BrokerageAccountList';
@@ -64,7 +65,7 @@ export default function AppRouter() {
               {/*
                 交易已收拢为组合子资源（TASK-044）：
                 - `/portfolios/transactions` = 「全部交易」：全部券商账户的流水（只读，2 段字面量）
-                - 手工写入在 `/brokerage-accounts/:id/transactions/*`（TASK-118）；组合下的 new / edit 只给引导，import 仍可用
+                - 手工写入在 `/brokerage-accounts/:id/transactions/*`（TASK-118）；组合下的 new / edit / import 只给引导
                 - 旧 `/transactions` 路由族已删除，不做重定向（OQ3：命中 `*` 通配落 /portfolios）
                 ⚠️ 字面量路由需先于动态路由声明：将来若新增 2 段 `/portfolios/:id`，聚合页会被吞掉。
               */}
@@ -98,6 +99,7 @@ export default function AppRouter() {
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TX_NEW} element={<AccountTransactionForm />} />
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TX_EDIT} element={<AccountTransactionForm />} />
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TX_IMPORT} element={<ImportTransactions />} />
+              <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TRANSFER_NEW} element={<AccountTransferForm />} />
 
               <Route path="/logs" element={<LogViewer />} />
 

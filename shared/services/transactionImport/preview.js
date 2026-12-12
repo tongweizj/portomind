@@ -112,9 +112,10 @@ async function computePreview(requestedAccountId, input) {
     if (row.disposition !== 'pending' || !row.candidate.needsTimeZone) continue;
     markReview(row, 'TIME_ZONE_UNCONFIRMED', '报表有成交时间但没有时区：请确认按北京或多伦多时间解读', ['timeZone', 'skip']);
   }
-  const requiresTimeZone = rows.some(row => row.code === 'TIME_ZONE_UNCONFIRMED');
 
   const accountCheck = await checkReportAccount(rows, account, format);
+  // 其他账户的行已跳过，不再要求确认时区
+  const requiresTimeZone = rows.some(row => row.code === 'TIME_ZONE_UNCONFIRMED');
 
   applySymbolMap(rows, input.symbolMap || {});
   await resolveAssets(rows);

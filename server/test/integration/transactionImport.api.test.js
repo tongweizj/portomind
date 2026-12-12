@@ -169,7 +169,7 @@ test('错误阻塞整批：commit 返回 422 IMPORT_BLOCKED，不写任何流水
   assert.equal(commit.body.code, 'IMPORT_BLOCKED');
   assert.equal(world.transactions.length, 0);
   assert.deepEqual(world.sourceAccounts, account);
-  assert.equal(world.importBatches[0].status, 'rolled_back');
+  assert.deepEqual(world.importBatches, [], '未通过校验的确认不登记批次');
   assert.deepEqual(world.ledgerLocks, [], '锁已释放');
 });
 

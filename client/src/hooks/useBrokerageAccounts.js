@@ -3,6 +3,7 @@
 // 失败由页面 await mutateAsync 后展示服务端 message。
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  confirmTransfer,
   createAccountTransaction,
   createBrokerageAccount,
   deleteAccountTransaction,
@@ -13,6 +14,7 @@ import {
   getBrokerageAccount,
   listAccountTransactions,
   listBrokerageAccounts,
+  previewTransfer,
   updateAccountTransaction,
   updateBrokerageAccount,
 } from '../services/brokerageAccount.service';
@@ -120,4 +122,14 @@ export function useSaveAccountTransaction(accountId, txId) {
 /** 删除；成对流水由服务端两端一起删除（Human 决定 10） */
 export function useDeleteAccountTransaction(accountId) {
   return useLedgerMutation(txId => deleteAccountTransaction(accountId, txId));
+}
+
+/** 核对证券划转（只读） */
+export function usePreviewTransfer(accountId) {
+  return useMutation({ mutationFn: payload => previewTransfer(accountId, payload) });
+}
+
+/** 确认证券划转：两端账户一起写入 */
+export function useConfirmTransfer(accountId) {
+  return useLedgerMutation(payload => confirmTransfer(accountId, payload));
 }

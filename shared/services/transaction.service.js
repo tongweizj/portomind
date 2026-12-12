@@ -5,12 +5,15 @@
 const mongoose = require('mongoose');
 const Transaction = require('../models/transaction');
 const Asset = require('../models/asset');
+const ImportBatch = require('../models/importBatch');
 const { localTradeDay } = require('./transaction/positionCalculator');
 const { visibleQuery, isVisible } = require('./transaction/visibility');
 const { requireAccount, assertAccountLedger } = require('./transaction/accountLedger');
 const { withAccountLock } = require('./transaction/accountLock');
 const { deriveCashAmount } = require('./transaction/cashFlow');
 const { memberAccountIds } = require('./portfolio/members');
+const { withBatch } = require('./transactionImport/commit');
+const { finishDeletion, recoverImportBatch } = require('./transactionImport/recovery');
 const { businessError } = require('./transactionImport/common');
 // 手动录入只开放四类动作；税款 / 利息 / 划转 / 独立费用目前仅经导入写入（TASK-097）。
 const { MANUAL_ACTIONS: ACTIONS, PAIRED_ACTIONS, TRANSFER_ACTIONS } = require('../constants/transaction.constants');
@@ -247,16 +250,29 @@ async function requirePairedLegs(accountId, id) {
 
 const accountIdsOf = legs => [...new Set(legs.map(leg => String(leg.sourceAccountId)))];
 
+/** 该流水此前已被成对删除（可能中途崩溃、尚未删完）的日志；只对参与过的账户可见。 */
+async function earlierDeletion(accountId, id) {
+  const [journal] = await ImportBatch.find({ kind: 'deletion', deletes: String(id) }).lean();
+  return journal?.accountIds.some(item => String(item) === String(accountId)) ? journal : null;
+}
+
 /**
  * 删除流水。成对流水（换汇 / 证券划转）删除一端即两端一起删除（决定 10，界面先确认），不留单边；
  * 两端所在账户同时持锁，各自重放校验，任一超卖即拒绝且不删除。
- * 返回被删除的流水，另附 deletedIds（全部被删除的 id）与 accountIds（受影响的账户）。
+ * 多端删除先登记日志再删除：中途崩溃由下一个写入者（含重试本请求）按日志补完（transactionImport/recovery.js）。
+ * 重复删除同一对返回同样的 deletedIds。返回被删除的流水，另附 deletedIds（全部被删除的 id）与 accountIds（受影响的账户）。
  */
 async function deleteAccountTransaction(accountId, id, input) {
   const account = await requireAccount(accountId);
   assertOwnership(input, account._id);
-  const lockedIds = accountIdsOf(await requirePairedLegs(account._id, id));
-  return withAccountLock(lockedIds, async (lock) => {
+  const started = await earlierDeletion(account._id, id);
+  const lockedIds = started ? started.accountIds.map(String) : accountIdsOf(await requirePairedLegs(account._id, id));
+  return withBatch(lockedIds, 'deletion', async ({ batchId, lock, open }) => {
+    const earlier = await earlierDeletion(account._id, id);
+    if (earlier) {
+      await recoverImportBatch(earlier._id);
+      return { _id: String(id), deletedIds: earlier.deletes.map(String), accountIds: earlier.accountIds.map(String) };
+    }
     const legs = await requirePairedLegs(account._id, id);
     if (accountIdsOf(legs).some(item => !lockedIds.includes(item))) {
       throw businessError(409, 'ACCOUNT_LEDGER_BUSY', '该流水刚被其他操作修改，请刷新后重试');
@@ -265,9 +281,14 @@ async function deleteAccountTransaction(accountId, id, input) {
     for (const leg of legs.filter(item => item.symbol)) {
       await assertAccountLedger(leg.sourceAccountId, { symbol: leg.symbol, without: legIds });
     }
-    await lock.confirm();
-    // 单条语句删除全部端
-    await Transaction.deleteMany({ _id: { $in: legIds } });
+    if (legIds.length > 1) {
+      await open({ sourceAccountId: account._id, deletes: legIds });
+      await lock.confirm();
+      await finishDeletion({ _id: batchId, deletes: legIds });
+    } else {
+      await lock.confirm();
+      await Transaction.deleteMany({ _id: { $in: legIds } });
+    }
     return { ...legs.find(leg => String(leg._id) === String(id)), deletedIds: legIds, accountIds: lockedIds };
   });
 }
@@ -293,6 +314,7 @@ function detectLotWarnings({ asset, action, quantity }) {
 
 module.exports = {
   TRANSACTION_SORT,
+  assetSnapshot,
   getTransactions,
   getTransactionsByPortfolio,
   getTransactionById,

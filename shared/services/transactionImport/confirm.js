@@ -65,6 +65,7 @@ async function commitImport(accountId, input) {
   const rehearsal = await computePreview(accountId, input);
   const lockAccountIds = [rehearsal.accountId, ...rehearsal.transferPlan.counterpartAccountIds];
   return runAtomicCommit({
+    kind: 'import',
     accountId: rehearsal.accountId,
     lockAccountIds,
     async prepare() {
@@ -107,7 +108,12 @@ async function commitImport(accountId, input) {
     // TASK-099：确认时占用的暂存对端（条件更新 staged → consuming，防止同一端被两次配对）
     claimLegs(preview) {
       const batch = new Set(preview.batches[0].rowKeys);
-      return preview.transferPlan.partnerWrites.filter(write => batch.has(write.rowKey)).map(write => write.leg._id);
+      // TASK-121：本行自己此前也已暂存的，一并占用，避免入账后又留在待配对列表
+      const own = preview.rows.filter(row => batch.has(row.rowKey) && row.disposition === 'add' && row.transferWrite?.stagedLegId);
+      return [
+        ...preview.transferPlan.partnerWrites.filter(write => batch.has(write.rowKey)).map(write => write.leg._id),
+        ...own.map(row => row.transferWrite.stagedLegId)
+      ];
     },
     // TASK-099：先到的一端写入暂存（不进账本）
     buildStagedLegs(preview, ctx) {
