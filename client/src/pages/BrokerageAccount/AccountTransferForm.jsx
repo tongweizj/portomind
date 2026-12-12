@@ -2,6 +2,7 @@
 // 当前账户固定为转出方，用户只选对方账户。份额核对、转出成本与承接成本都由服务端给出：先「核对划转」，再确认。
 // requestId 在本页打开期间不变：确认请求超时后再点一次（或重新核对后再确认）不会入账两次。
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router';
 import { ErrorState, LoadingState } from '../../components/DataState';
 import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
@@ -10,7 +11,7 @@ import { TRANSFER_COST_SOURCE_LABELS } from '../../constants/enums';
 import { ROUTES } from '../../constants/routes';
 import { useActiveAssets } from '../../hooks/useAssets';
 import {
-  useAccountPositions, useBrokerageAccount, useBrokerageAccounts, useConfirmTransfer, usePreviewTransfer,
+  invalidateLedgerReadings, useAccountPositions, useBrokerageAccount, useBrokerageAccounts, useConfirmTransfer, usePreviewTransfer,
 } from '../../hooks/useBrokerageAccounts';
 import { getApiErrorMessage } from '../../services/api.client';
 import { maskedAccountNumber, portfolioText } from '../../utils/brokerageAccountDisplay';
@@ -66,6 +67,7 @@ function TransferSummary({ preview }) {
 
 function TransferForm({ account }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [form, setForm] = useState(emptyForm);
   const [requestId] = useState(createRandomId);
   const preview = usePreviewTransfer(account.id);
@@ -74,7 +76,9 @@ function TransferForm({ account }) {
   const { data: holdings, isLoading: holdingsLoading, isError: holdingsFailed } = useAccountPositions(account.id);
   const { data: assets = [] } = useActiveAssets();
 
-  const checked = preview.data;
+  // 重新核对时服务端认出本页的请求已经入账
+  const recorded = preview.data?.alreadyRecorded;
+  const checked = recorded ? undefined : preview.data;
   const counterparts = accounts.filter(item => item.id !== account.id);
   const positions = holdings?.positions || [];
   const held = positions.find(item => item.symbol === form.symbol);
@@ -101,8 +105,9 @@ function TransferForm({ account }) {
     event.preventDefault();
     confirm.reset();
     try {
-      await preview.mutateAsync(toPayload(form));
+      const result = await preview.mutateAsync({ ...toPayload(form), requestId });
       setStale(false);
+      if (result.alreadyRecorded) invalidateLedgerReadings(queryClient);
     } catch {
       // 失败原因由下方 Banner 按 mutation 状态展示
     }
@@ -172,6 +177,9 @@ function TransferForm({ account }) {
         <Field label="备注">{id => <Textarea id={id} maxLength={500} {...bind('notes')} />}</Field>
 
         {preview.isError && <Banner tone="danger">{getApiErrorMessage(preview.error, '核对划转失败')}</Banner>}
+        {recorded && !stale && (
+          <Banner tone="success" title="这笔划转已经入账">没有重复记账。可返回账户查看流水。</Banner>
+        )}
         {checked && !stale && <TransferSummary preview={checked} />}
         {checked && !stale && checked.requires.length > 0 && (
           <Banner tone="warning">两边标的币种不同：请补充转入成本或换算依据其中一项，再重新核对。</Banner>
@@ -180,7 +188,7 @@ function TransferForm({ account }) {
         {confirm.isError && (
           <Banner tone="danger">
             {getApiErrorMessage(confirm.error, '划转失败')}
-            {!confirm.error.status && ' 可能已经入账：直接再次点击「确认划转」即可，不会重复记账。'}
+            {' 可能已经入账：直接再次点击「确认划转」（或重新核对）即可，不会重复记账；不要离开本页重新发起。'}
           </Banner>
         )}
         <div className="flex gap-3">
@@ -188,9 +196,9 @@ function TransferForm({ account }) {
             <Button variant="primary" onClick={submit} disabled={busy}>{confirm.isPending ? '划转中…' : '确认划转'}</Button>
           )}
           <Button variant={ready ? 'default' : 'primary'} type="submit" disabled={busy}>
-            {preview.isPending ? '核对中…' : checked ? '重新核对' : '核对划转'}
+            {preview.isPending ? '核对中…' : preview.data ? '重新核对' : '核对划转'}
           </Button>
-          <Button onClick={() => navigate(back)} disabled={confirm.isPending}>取消</Button>
+          <Button onClick={() => navigate(back)} disabled={confirm.isPending}>{recorded ? '返回账户' : '取消'}</Button>
         </div>
       </form>
     </Card>

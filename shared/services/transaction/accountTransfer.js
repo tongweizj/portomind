@@ -102,6 +102,12 @@ async function stagedLookalikes({ sender, receiver }, { out, inn }) {
   }).length;
 }
 
+/** 识别重复提交：requestKey 定位这次请求，requestHash 核对内容没有变。 */
+const requestIdentity = ({ sender, receiver }, request, requestId) => ({
+  requestKey: `${sender._id}:${requestId}`,
+  requestHash: sha256([String(receiver._id), request])
+});
+
 /**
  * 按当前账本核算一次划转；不成立时抛 400。
  * previewToken 摘要转出账户该标的的账本与核算结果：确认前账本变过就须重新核对。
@@ -145,6 +151,11 @@ async function planTransfer(parties, request) {
 async function previewAccountTransfer(accountId, input) {
   const parties = await requireParties(accountId, input);
   const request = normalizeTransfer(accountId, input);
+  // 上一次确认可能已入账而页面没收到结果：先认出它，否则只会按转出后的份额去核对
+  if (REQUEST_ID.test(input.requestId ?? '')) {
+    const recorded = await replayRequest(requestIdentity(parties, request, input.requestId));
+    if (recorded) return { alreadyRecorded: recorded };
+  }
   const { legs, settled, quantityAfter, previewToken } = await planTransfer(parties, request);
   const stagedCount = await stagedLookalikes(parties, legs);
   const costMissing = settled.carryCost === null;
@@ -208,10 +219,7 @@ async function createAccountTransfer(accountId, input) {
   const request = normalizeTransfer(accountId, input);
   const senderId = String(parties.sender._id);
   const receiverId = String(parties.receiver._id);
-  const identity = {
-    requestKey: `${senderId}:${input.requestId}`,
-    requestHash: sha256([receiverId, request])
-  };
+  const identity = requestIdentity(parties, request, input.requestId);
 
   return runAtomicCommit({
     kind: 'transfer',
