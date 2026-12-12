@@ -347,6 +347,12 @@ VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-account-le
 VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 node server/scripts/verify-account-import.cjs
 ```
 
+账户划转与成对删除的真实 MongoDB 验证（TASK-121；同样只用一次性实例）：同进程与跨进程重复提交、对向划转与卖出争抢、写入与删除各阶段被 SIGKILL 后的重试。给出 `VERIFY_MONGOD` 时，脚本另起自己的临时实例并在写入途中杀掉重启。
+
+```bash
+VERIFY_MONGO_URI=mongodb://127.0.0.1:27117 VERIFY_MONGOD=/usr/bin/mongod node server/scripts/verify-account-transfer.cjs
+```
+
 组合成员归属与再平衡标记的真实 MongoDB 验证（TASK-120；同样只用一次性实例）：并发转入不同组合、转入与移出并发、转入与删除组合并发、并发标记与取消标记。
 
 ```bash

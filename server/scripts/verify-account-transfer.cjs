@@ -280,6 +280,16 @@ async function startMongod(dbPath, port) {
   return { kill: async () => { handle.kill('SIGKILL'); await exited; } };
 }
 
+/** 重启后连接池里可能还有断开的连接：只重试脚本自己的幂等步骤，被验证的服务调用一律不重试。 */
+async function reconnected(step) {
+  for (let attempt = 1; ; attempt += 1) {
+    try { return await step(); } catch (error) {
+      if (!/^Mongo(Network|ServerSelection|PoolCleared)/.test(error.name) || attempt === 20) throw error;
+      await pause(100);
+    }
+  }
+}
+
 async function databaseCrash() {
   const port = Number(process.env.VERIFY_MONGOD_PORT || 27129);
   assert.notEqual(port, 27017);
@@ -288,7 +298,7 @@ async function databaseCrash() {
   try {
     await mongoose.connect(`mongodb://127.0.0.1:${port}`, { dbName: 'transfer_crash', serverSelectionTimeoutMS: 20_000 });
     await prepareDatabase();
-    const rounds = 6;
+    const rounds = 24;
     const tally = { replayed: 0, retried: 0, deleted: 0, interrupted: 0 };
     for (let round = 0; round < rounds; round += 1) {
       const jobs = [];
@@ -299,14 +309,16 @@ async function databaseCrash() {
         if (index % 2) job.remove = String((await createAccountTransfer(from, request)).transactions[0]._id);
         jobs.push(job);
       }
+      // mongod 默认约 100ms 才把日志刷盘，已应答的写入也可能整笔丢失；先落盘，使崩溃只影响下面的写入
+      await mongoose.connection.db.admin().command({ fsync: 1 });
       const running = settle(jobs.map(job => (job.remove
         ? transactions.deleteAccountTransaction(job.from, job.remove)
         : createAccountTransfer(job.from, job.request))));
-      await pause(5 + round * 12);
+      await pause(2 + (round % 8) * 12);
       await mongod.kill();
       mongod = await startMongod(dbPath, port);
       tally.interrupted += (await running).filter(item => item.code !== 'ok').length;
-      await expireLeases();
+      await reconnected(expireLeases);
       for (const { from, to, request, remove } of jobs) {
         if (remove) {
           await transactions.deleteAccountTransaction(from, remove);
