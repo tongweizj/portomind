@@ -22,10 +22,13 @@ const TRANSACTION_ACTIONS = Object.freeze([...POSITION_ACTIONS, ...CASH_ACTIONS]
 
 // 手动录入 / 编辑开放的动作（其余动作仅经导入写入，界面不提供编辑，决定 10）。
 // 与 client/src/constants/enums.js 的 MANUAL_TRANSACTION_ACTIONS 同步；PAIRED_ACTIONS + TRANSFER_ACTIONS 与其 PAIRED_LEG_ACTIONS 同步。
-const MANUAL_ACTIONS = Object.freeze(['buy', 'sell', 'div_cash', 'div_reinvest']);
+// 手工入金 / 出金（Spec #115）：无标的，只录币种、金额、日期与备注；导入写入的同类流水只读。
+// 与 client/src/constants/enums.js 的 CASH_MOVEMENT_ACTIONS 同步。
+const CASH_MOVEMENT_ACTIONS = Object.freeze(['cash_in', 'cash_out']);
+const MANUAL_ACTIONS = Object.freeze(['buy', 'sell', 'div_cash', 'div_reinvest', ...CASH_MOVEMENT_ACTIONS]);
 
 function isCashAction(action) {
   return CASH_ACTIONS.includes(action);
 }
 
-module.exports = { POSITION_ACTIONS, TRANSFER_ACTIONS, CASH_ACTIONS, PAIRED_ACTIONS, TRANSACTION_ACTIONS, MANUAL_ACTIONS, isCashAction };
+module.exports = { POSITION_ACTIONS, TRANSFER_ACTIONS, CASH_ACTIONS, PAIRED_ACTIONS, TRANSACTION_ACTIONS, CASH_MOVEMENT_ACTIONS, MANUAL_ACTIONS, isCashAction };

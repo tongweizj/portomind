@@ -164,7 +164,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 
 - 索引：`{sourceAccountId: 1, date: -1, _id: -1}`（账户内倒序列表）、`{sourceAccountId: 1, symbol: 1, date: 1, _id: 1}`（账户内单标的重放）（TASK-118）；`{portfolioId: 1, date: -1, _id: -1}`（组合内倒序列表）、`{portfolioId: 1, symbol: 1, date: 1, _id: 1}`（组合内单标的重放）；TASK-094 新增部分索引 `{sourceAccountId, source.externalId}`（**非唯一**：判重在业务层按账户进行）、`{sourceAccountId, source.rawHash}`、`{source.importBatchId}`。
 - **无唯一索引**：允许同一 `(portfolioId, symbol, date, action, quantity, price)` 重复落库。CSV 导入的幂等**不靠数据库约束**，靠业务层判重（当前实现有缺陷，见 §5.2）。
-- `action` 语义：`div_reinvest` 转增持仓且成本含费；现金类（`div_cash`/`tax`/`interest`/`cash_in`/`cash_out`/`fee`/`fx`）不进持仓、不参与超卖重放，持仓计算直接跳过（现金余额核对见后续工单）。
+- `action` 语义：`div_reinvest` 转增持仓且成本含费；现金类（`div_cash`/`tax`/`interest`/`cash_in`/`cash_out`/`fee`/`fx`）不进持仓、不参与超卖重放，持仓计算直接跳过（现金余额核对见后续工单）。手工入金 / 出金（`cash_in` / `cash_out`）无 `source`，只有 `currency` = `cashCurrency`、带符号 `cashAmount`（无 `cashAmountSource`）、`date`、`notes`，可编辑、删除；带导入来源的同类流水只读。
 - 划转语义（TASK-099）：`transfer_out` 按转出前均价减记数量与成本、不产生已实现盈亏、不得超过当时持仓；`transfer_in` 按 `carryCost` 增加数量与成本（缺 `carryCost` 报 `INVALID_CARRY_COST`，不猜成本）。划转流水不可编辑（`400 TRANSACTION_NOT_EDITABLE`，界面只对 `MANUAL_ACTIONS` 显示「编辑」，Human 决定 10）；删除划转或换汇的一端时，同批写入的同组号另一端一并删除（可跨账户，两端账户同时持锁并各自校验），不留单边。
 - `split` 语义（TASK-098）：份额按 `quantity` 变动、总成本与已实现盈亏不变、单位成本按新份额重算；拆股前须有持仓（否则重放报 `SPLIT_NO_POSITION`），比例与份额变动冲突或拆后份额不为正报 `SPLIT_RATIO_CONFLICT`（均为 `400`，删除 / 编辑使之后拆股失去依据的流水同样被拒）。
 

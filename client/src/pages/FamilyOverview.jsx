@@ -5,6 +5,7 @@ import ContributionBar from '../components/Household/ContributionBar';
 import CurrencyBuckets from '../components/Household/CurrencyBuckets';
 import FxPanel from '../components/Household/FxPanel';
 import MissingValues from '../components/Household/MissingValues';
+import NegativeCash from '../components/Household/NegativeCash';
 import RecentRebalance from '../components/Household/RecentRebalance';
 import RecentTransactions from '../components/Household/RecentTransactions';
 import TotalAssetsCard from '../components/Household/TotalAssetsCard';
@@ -19,6 +20,7 @@ export default function FamilyOverview() {
         <>
           <TotalAssetsCard summary={summary} />
           <MissingValues missing={summary.missing} />
+          <NegativeCash items={summary.negativeCash} />
           <CurrencyBuckets buckets={summary.buckets} missing={summary.missing} />
           <ContributionBar contributions={summary.portfolioContributions} />
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

@@ -28,7 +28,7 @@ export default function TotalAssetsCard({ summary }) {
       aria-label="家庭总资产"
       className="rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 p-6 text-white shadow-lg"
     >
-      <p className="text-blue-100 text-sm">家庭总资产（持仓市值，RMB 折算）</p>
+      <p className="text-blue-100 text-sm">家庭总资产（持仓市值 + 现金，RMB 折算）</p>
       <p className="text-4xl font-bold mt-1">{formatCny(summary.totalCny)}</p>
       {subtotal && <p className="text-blue-100 text-sm mt-1">{subtotal}</p>}
       <p className="text-blue-200 text-xs mt-2">

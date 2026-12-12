@@ -1,9 +1,9 @@
 import { Link } from 'react-router';
-import { ASSET_TYPES, MANUAL_TRANSACTION_ACTIONS, TRANSACTION_ACTION_LABELS } from '../../constants/enums';
+import { ASSET_TYPES, TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { ROUTES } from '../../constants/routes';
 import { portfolioText } from '../../utils/brokerageAccountDisplay';
 import { fmtPrice } from '../../utils/priceDisplay';
-import { formatMoney } from '../../utils/ledgerDisplay';
+import { formatMoney, isEditableTransaction } from '../../utils/ledgerDisplay';
 import { formatShareChange, formatSplitRatio } from '../../utils/splitDisplay';
 import { DataTable } from '../DataTable';
 import { Button } from '../ui';
@@ -133,8 +133,8 @@ export function TransactionTable({
       case 'operations':
         return (
           <span className="transaction-table__actions">
-            {/* 决定 10：只有手动录入开放的动作可编辑；导入专有动作（现金类、换汇、划转、拆股）可删除后重新导入 */}
-            {onEdit && MANUAL_TRANSACTION_ACTIONS.includes(tx.action) && (
+            {/* 决定 10：只有手动录入开放的动作可编辑；导入专有流水（现金类、换汇、划转、拆股）可删除后重新导入 */}
+            {onEdit && isEditableTransaction(tx) && (
               <Button variant="link" onClick={() => onEdit(tx)}>编辑</Button>
             )}
             {onDelete && (

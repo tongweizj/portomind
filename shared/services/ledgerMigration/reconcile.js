@@ -5,8 +5,8 @@
 const { digest } = require('../accountAudit/digest');
 const { idOf } = require('../accountAudit/facts');
 const { displayName } = require('../brokerageAccount.service');
-const { buildCurrencyBuckets, buildFamilySummary } = require('../familySummary.service');
-const { aggregateAccounts, aggregateHistory } = require('../transaction/accountAggregate');
+const { buildFamilySummary, valueLedger } = require('../familySummary.service');
+const { aggregateHistory } = require('../transaction/accountAggregate');
 const { replayAccount, summarizeCash } = require('../transaction/accountLedger');
 const { isVisible } = require('../transaction/visibility');
 const { targetAccountIds } = require('./plan');
@@ -69,8 +69,9 @@ function readingsOf(ledgers, portfolioOf, { latestPrices, prices, rates, portfol
       positions.set(`${accountId}|${item.symbol}|${item.currency}`, { quantity: item.quantity, remainingCost: item.remainingCost, realizedPnl: item.realizedPnl });
     }
     for (const issue of replayed.issues) issues.set(`${accountId}|${issue.symbol}`, { code: issue.code });
-    const valued = aggregateAccounts(new Map([[accountId, transactions]]), latestPrices);
-    accounts.push({ accountId, portfolioId: portfolioOf.get(accountId) ?? null, buckets: buildCurrencyBuckets(valued.positions) });
+    // 与家庭总览同一口径：持仓市值 + 现金
+    const { buckets } = valueLedger(accountId, transactions, latestPrices);
+    accounts.push({ accountId, portfolioId: portfolioOf.get(accountId) ?? null, buckets });
   }
   const family = buildFamilySummary({
     accounts, rates, portfolios: portfolios.map(doc => ({ portfolioId: String(doc._id), name: doc.name, currency: doc.currency }))
@@ -202,7 +203,7 @@ function reconcile({ mapping, baseline, actual, valuation }) {
   check('POSITIONS', '各账户按标的与币种的份额、成本与已实现盈亏',
     compareTables(expected.positions, observed.positions, { quantity: QUANTITY_TOLERANCE, remainingCost: MONEY_TOLERANCE, realizedPnl: MONEY_TOLERANCE }), expected.positions.size, observed.positions.size);
   check('LEDGER_ISSUES', '账本不成立的标的没有增减', compareTables(expected.issues, observed.issues, { code: null }), expected.issues.size, observed.issues.size);
-  check('FAMILY_TOTAL', '家庭总额（固定行情与汇率）', compareTables(expected.familyTotals, observed.familyTotals, { amount: MONEY_TOLERANCE }),
+  check('FAMILY_TOTAL', '家庭总额（持仓市值 + 现金，固定行情与汇率）', compareTables(expected.familyTotals, observed.familyTotals, { amount: MONEY_TOLERANCE }),
     expected.familyTotals.get('CNY 合计').amount, observed.familyTotals.get('CNY 合计').amount);
 
   // 可比组合：预期取自旧口径（流水的原组合），不经过映射
