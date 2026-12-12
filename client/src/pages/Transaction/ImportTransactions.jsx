@@ -683,7 +683,9 @@ function AccountImport({ account }) {
                 输入已变化或账本已更新：当前预览已失效，请点击「重新预览」后再确认。
               </Banner>
             )}
-            <p className="-mt-2 text-sm text-gray-500" role="status">{describeBatch(preview.counts)}</p>
+            <p className="-mt-2 text-sm text-gray-500" role="status">
+              {result ? '本批已确认导入，实际写入结果见下方。' : describeBatch(preview.counts)}
+            </p>
             <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
               <div>
                 <dt className="text-gray-500">券商账户</dt>

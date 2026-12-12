@@ -188,6 +188,7 @@ test('同一标的在两个账户都有头寸：可售份额按账户核对，�
   const oversold = await call('POST', ledger(UNASSIGNED), { ...BUY, action: 'sell', quantity: 4, date: '2026-02-01' });
   assert.equal(oversold.status, 400);
   assert.equal(oversold.body.code, 'INSUFFICIENT_POSITION');
+  assert.equal(oversold.body.message, '可用持仓不足：2026-02-01 卖出 VTI.US 4 份，当时可用 3 份');
   assert.equal(world.transactions.length, 2);
 
   await record(UNASSIGNED, { action: 'sell', quantity: 3, price: 210, fee: 0, date: '2026-02-01' });
@@ -195,6 +196,22 @@ test('同一标的在两个账户都有头寸：可售份额按账户核对，�
   assert.deepEqual(closed.positions, []);
   assert.equal(closed.totals[0].realizedPnl, 30, '清仓标的的已实现盈亏仍计入');
   assert.equal((await read(ASSIGNED, 'positions')).positions[0].remainingCost, 1005);
+});
+
+test('手工录入的校验错误为中文，错误码与状态码不变', async (t) => {
+  freshWorld(t);
+  for (const [input, status, code] of [
+    [{ quantity: 0 }, 400, 'INVALID_QUANTITY'],
+    [{ price: -1 }, 400, 'INVALID_PRICE'],
+    [{ fee: -1 }, 400, 'INVALID_FEE'],
+    [{ date: 'x' }, 400, 'INVALID_DATE'],
+    [{ action: 'x' }, 400, 'INVALID_ACTION'],
+    [{ symbol: 'NOPE.US' }, 404, 'ASSET_NOT_FOUND']
+  ]) {
+    const response = await call('POST', ledger(UNASSIGNED), { ...BUY, ...input });
+    assert.deepEqual([response.status, response.body.code], [status, code]);
+    assert.match(response.body.message, /[\u4e00-\u9fff]/, code);
+  }
 });
 
 test('编辑或删除使后续卖出超卖 → 400，账本不变；编辑换标的时新旧标的都校验', async (t) => {
