@@ -6,6 +6,13 @@
 
 const crypto = require('crypto');
 
+/**
+ * 账本批次（导入、划转、成对删除）各步写入的写关注：落盘日志后才应答。
+ * mongod 默认约 100ms 才刷日志；若它在写入途中崩溃重启，本进程先前已应答的写入可能丢失，
+ * 而之后的写入却落在重启后的实例上（如删除日志丢失而删除生效、批次丢失而 pending 行留下），恢复便无从依据。
+ */
+const DURABLE = Object.freeze({ writeConcern: { j: true } });
+
 function businessError(status, code, message, details) {
   const error = new Error(message);
   error.status = status;
@@ -41,4 +48,4 @@ function tradingCurrencyOf(candidate) {
   return candidate.listingCurrency || candidate.cashCurrency || null;
 }
 
-module.exports = { businessError, sha256, markError, markReview, markSkip, tradingCurrencyOf };
+module.exports = { DURABLE, businessError, sha256, markError, markReview, markSkip, tradingCurrencyOf };
