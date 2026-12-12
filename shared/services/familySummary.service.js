@@ -14,6 +14,7 @@
 
 const Portfolio = require('../models/portfolio');
 const RebalanceRecord = require('../models/rebalanceRecord');
+const { withSuperseded } = require('./rebalance/recorder');
 const SourceAccount = require('../models/sourceAccount');
 const Transaction = require('../models/transaction');
 const { displayName } = require('./brokerageAccount.service');
@@ -170,7 +171,7 @@ async function computeFamilySummary({ now = new Date() } = {}) {
         accountName: account ? displayName(account) : null
       };
     }),
-    recentRebalanceRecords: recentRebalanceRecords.map(item => ({
+    recentRebalanceRecords: (await withSuperseded(recentRebalanceRecords)).map(item => ({
       ...item,
       portfolioName: portfolioNames.get(String(item.portfolioId)) || '已删除组合'
     }))

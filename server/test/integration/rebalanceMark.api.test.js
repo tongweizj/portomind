@@ -134,8 +134,14 @@ test('标记为已调仓后，在那之前生成的其他待确认建议不能�
   assert.equal(world.records.at(-1).status, 'PENDING');
   const [summary] = (await call('GET', '/api/portfolios/summary')).body.data;
   assert.equal(summary.stats.pendingRebalanceCount, 0, '失效的建议不再算待确认');
+  const superseded = async () => {
+    const history = await call('GET', `/api/portfolios/${PORTFOLIO}/rebalance/history`);
+    return Object.fromEntries(history.body.data.map(item => [item._id, item.superseded]));
+  };
+  assert.deepEqual(await superseded(), { [PENDING]: false, [OLDER]: true, [HISTORICAL]: false, [REVOKED]: false });
 
   await unmark(PENDING);
+  assert.equal((await superseded())[OLDER], false);
   assert.equal((await mark(OLDER)).status, 200);
 });
 
