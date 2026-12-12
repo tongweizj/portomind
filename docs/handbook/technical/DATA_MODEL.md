@@ -236,7 +236,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `executedTransactionIds[]` | [ObjectId → Transaction]。仅历史：停用前系统执行写入的交易；非空的记录不可取消标记 |
 | `reversalTransactionIds[]` | [ObjectId → Transaction]。仅历史：撤销时生成的反向交易 |
 | `sourceRecordId` | ObjectId → RebalanceRecord，= `null`。仅历史：重做的来源 |
-| `executedAt` / `revokedAt` | Date，= `null`。`executedAt` 为标记时间，时间间隔阈值以最近一条 `EXECUTED` 计；`revokedAt` 仅历史 |
+| `executedAt` / `revokedAt` | Date，= `null`。`executedAt` 为标记时间，时间间隔阈值以最近一条 `EXECUTED` 计，生成时间不晚于它的 `PENDING` 建议视为失效；`revokedAt` 仅历史 |
 | `createdAt` / `updatedAt` | `timestamps: true` |
 
 - **无索引**：按 `portfolioId + timestamp` 查历史，组合级数据量小。
@@ -438,11 +438,14 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `backup` | 操作者登记的备份标识 |
 | `frozenAt` / `openedAt` | 最近一次冻结 / 放行时间 |
 | `fences[]` | 冻结前各集合原有的校验器选项，放行时恢复 |
+| `sealedAt` | 冻结完整做完（含在途写入复核）的时间；为空表示没有做完 |
+
+同一集合中另有 `_id: 'seal:<集合名>'` 的文档（`ids`）：冻结完成时各受保护集合的记录 id，放行前据此发现冻结期间的删除，放行时移除。
 
 - `Transaction`、`TransferLeg`、`ImportBatch`、`SourceAccount`、`Portfolio`、`RebalanceRecord`、`AlertEvent` 挂有 `ledgerWriteGuard` 插件：每次写入前读取边界，冻结时抛 `423 LEDGER_WRITE_FROZEN`。**新增会写账本或其派生记录的模型须挂同一插件**，并加入 `shared/services/ledgerMigration/boundary.js` 的 `PROTECTED_COLLECTIONS`。
 - 插件不覆盖 `Model.bulkWrite` 与 `Model.collection.*` 原生写入；这两条路径在冻结时由集合校验器拒绝（新增与修改），业务代码不要使用。
 
-迁移另有两个没有 Mongoose 模型的集合，业务代码不读取：`ledgermigrations`（每次迁移的阶段与所用映射）、`ledgermigrationbaselines`（迁移前五个业务集合的完整存档，供续跑、核对、回退与追溯；含可识别数据，不要删除）。
+迁移另有两个由命令行以原生驱动写入的集合：`ledgermigrations`（每次迁移的阶段、所用映射、移除与新建的账户 id；应用仅在现金核对时经只读模型 `LedgerMigration` 读取合并关系）、`ledgermigrationbaselines`（迁移前五个业务集合的完整存档，供续跑、核对、回退与追溯；含可识别数据，不要删除）。
 
 ## 5. 已知契约缺口（改之前先读这一节）
 
