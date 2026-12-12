@@ -78,7 +78,9 @@ function freshWorld(t) {
     const doc = find(filter)[0];
     return doc ? Object.assign(doc, update.$set) : null;
   }));
-  t.mock.method(RebalanceRecord, 'aggregate', async () => []);
+  t.mock.method(RebalanceRecord, 'aggregate', async () => [
+    { _id: PORTFOLIO, timestamps: find({ status: 'PENDING' }).map(item => item.timestamp) }
+  ]);
   t.mock.method(AlertEvent, 'aggregate', async () => []);
   t.mock.method(marketData, 'getLatestPrices', async () => ({ 'VTI.US': 120 }));
   // 任何写流水的尝试都算失败
@@ -118,6 +120,23 @@ test('间隔规则：标记后重新计时，取消标记后恢复为到期', as
   const cleared = await unmark(PENDING);
   assert.deepEqual([cleared.status, cleared.body.data.status, cleared.body.data.executedAt], [200, 'PENDING', null]);
   assert.deepEqual(await due(), [true, '2020']);
+});
+
+test('标记为已调仓后，在那之前生成的其他待确认建议不能再标记；取消标记后恢复', async (t) => {
+  const world = freshWorld(t);
+  const OLDER = '64b000000000000000000c14';
+  world.records[0].timestamp = new Date('2026-01-10');
+  world.records.push({ ...structuredClone(world.records[0]), _id: OLDER, timestamp: new Date('2026-01-08') });
+
+  assert.equal((await mark(PENDING)).status, 200);
+  const stale = await mark(OLDER);
+  assert.deepEqual([stale.status, stale.body.code], [409, 'REBALANCE_RECORD_SUPERSEDED']);
+  assert.equal(world.records.at(-1).status, 'PENDING');
+  const [summary] = (await call('GET', '/api/portfolios/summary')).body.data;
+  assert.equal(summary.stats.pendingRebalanceCount, 0, '失效的建议不再算待确认');
+
+  await unmark(PENDING);
+  assert.equal((await mark(OLDER)).status, 200);
 });
 
 test('历史上已入账的执行记录不可取消标记，原样保留可查看', async (t) => {

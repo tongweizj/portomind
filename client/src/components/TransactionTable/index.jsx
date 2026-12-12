@@ -14,7 +14,7 @@ import './TransactionTable.css';
 //   ② 组合详情「交易记录」Tab（只读）
 //   ③ 「全部交易」聚合页（showPortfolio=true，只读）
 // 本组件只负责展示，不承载任何写校验——写路径始终经服务端（AC10）。
-// 3.0：外观交给通用 DataTable；保留 table.transaction-table 类名与列顺序（e2e-task-044 按列序号定位）。
+// 3.0：外观交给通用 DataTable；保留 table.transaction-table 类名与列顺序。
 
 const ASSET_TYPE_LABELS = Object.fromEntries(ASSET_TYPES.map(o => [o.value, o.label]));
 

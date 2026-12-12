@@ -269,8 +269,8 @@ test('两个账户的持仓、现金、统计与流水：按户重放后相加�
 
   const read = await overview(A);
   assert.deepEqual(read.totals, [
-    { currency: 'CAD', remainingCost: 250, marketValue: 300, unrealizedPnl: 50, realizedPnl: 0 },
-    { currency: 'USD', remainingCost: 2500, marketValue: 1800, unrealizedPnl: -700, realizedPnl: 250 }
+    { currency: 'CAD', remainingCost: 250, marketValue: 300, unrealizedPnl: 50, unrealizedPct: 20, realizedPnl: 0 },
+    { currency: 'USD', remainingCost: 2500, marketValue: 1800, unrealizedPnl: -700, unrealizedPct: -28, realizedPnl: 250 }
   ]);
   assert.deepEqual(read.cash.currencies.map(item => [item.currency, item.balance]), [['CAD', -250], ['USD', -2250]]);
 
@@ -535,4 +535,21 @@ test('组合概览给出最近一次调仓时间：取已调仓记录中 execute
   }));
   assert.equal((await overview(A)).lastExecutedAt, '2026-04-05T00:00:00.000Z');
   assert.equal((await overview(B)).lastExecutedAt, null);
+});
+
+test('同一账户同一标的出现两种币种时不并成一个币种：两个币种都报账本问题、数值缺失', async (t) => {
+  freshWorld(t, {
+    accounts: { ONE: A },
+    transactions: [
+      tx(ONE, '2026-01-05', { quantity: 4, price: 100 }),
+      tx(ONE, '2026-01-06', { quantity: 6, price: 130, currency: 'CAD' }),
+      tx(ONE, '2026-01-07', { ...XEQ, quantity: 1, price: 25 })
+    ]
+  });
+  const view = await ok('GET', `/api/source-accounts/${ONE}/positions`);
+  assert.deepEqual(view.issues.map(item => [item.symbol, item.currency, item.code]),
+    [['VTI.US', 'CAD', 'MIXED_CURRENCY'], ['VTI.US', 'USD', 'MIXED_CURRENCY']]);
+  assert.deepEqual(view.positions.map(item => item.symbol), ['XEQ.TO']);
+  const overview = await ok('GET', `/api/portfolios/${A}/overview`);
+  assert.deepEqual(overview.totals.map(item => [item.currency, item.marketValue]), [['CAD', null], ['USD', null]]);
 });

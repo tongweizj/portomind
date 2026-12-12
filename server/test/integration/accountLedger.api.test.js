@@ -231,6 +231,7 @@ test('缺最新价：市值与未实现盈亏为 null，不按 0 计', async (t)
   const view = await read(ASSIGNED, 'positions');
   assert.equal(view.positions[0].marketValue, null);
   assert.equal(view.totals[0].marketValue, null);
+  assert.equal(view.totals[0].unrealizedPct, null);
   assert.equal(view.totals[0].remainingCost, 1005);
 });
 
