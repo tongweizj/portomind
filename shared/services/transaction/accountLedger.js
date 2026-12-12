@@ -8,6 +8,7 @@ const Transaction = require('../../models/transaction');
 const marketData = require('../marketData.service');
 const { calculatePositions, replayLedger } = require('./positionCalculator');
 const { visibleQuery, pendingQuery } = require('./visibility');
+const { isCashAction } = require('../../constants/transaction.constants');
 const { cashCurrencyOf, cashDateOf, deriveCashAmount, hasCashAmount, hasCashEffect, roundMoney } = require('./cashFlow');
 const { todayString } = require('../../utils/marketTime');
 const { businessError } = require('../transactionImport/common');
@@ -74,6 +75,13 @@ function replayAccount(transactions, latestPrices = {}) {
   const issues = [];
   for (const symbol of [...bySymbol.keys()].sort()) {
     const list = bySymbol.get(symbol);
+    // 一个标的只应有一个原币种；混入另一个时数量与成本都不能合并，两个币种都按缺失处理
+    const currencies = [...new Set(list.filter(tx => !isCashAction(tx.action) && tx.currency).map(tx => tx.currency))].sort();
+    if (currencies.length > 1) {
+      const message = `${symbol} 的流水出现了多个币种（${currencies.join('、')}），无法推算持仓`;
+      issues.push(...currencies.map(currency => ({ symbol, currency, code: 'MIXED_CURRENCY', message })));
+      continue;
+    }
     try {
       const open = calculatePositions(list, latestPrices);
       if (open.length) positions.push(...open);

@@ -15,12 +15,12 @@ const AlertEvent = require('../models/alertEvent');
 const { assertLedgerOpen } = require('../models/ledgerWriteGuard');
 const Portfolio = require('../models/portfolio');
 const Price = require('../models/price');
-const RebalanceRecord = require('../models/rebalanceRecord');
 const marketData = require('./marketData.service');
 const valuationService = require('./valuation.service');
 const tracker = require('./portfolio/positionTracker');
 const aggregator = require('./portfolio/assetClassAggregator');
 const { buildPortfolioSummary } = require('./portfolio/summary');
+const { getLastExecutedAt } = require('./rebalance/recorder');
 const { todayString, dateBounds } = require('../utils/marketTime');
 const { logger } = require('../config/logger');
 
@@ -163,13 +163,10 @@ async function shouldSuppress(rule, now) {
 
 /** 组合漂移（复用组合卡片徽标口径，见 summary.buildPortfolioSummary）。 */
 async function computeDrift(portfolioId) {
-  const [portfolio, positions, lastExecuted] = await Promise.all([
+  const [portfolio, positions, lastExecutedAt] = await Promise.all([
     Portfolio.findById(portfolioId).lean(),
     tracker.aggregate(portfolioId),
-    RebalanceRecord
-      .findOne({ portfolioId, status: 'EXECUTED' })
-      .sort({ executedAt: -1, timestamp: -1 })
-      .lean()
+    getLastExecutedAt(portfolioId)
   ]);
   if (!portfolio) return null;
   // CM-08：大类目标模式下按大类伪持仓计算漂移（drift_exceed 规则口径一致）
@@ -184,7 +181,7 @@ async function computeDrift(portfolioId) {
     portfolio,
     positions,
     classPositions,
-    lastExecutedAt: lastExecuted?.executedAt || lastExecuted?.timestamp || null
+    lastExecutedAt
   }).drift;
 }
 
@@ -295,9 +292,9 @@ async function evaluateAll({ now = new Date() } = {}) {
       const positions = rule.portfolioId
         ? positionsByPortfolio[rule.portfolioId.toString()] || []
         : [];
-      const positionsBySymbol = Object.fromEntries(
-        positions.map(position => [position.symbol, position])
-      );
+      // 同一标的有两个币种时规则无从得知指哪一个：不取任何一个
+      const ofSymbol = positions.filter(position => position.symbol === rule.symbol);
+      const positionsBySymbol = ofSymbol.length === 1 ? { [rule.symbol]: ofSymbol[0] } : {};
       const drift = rule.ruleType === 'drift_exceed'
         ? driftCache.get(rule.portfolioId.toString())
         : null;

@@ -536,3 +536,20 @@ test('组合概览给出最近一次调仓时间：取已调仓记录中 execute
   assert.equal((await overview(A)).lastExecutedAt, '2026-04-05T00:00:00.000Z');
   assert.equal((await overview(B)).lastExecutedAt, null);
 });
+
+test('同一账户同一标的出现两种币种时不并成一个币种：两个币种都报账本问题、数值缺失', async (t) => {
+  freshWorld(t, {
+    accounts: { ONE: A },
+    transactions: [
+      tx(ONE, '2026-01-05', { quantity: 4, price: 100 }),
+      tx(ONE, '2026-01-06', { quantity: 6, price: 130, currency: 'CAD' }),
+      tx(ONE, '2026-01-07', { ...XEQ, quantity: 1, price: 25 })
+    ]
+  });
+  const view = await ok('GET', `/api/source-accounts/${ONE}/positions`);
+  assert.deepEqual(view.issues.map(item => [item.symbol, item.currency, item.code]),
+    [['VTI.US', 'CAD', 'MIXED_CURRENCY'], ['VTI.US', 'USD', 'MIXED_CURRENCY']]);
+  assert.deepEqual(view.positions.map(item => item.symbol), ['XEQ.TO']);
+  const overview = await ok('GET', `/api/portfolios/${A}/overview`);
+  assert.deepEqual(overview.totals.map(item => [item.currency, item.marketValue]), [['CAD', null], ['USD', null]]);
+});
