@@ -48,7 +48,9 @@ function TransactionForm({ account, transaction }) {
   const asset = assets.find(item => item.symbol === form.symbol)
     || (transaction?.symbol === form.symbol ? { ...transaction, type: transaction.assetType } : null);
   const listed = assets.some(item => item.symbol === initial.symbol);
-  const held = holdings?.positions.find(item => item.symbol === form.symbol)?.quantity ?? 0;
+  // 账本推算不出持仓的标的、以及持仓尚未读到时为 null（显示「—」），确实没持有才是 0
+  const broken = holdings?.issues.some(item => item.symbol === form.symbol);
+  const held = !holdings || broken ? null : holdings.positions.find(item => item.symbol === form.symbol)?.quantity ?? 0;
   const isCnBuy = form.action === 'buy' && CN_MARKETS.includes(asset?.market);
   const back = ROUTES.BROKERAGE_ACCOUNT_DETAIL(account.id);
 

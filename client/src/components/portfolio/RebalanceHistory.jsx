@@ -8,6 +8,7 @@ import { getApiErrorMessage } from '../../services/api.client';
 import { EmptyState, ErrorState, LoadingState } from '../../components/DataState';
 import { REBALANCE_MODE_LABELS, REBALANCE_STATUS_LABELS } from '../../constants/enums';
 import { DataTable, TablePager } from '../DataTable';
+import { isSuperseded } from '../../utils/rebalanceDisplay';
 import { Banner, Button, Chip } from '../ui';
 
 const STATUS_TONE = {
@@ -89,9 +90,10 @@ export default function RebalanceHistory() {
       key: 'actions', title: '操作', align: 'right', nowrap: true,
       render: rec => (
         <span className="space-x-2">
-          {rec.status === 'PENDING' && (
+          {rec.status === 'PENDING' && !isSuperseded(rec, records) && (
             <Button size="sm" disabled={loading} onClick={() => changeStatus(markAdjusted, rec._id, '标记失败')}>标记为已调仓</Button>
           )}
+          {rec.status === 'PENDING' && isSuperseded(rec, records) && <span className="text-xs text-gray-400">已被后续调仓取代</span>}
           {/* 停用前由系统写过交易的历史记录对应真实流水，只读 */}
           {rec.status === 'EXECUTED' && !rec.executedTransactionIds?.length && (
             <Button size="sm" disabled={loading} onClick={() => changeStatus(unmarkAdjusted, rec._id, '取消标记失败')}>取消标记</Button>

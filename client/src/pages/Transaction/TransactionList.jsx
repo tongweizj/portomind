@@ -54,7 +54,13 @@ export default function TransactionList() {
         setTransactions(result.data);
         setPagination(result.pagination || { page, pageSize: PAGE_SIZE, total: result.data.length });
       })
-      .catch(err => { if (active) setError(getApiErrorMessage(err, '加载交易失败')); })
+      .catch(err => {
+        if (!active) return;
+        // 旧行不对应当前的筛选与页码，不能留在界面上
+        setTransactions([]);
+        setPagination({ page, pageSize: PAGE_SIZE, total: 0 });
+        setError(getApiErrorMessage(err, '加载交易失败'));
+      })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [page, filters]);
@@ -138,7 +144,7 @@ export default function TransactionList() {
         <div className="rounded p-6 text-center text-sm" style={{ backgroundColor: colors.bgCard, color: colors.textMuted }}>
           数据加载中…
         </div>
-      ) : transactions.length === 0 ? (
+      ) : error ? null : transactions.length === 0 ? (
         <div className="rounded p-6 text-center text-sm" style={{ border: `1px dashed ${colors.border}`, color: colors.textMuted }}>
           {filtered ? '当前筛选条件下没有交易记录。' : '暂无交易记录。'}
         </div>
