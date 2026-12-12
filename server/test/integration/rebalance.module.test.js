@@ -97,3 +97,37 @@ test('零市值只有显式现金预算时才产生买入建议', () => {
   assert.equal(funded.suggestions[0].action, 'buy');
   assert.equal(funded.suggestions[0].quantity, 5);
 });
+
+test('任一持仓缺价时不给出偏离与建议依据，只保留时间间隔阈值', () => {
+  const result = evaluateThresholds({
+    targets: [{ symbol: 'VTI', targetRatio: 50 }, { symbol: 'BND', targetRatio: 50 }],
+    positions: [{ symbol: 'VTI', marketValue: 1000 }, { symbol: 'BND', marketValue: null }],
+    settings: { absoluteDeviation: 5, relativeDeviation: 10, timeInterval: 30 }
+  });
+  assert.deepEqual(result.triggeredThresholds, ['timeInterval']);
+  assert.equal(result.totalValue, null);
+  assert.deepEqual(result.reasons, ['MISSING_MARKET_PRICE', 'NEVER_EXECUTED']);
+  for (const detail of result.details) {
+    assert.deepEqual(
+      [detail.currentRatio, detail.absoluteDeviation, detail.relativeDeviation, detail.triggeredThresholds],
+      [null, null, null, []], detail.symbol
+    );
+  }
+});
+
+test('同一标的有两个币种的持仓时不相互覆盖：偏离缺失、建议拒绝生成', () => {
+  const positions = [
+    { symbol: 'VTI', currency: 'USD', quantity: 10, latestPrice: 80, marketValue: 800 },
+    { symbol: 'VTI', currency: 'CAD', quantity: 1, latestPrice: 80, marketValue: 80 }
+  ];
+  const result = evaluateThresholds({
+    targets: [{ symbol: 'VTI', targetRatio: 100 }], positions, settings: { absoluteDeviation: 5 }
+  });
+  assert.equal(result.needsRebalance, false);
+  assert.deepEqual(result.reasons, ['SYMBOL_CURRENCY_CONFLICT']);
+  assert.equal(result.details[0].currentRatio, null);
+  assert.throws(
+    () => buildSuggestions({ targets: [{ symbol: 'VTI', targetRatio: 100 }], positions, latestPrices: {} }),
+    { code: 'SYMBOL_CURRENCY_CONFLICT' }
+  );
+});

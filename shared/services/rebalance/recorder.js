@@ -12,11 +12,15 @@ async function createRecord(portfolioId, mode, suggestions, metadata = {}) {
   }).save();
 }
 
-/** 条件更新单条记录的状态；条件不满足时由 reject(record) 说明原因。 */
-async function transition(recordId, filter, $set, reject) {
+function assertRecordId(recordId) {
   if (!mongoose.Types.ObjectId.isValid(recordId)) {
     throw businessError(400, 'INVALID_REBALANCE_RECORD_ID', '再平衡记录 id 无效');
   }
+}
+
+/** 条件更新单条记录的状态；条件不满足时由 reject(record) 说明原因。 */
+async function transition(recordId, filter, $set, reject) {
+  assertRecordId(recordId);
   const updated = await RebalanceRecord.findOneAndUpdate({ _id: recordId, ...filter }, { $set }, { new: true }).lean();
   if (updated) return updated;
   const record = await RebalanceRecord.findById(recordId).lean();
@@ -24,11 +28,21 @@ async function transition(recordId, filter, $set, reject) {
   throw reject(record);
 }
 
+/** 在最近一次调仓之前（含同时）生成的建议基于调仓前的持仓，已失效。 */
+function isSuperseded(timestamp, lastExecutedAt) {
+  return Boolean(lastExecutedAt) && new Date(timestamp) <= new Date(lastExecutedAt);
+}
+
 /**
  * 标记为已调仓：只改记录状态，不写任何流水（成交由用户在券商账户中录入或导入）。
  * 时间间隔阈值与「上次再平衡」以最近一条 EXECUTED 记录的 executedAt 计。
  */
-function markAdjusted(recordId) {
+async function markAdjusted(recordId) {
+  assertRecordId(recordId);
+  const record = await RebalanceRecord.findById(recordId).lean();
+  if (record?.status === 'PENDING' && isSuperseded(record.timestamp, await getLastExecutedAt(record.portfolioId))) {
+    throw businessError(409, 'REBALANCE_RECORD_SUPERSEDED', '这条建议生成于最近一次调仓之前，已不适用；请重新生成建议');
+  }
   return transition(recordId, { status: 'PENDING' }, { status: 'EXECUTED', executedAt: new Date() },
     () => businessError(409, 'REBALANCE_RECORD_NOT_PENDING', '只有待确认的建议可以标记为已调仓，请刷新后查看当前状态'));
 }
@@ -62,4 +76,4 @@ async function getHistory(portfolioId, page = 1, pageSize = 20) {
   return { total, data };
 }
 
-module.exports = { createRecord, markAdjusted, unmarkAdjusted, getLastExecutedAt, getHistory };
+module.exports = { createRecord, markAdjusted, unmarkAdjusted, isSuperseded, getLastExecutedAt, getHistory };
