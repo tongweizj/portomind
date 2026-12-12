@@ -625,6 +625,43 @@ async function main() {
     assert.match(ok(migrate('tampered', 'rollback', ['--out', '<out>', '--execute']), 2).text, /NEWER_CHANGES/);
   });
 
+  const release = ['--out', '<out>', '--execute'];
+  /** 旧进程绕过拦截删除后：放行须拒绝并指出记录；操作者明确接受缺失才放行。 */
+  const assertDeletionBlocksRelease = async (name, db, collection, _id) => {
+    await db.collection(collection).deleteOne({ _id });
+    const refused = ok(migrate(name, 'release', release), 2);
+    assert.match(refused.text, /FROZEN_DATA_MISSING/);
+    assert.deepEqual(refused.read('details.json').error.details, [{ collection, ids: [String(_id)] }]);
+    assert.equal((await boundaryOf(db)).state, 'frozen');
+    ok(migrate(name, 'release', [...release, '--accept-missing']));
+    assert.equal((await boundaryOf(db)).state, 'open');
+  };
+
+  await scenario('任何状态放行前都核对冻结后的删除：未迁移、已回退、放行后重新冻结', async () => {
+    await assertDeletionBlocksRelease('unmigrated', await frozen('unmigrated'), 'transactions', T(5));
+
+    const rolled = await frozen('rolled');
+    ok(migrate('rolled', 'apply', apply));
+    ok(migrate('rolled', 'rollback', ['--out', '<out>', '--execute']));
+    await assertDeletionBlocksRelease('rolled', rolled, 'rebalancerecords', oid('f9'));
+
+    const completed = await frozen('completed');
+    ok(migrate('completed', 'apply', apply));
+    ok(migrate('completed', 'release', release));
+    ok(migrate('completed', 'freeze', freeze));
+    await assertDeletionBlocksRelease('completed', completed, 'transactions', T(5));
+  });
+
+  await scenario('冻结中断在复核之前：重跑仍检查在途写入', async () => {
+    const db = await frozen('unchecked');
+    // 模拟：两层拦截已就位、进程在复核在途写入之前被终止
+    await db.collection('ledgerwriteboundaries').updateOne({ _id: 'ledger' }, { $unset: { sealedAt: '' } });
+    await db.collection('ledgerwriteboundaries').deleteMany({ _id: /^seal:/ });
+    await db.collection('transactions').insertOne({ _id: T(92), status: 'pending' }, { bypassDocumentValidation: true });
+    assert.match(ok(migrate('unchecked', 'freeze', freeze), 2).text, /WRITERS_ACTIVE/);
+    assert.equal((await boundaryOf(db)).state, 'open');
+  });
+
   await scenario('迁移中断期间有记录被改动：续跑停止并指出记录，不覆盖', async () => {
     const db = await frozen('foreign');
     assert.ok(await killAt('apply', 'foreign', 4));
