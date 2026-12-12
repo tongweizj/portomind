@@ -7,24 +7,24 @@ const Transaction = require('../../models/transaction');
 const ImportBatch = require('../../models/importBatch');
 const TransferLeg = require('../../models/transferLeg');
 const { LedgerLease } = require('../transaction/ledgerLease');
-const { businessError } = require('./common');
+const { DURABLE, businessError } = require('./common');
 
 /** 成对删除：全部端一起删除（日志已落库，可重复执行）。 */
 async function finishDeletion(batch) {
-  await Transaction.deleteMany({ _id: { $in: batch.deletes } });
-  await ImportBatch.updateOne({ _id: batch._id }, { $set: { status: 'committed' } });
+  await Transaction.deleteMany({ _id: { $in: batch.deletes } }, DURABLE);
+  await ImportBatch.updateOne({ _id: batch._id }, { $set: { status: 'committed' } }, DURABLE);
 }
 
 async function finishLegs(batchId) {
-  await TransferLeg.updateMany({ stagedBatchId: batchId, status: 'pending' }, { $set: { status: 'staged' } });
-  await TransferLeg.updateMany({ consumedBatchId: batchId, status: 'consuming' }, { $set: { status: 'committed' } });
+  await TransferLeg.updateMany({ stagedBatchId: batchId, status: 'pending' }, { $set: { status: 'staged' } }, DURABLE);
+  await TransferLeg.updateMany({ consumedBatchId: batchId, status: 'consuming' }, { $set: { status: 'committed' } }, DURABLE);
 }
 
 /** 释放 TASK-119 之前的批次留下的伴随锁记录（现行代码不再产生）。 */
 async function releaseCompanions(batchId, status) {
   await ImportBatch.updateMany(
     { parentBatchId: batchId, status: 'committing' },
-    { $set: { status }, $unset: { lockKey: '' } }
+    { $set: { status }, $unset: { lockKey: '' } }, DURABLE
   );
 }
 
@@ -49,31 +49,31 @@ async function settleBatch(batch, reason) {
   }
   if (await hasFlipped(batch)) {
     // 账本已对外可见：补完可能中断在半途的翻转与暂存一端状态（向前恢复）
-    await Transaction.updateMany({ 'source.importBatchId': batchId, status: 'pending' }, { $set: { status: 'committed' } });
+    await Transaction.updateMany({ 'source.importBatchId': batchId, status: 'pending' }, { $set: { status: 'committed' } }, DURABLE);
     await finishLegs(batchId);
     await releaseCompanions(batchId, 'committed');
     await ImportBatch.updateOne(
       { _id: batchId },
-      { $set: { status: 'committed', phase: 'flipped', error: `recovered forward: ${String(reason).slice(0, 400)}` }, $unset: { lockKey: '' } }
+      { $set: { status: 'committed', phase: 'flipped', error: `recovered forward: ${String(reason).slice(0, 400)}` }, $unset: { lockKey: '' } }, DURABLE
     );
     return;
   }
-  await TransferLeg.deleteMany({ stagedBatchId: batchId, status: 'pending' });
+  await TransferLeg.deleteMany({ stagedBatchId: batchId, status: 'pending' }, DURABLE);
   await TransferLeg.updateMany(
     { consumedBatchId: batchId, status: 'consuming' },
-    { $set: { status: 'staged' }, $unset: { consumedBatchId: '', transactionId: '' } }
+    { $set: { status: 'staged' }, $unset: { consumedBatchId: '', transactionId: '' } }, DURABLE
   );
   await releaseCompanions(batchId, 'rolled_back');
-  await Transaction.deleteMany({ 'source.importBatchId': batchId, status: 'pending' });
+  await Transaction.deleteMany({ 'source.importBatchId': batchId, status: 'pending' }, DURABLE);
   for (const { transactionId, before, unset } of updates || []) {
     const restore = {};
     if (before && Object.keys(before).length) restore.$set = before;
     if (unset && unset.length) restore.$unset = Object.fromEntries(unset.map(key => [key, '']));
-    if (Object.keys(restore).length) await Transaction.updateOne({ _id: transactionId }, restore);
+    if (Object.keys(restore).length) await Transaction.updateOne({ _id: transactionId }, restore, DURABLE);
   }
   await ImportBatch.updateOne(
     { _id: batchId },
-    { $set: { status: 'rolled_back', error: String(reason).slice(0, 500) }, $unset: { lockKey: '', requestKey: '' } }
+    { $set: { status: 'rolled_back', error: String(reason).slice(0, 500) }, $unset: { lockKey: '', requestKey: '' } }, DURABLE
   );
 }
 
@@ -92,7 +92,7 @@ async function recoverImportBatch(batchId, reason = 'stale batch recovered') {
       await settleBatch(batch, reason);
     } else if (batch?.status === 'rolled_back') {
       // 已被其他写入者回滚，但本批次可能在失去锁之后又写出 pending 行
-      await Transaction.deleteMany({ 'source.importBatchId': batch._id, status: 'pending' });
+      await Transaction.deleteMany({ 'source.importBatchId': batch._id, status: 'pending' }, DURABLE);
     }
   } catch (error) {
     if (!['LEASE_BUSY', 'LEASE_LOST'].includes(error.code)) throw error;
