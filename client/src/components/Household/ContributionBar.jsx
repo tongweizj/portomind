@@ -33,6 +33,9 @@ export default function ContributionBar({ contributions }) {
   const ratioSum = segments.reduce((sum, item) => sum + Number(item.contribution.ratio), 0);
   const widthOf = (ratio) => (ratioSum > 100 ? (Number(ratio) / ratioSum) * 100 : Number(ratio));
 
+  // 有缺项时分母只含算得出的部分：占比不代表全部家庭资产
+  const partial = list.some(item => item.cnyValue == null);
+
   // 单出口结构（Reviewer R-1 返修）：标题与口径说明都放在条件分支**之外**，
   // 空态只替换中间那一段内容。原实现 `if (list.length === 0) return <EmptyState />`
   // 属整块早退，会把返回 JSX 里的兄弟节点一并吞掉 —— 包括 AC14/OD-3 要求恒显示的说明。
@@ -87,6 +90,11 @@ export default function ContributionBar({ contributions }) {
         </>
       )}
 
+      {partial && (
+        <p className="text-xs" style={{ color: colors.warn }}>
+          有持仓缺价或缺汇率：占比只覆盖可估值部分，分母不含缺项；折算不完整的组合不占条宽。
+        </p>
+      )}
       <p className="text-xs text-gray-400">{SCOPE_NOTE}</p>
     </div>
   );

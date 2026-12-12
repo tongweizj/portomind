@@ -14,6 +14,7 @@ const utc = require('dayjs/plugin/utc');
 const Transaction = require('../../models/transaction');
 const SourceAccount = require('../../models/sourceAccount');
 const ImportBatch = require('../../models/importBatch');
+const LedgerMigration = require('../../models/ledgerMigration');
 const { ASSET_CURRENCIES } = require('../../constants/asset.constants');
 const { PAIRED_ACTIONS } = require('../../constants/transaction.constants');
 const { visibleQuery, pendingQuery } = require('../transaction/visibility');
@@ -100,6 +101,17 @@ function sortItems(items) {
 }
 
 /**
+ * 该账户及账本迁移时并入它的账户。历史导入批次不改写，仍记着原账户（迁移记录见 services/ledgerMigration）。
+ */
+async function batchOwnersOf(sourceAccountId) {
+  const runs = await LedgerMigration.find({ state: { $in: ['applied', 'completed'] } }).lean();
+  const merged = runs.flatMap(run => run.mapping.mappings)
+    .filter(item => item.target.sourceAccountId === String(sourceAccountId))
+    .flatMap(item => item.target.mergedSourceAccountIds);
+  return [String(sourceAccountId), ...merged];
+}
+
+/**
  * 核对一个来源账户在 [from, to]（含两端，按现金日期）内各币种的已结算现金。
  * input = { from, to, balances?: { <币种>: { opening?, closing? } } }
  */
@@ -114,7 +126,7 @@ async function reconcileCash(sourceAccountId, input) {
   const [visible, pending, batches] = await Promise.all([
     Transaction.find(visibleQuery({ sourceAccountId })).lean(),
     Transaction.find(pendingQuery({ sourceAccountId })).lean(),
-    ImportBatch.find({ sourceAccountId }).lean()
+    batchOwnersOf(sourceAccountId).then(ids => ImportBatch.find({ sourceAccountId: { $in: ids } }).lean())
   ]);
 
   // 换汇两端按 (导入批次, 组号) 分组；在全部可见流水中找对端（对端可落在期间外）

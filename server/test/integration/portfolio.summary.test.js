@@ -205,12 +205,15 @@ test('AC-03：pendingRebalanceCount 单次聚合，仅 PENDING 计入', async (t
   t.mock.method(AlertEvent, 'aggregate', async () => []);
 
   let pipeline = null;
+  const after = new Date('2026-02-04T00:00:00.000Z');
   const records = [
-    { portfolioId: p1._id, status: 'PENDING' },
-    { portfolioId: p1._id, status: 'PENDING' },
-    { portfolioId: p2._id, status: 'PENDING' },
-    { portfolioId: p1._id, status: 'EXECUTED' },
-    { portfolioId: p2._id, status: 'REVOKED' }
+    { portfolioId: p1._id, status: 'PENDING', timestamp: after },
+    { portfolioId: p1._id, status: 'PENDING', timestamp: after },
+    { portfolioId: p2._id, status: 'PENDING', timestamp: after },
+    // 最近一次调仓之前生成：已失效，不算待确认
+    { portfolioId: p2._id, status: 'PENDING', timestamp: new Date('2026-02-02T00:00:00.000Z') },
+    { portfolioId: p1._id, status: 'EXECUTED', timestamp: after },
+    { portfolioId: p2._id, status: 'REVOKED', timestamp: after }
   ];
   t.mock.method(RebalanceRecord, 'aggregate', async (nextPipeline) => {
     pipeline = nextPipeline;
@@ -218,9 +221,9 @@ test('AC-03：pendingRebalanceCount 单次聚合，仅 PENDING 计入', async (t
     for (const record of records) {
       if (record.status !== 'PENDING') continue;
       const key = record.portfolioId.toString();
-      grouped.set(key, (grouped.get(key) || 0) + 1);
+      grouped.set(key, [...(grouped.get(key) || []), record.timestamp]);
     }
-    return [...grouped.entries()].map(([id, count]) => ({ _id: id, count }));
+    return [...grouped.entries()].map(([id, timestamps]) => ({ _id: id, timestamps }));
   });
 
   let findOneCalls = 0;
@@ -240,7 +243,7 @@ test('AC-03：pendingRebalanceCount 单次聚合，仅 PENDING 计入', async (t
   const result = await computeSummary();
 
   assert.deepEqual(pipeline[0], { $match: { status: 'PENDING' } });
-  assert.deepEqual(pipeline[1].$group, { _id: '$portfolioId', count: { $sum: 1 } });
+  assert.deepEqual(pipeline[1].$group, { _id: '$portfolioId', timestamps: { $push: '$timestamp' } });
   assert.equal(result[0].stats.pendingRebalanceCount, 2);
   assert.equal(result[1].stats.pendingRebalanceCount, 1);
   assert.equal(result[0].stats.lastExecutedAt.getTime(), executedAt.getTime());

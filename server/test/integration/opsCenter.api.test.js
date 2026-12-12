@@ -171,6 +171,7 @@ test('筛选、排序与分页参数由服务端处理，翻页返回对应页�
 });
 
 test('filter/search 参数进入服务端查询；四类 missingType 各有覆盖', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_SYNCED });
   const assets = [
     makeAsset({ _id: 'f1', symbol: 'AAA.US', name: 'Alpha' }),
     makeAsset({ _id: 'f2', symbol: 'OFF.US', name: 'Off', active: false }),

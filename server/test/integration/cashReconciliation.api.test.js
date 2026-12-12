@@ -305,3 +305,26 @@ test('S6 现金日期规则：无结算日的现金类流水按活动日计入�
   assert.equal(interest.cashDateBasis, 'activity');
   assert.equal(interest.cashDate, '2026-03-20');
 });
+
+test('账本迁移合并掉的账户：其历史批次的「有推迟行」在目标账户上仍提示，批次记录不改写', async (t) => {
+  const MERGED = '64b000000000000000000c23';
+  const batch = {
+    _id: '64b000000000000000000c41', sourceAccountId: MERGED, status: 'committed', fileName: 'old.csv',
+    counts: { deferred: 2 }, createdAt: new Date('2026-03-10')
+  };
+  const run = state => ({
+    _id: `v1#${state}`, state,
+    mapping: { mappings: [{ target: { action: 'reuse', sourceAccountId: SOURCE_ID, mergedSourceAccountIds: [MERGED] } }] }
+  });
+  const world = freshWorld(t, { importBatches: [batch], ledgerMigrations: [run('completed')] });
+  const before = structuredClone(world.importBatches);
+  await importRows(ROWS_B);
+
+  const { CAD } = byCurrency(await reconcile(PERIOD));
+  assert.equal(CAD.missing.find(item => item.code === 'IMPORT_DEFERRED')?.count, 2);
+  assert.deepEqual(world.importBatches[0], before[0]);
+
+  // 已回退的迁移不算合并
+  world.ledgerMigrations.splice(0, 1, run('rolled_back'));
+  assert.ok(!codes(byCurrency(await reconcile(PERIOD)).CAD).includes('IMPORT_DEFERRED'));
+});
