@@ -1,5 +1,5 @@
 // 家庭总资产（RMB 折算）—— 纯展示组件，只在「家庭总览」使用（TASK-122）。
-import { formatCny, formatMoney } from '../../utils/priceDisplay';
+import { formatCny, formatCurrencyAmount } from '../../utils/priceDisplay';
 
 /** 币种展示顺序：CNY → USD → CAD → HKD，其余字母序（AC-07）。 */
 const SUBTOTAL_ORDER = ['CNY', 'USD', 'CAD', 'HKD'];
@@ -17,7 +17,7 @@ function formatSubtotal(buckets) {
   return keys.map(k => {
     const amount = buckets[k]?.amount;
     if (amount == null) return `${k} —`;
-    return formatMoney(amount, k);
+    return formatCurrencyAmount(amount, k);
   }).join(' · ');
 }
 

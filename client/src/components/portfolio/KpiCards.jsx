@@ -11,11 +11,8 @@ import { Banner, Card } from '../ui';
 
 const toneOf = value => (value == null ? colors.textPrimary : value >= 0 ? colors.up : colors.down);
 
-function unrealizedPct({ unrealizedPnl, remainingCost }) {
-  if (unrealizedPnl == null || !remainingCost) return '';
-  const pct = (unrealizedPnl / remainingCost) * 100;
-  return `（${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%）`;
-}
+// 百分比由服务端给出
+const pctText = pct => (pct == null ? '' : `（${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%）`);
 
 export default function KpiCards() {
   const { id: portfolioId } = useParams();
@@ -30,7 +27,7 @@ export default function KpiCards() {
     {
       label: '未实现盈亏',
       lines: totals.map(row => ({
-        key: row.currency, text: `${row.currency ?? ''} ${formatMoney(row.unrealizedPnl)}${unrealizedPct(row)}`, color: toneOf(row.unrealizedPnl),
+        key: row.currency, text: `${row.currency ?? ''} ${formatMoney(row.unrealizedPnl)}${pctText(row.unrealizedPct)}`, color: toneOf(row.unrealizedPnl),
       })),
     },
     {
@@ -48,7 +45,7 @@ export default function KpiCards() {
         <Banner tone="warning" title="以下标的的流水无法推算出持仓，相关币种合计不给出">
           <ul className="list-disc pl-5">
             {data.issues.map(issue => (
-              <li key={`${issue.accountId}-${issue.symbol}`}>{aliases.get(issue.accountId) ?? '成员账户'} · {issue.symbol}：{issue.message}</li>
+              <li key={`${issue.accountId}-${issue.symbol}-${issue.currency}`}>{aliases.get(issue.accountId) ?? '成员账户'} · {issue.symbol}：{issue.message}</li>
             ))}
           </ul>
         </Banner>
