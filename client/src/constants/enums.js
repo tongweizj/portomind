@@ -43,10 +43,15 @@ export const TRANSACTION_ACTION_LABELS = Object.freeze(
 );
 
 /**
- * 手动录入 / 编辑开放的动作。必须与 shared/constants/transaction.constants.js 的 MANUAL_ACTIONS 同步。
- * 其余动作（现金类、换汇、划转、拆股）经导入或账户内「证券划转」写入：界面不提供「编辑」（Human 决定 10），可删除后重新录入。
+ * 手工入金 / 出金：无标的，只填币种、金额、日期与备注。必须与 shared/constants/transaction.constants.js 的 CASH_MOVEMENT_ACTIONS 同步。
  */
-export const MANUAL_TRANSACTION_ACTIONS = Object.freeze(['buy', 'sell', 'div_cash', 'div_reinvest']);
+export const CASH_MOVEMENT_ACTIONS = Object.freeze(['cash_in', 'cash_out']);
+
+/**
+ * 手动录入 / 编辑开放的动作。必须与 shared/constants/transaction.constants.js 的 MANUAL_ACTIONS 同步。
+ * 其余动作（税款等现金类、换汇、划转、拆股）经导入或账户内「证券划转」写入：界面不提供「编辑」（Human 决定 10），可删除后重新录入。
+ */
+export const MANUAL_TRANSACTION_ACTIONS = Object.freeze(['buy', 'sell', 'div_cash', 'div_reinvest', ...CASH_MOVEMENT_ACTIONS]);
 
 /**
  * 成对入账的动作：删除一端时服务端两端一起删除（Human 决定 10），界面先确认。

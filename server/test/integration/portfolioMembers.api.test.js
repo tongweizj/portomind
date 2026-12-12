@@ -397,21 +397,30 @@ test('提醒引擎的组合级盈亏与偏离规则按当前成员评估', async
 
 // ── 家庭汇总取数 ──
 
+/** 给成交配上等额的出入金，使各账户现金为 0：总额即持仓市值，便于核对归属口径（现金口径见 familyCash.api.test.js）。 */
+const funded = transactions => transactions.flatMap((item) => {
+  const amount = item.quantity * item.price * (item.action === 'sell' ? -1 : 1);
+  return [item, tx(item.sourceAccountId, '2026-01-01', {
+    symbol: undefined, assetType: undefined, market: undefined, quantity: undefined, price: undefined,
+    currency: item.currency, action: amount < 0 ? 'cash_out' : 'cash_in', cashAmount: amount, cashCurrency: item.currency
+  })];
+});
+
 test('家庭汇总覆盖全部券商账户，含未分配与归档组合；归属变化不改变总额，缺价时亦然', async (t) => {
   const world = freshWorld(t, {
     accounts: { ONE: A, TWO: B },
-    transactions: [
+    transactions: funded([
       ...twoLedgers().slice(0, 4),
       tx(FREE, '2026-01-08', { ...XEQ, quantity: 2, price: 20 }),
       tx(ONE, '2026-01-04', { symbol: 'NOPRICE.SH', market: 'CN-SH', currency: 'CNY', quantity: 1, price: 9 })
-    ]
+    ])
   });
   world.portfolios[1].archived = true;
   const first = await ok('GET', '/api/family/summary');
   // USD (5 + 10)×120×7 = 12600，CAD (10 + 2)×30×5 = 1800；缺价的 CNY 列为缺项
   assert.equal(first.totalCny, 14400);
   assert.deepEqual(first.missing, [{
-    accountId: ONE, portfolioId: A, currency: 'CNY', code: 'VALUE_MISSING', accountName: '合成账户 一', symbols: [{ symbol: 'NOPRICE.SH', reason: 'PRICE_MISSING' }]
+    accountId: ONE, portfolioId: A, currency: 'CNY', code: 'VALUE_MISSING', accountName: '合成账户 一', symbols: [{ symbol: 'NOPRICE.SH', reason: 'PRICE_MISSING' }], cashMissing: false
   }]);
   const byId = Object.fromEntries(first.portfolioContributions.map(item => [item.portfolioId, item]));
   assert.equal(byId[A].cnyValue, null, '含缺价持仓的组合不给折算值');
@@ -441,7 +450,7 @@ test('最近交易显示当前归属与所属账户，不看流水上的旧组�
 });
 
 test('删除组合前后家庭总资产与分桶不变，成员改列未分配', async (t) => {
-  freshWorld(t, { accounts: { ONE: A, TWO: B }, transactions: twoLedgers() });
+  freshWorld(t, { accounts: { ONE: A, TWO: B }, transactions: funded(twoLedgers()) });
   const before = await ok('GET', '/api/family/summary');
   await ok('DELETE', `/api/portfolios/${A}`);
   const after = await ok('GET', '/api/family/summary');
@@ -458,12 +467,12 @@ test('删除组合前后家庭总资产与分桶不变，成员改列未分配',
 test('缺汇率或整币种缺价时该币种给空值并说明原因，不显示为 0；全部缺项时总额为空值', async (t) => {
   const world = freshWorld(t, {
     accounts: { ONE: A },
-    transactions: [
+    transactions: funded([
       tx(ONE, '2026-01-05', { quantity: 5, price: 100 }),
       tx(FREE, '2026-01-06', { symbol: 'NOPRICE.SH', market: 'CN-SH', currency: 'CNY', quantity: 1, price: 9 }),
       // 卖出超过持有：账本不成立
       tx(TWO, '2026-01-07', { ...XEQ, action: 'sell', quantity: 1, price: 20 })
-    ]
+    ])
   });
   fxRateService.getLatestRates.mock.mockImplementation(async () => ({ CAD: 5 }));
   const summary = await ok('GET', '/api/family/summary');
