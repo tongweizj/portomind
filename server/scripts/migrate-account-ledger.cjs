@@ -16,7 +16,7 @@ const USAGE = `用法：node server/scripts/migrate-account-ledger.cjs [命令] 
   freeze    冻结写入                 --backup <备份标识> --execute
   apply     迁移并核对               --mapping <文件> --mapping-version <版本> --out <目录> --execute
   verify    只读重跑核对             --out <目录> [--valuation-at <ISO 时间>]
-  release   核对通过后放行写入       --out <目录> --execute
+  release   核对通过后放行写入       --out <目录> --execute [--accept-missing]
   rollback  回退（缺 --execute 为预览） --out <目录> [--keep-newer] [--execute]
 连接串须含库名；推荐 --uri-file，也可用 --uri。--out 为仓库外的空目录，产出含可识别数据。`;
 
@@ -24,13 +24,13 @@ const text = { type: 'string' };
 const flag = { type: 'boolean' };
 const OPTIONS = {
   uri: text, 'uri-file': text, mapping: text, 'mapping-version': text, out: text, backup: text, 'valuation-at': text,
-  'keep-newer': flag, execute: flag, help: flag
+  'keep-newer': flag, 'accept-missing': flag, execute: flag, help: flag
 };
 const REQUIRED = {
   plan: ['mapping', 'out'], status: [], freeze: ['backup', 'execute'], apply: ['mapping', 'mapping-version', 'out', 'execute'],
   verify: ['out'], release: ['out', 'execute'], rollback: ['out']
 };
-const NEEDS_ATTENTION = ['SNAPSHOT_DRIFT', 'MAPPING_BLOCKED', 'RECONCILE_FAILED', 'NEWER_CHANGES', 'WRITERS_ACTIVE', 'ROLLBACK_UNVERIFIED'];
+const NEEDS_ATTENTION = ['SNAPSHOT_DRIFT', 'MAPPING_BLOCKED', 'RECONCILE_FAILED', 'NEWER_CHANGES', 'WRITERS_ACTIVE', 'ROLLBACK_UNVERIFIED', 'FROZEN_DATA_MISSING'];
 
 function readOptions(argv) {
   const { values, positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
@@ -48,7 +48,7 @@ function readOptions(argv) {
     try { mapping = JSON.parse(fs.readFileSync(values.mapping, 'utf8')); } catch { throw new Error('--mapping 文件不存在或不是有效的 JSON'); }
   }
   return {
-    command, mapping, mappingVersion: values['mapping-version'], backup: values.backup, keepNewer: Boolean(values['keep-newer']), execute: Boolean(values.execute),
+    command, mapping, mappingVersion: values['mapping-version'], backup: values.backup, keepNewer: Boolean(values['keep-newer']), acceptMissing: Boolean(values['accept-missing']), execute: Boolean(values.execute),
     valuationAt: at ? new Date(at) : undefined, out: values.out, uri: values.uri || fs.readFileSync(values['uri-file'], 'utf8').trim()
   };
 }
@@ -87,7 +87,7 @@ const COMMANDS = {
     const result = await migration.verifyMigration({ db, valuationAt });
     return { status: result.verification.ok ? 'verified' : 'failed', mapping: result.run.mapping, ...result };
   }),
-  release: ({ uri, valuationAt }) => writable(uri, db => migration.releaseLedger({ db, valuationAt })),
+  release: ({ uri, valuationAt, acceptMissing }) => writable(uri, db => migration.releaseLedger({ db, valuationAt, acceptMissing })),
   rollback: ({ uri, execute, keepNewer }) => (execute ? writable : readOnly)(uri, db => migration.rollbackMigration({ db, execute, keepNewer }))
 };
 
@@ -97,6 +97,7 @@ function summarize(result) {
   if (result.run) lines.push(`迁移记录 ${result.run._id}（${result.run.state}）`);
   if (result.written !== undefined) lines.push(`写入业务记录 ${result.written} 条`);
   if (result.pending !== undefined) lines.push(`可撤销 ${result.pending} 条；迁移后的新改动 ${result.newer.length} 条`);
+  for (const item of result.acceptedMissing || []) lines.push(`已接受缺失：${item.collection} ${item.ids.length} 条`);
   for (const item of result.steps || []) lines.push(`  ${item.name}：${item.count}`);
   for (const item of result.verification?.checks || []) lines.push(`  ${item.ok ? '通过' : '未通过'}  ${item.title}`);
   return lines.join('\n');

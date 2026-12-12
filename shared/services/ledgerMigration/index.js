@@ -14,7 +14,7 @@ const { databaseNameOf } = require('../accountAudit/readOnlyDatabase');
 const { readSnapshot, COLLECTIONS } = require('../accountAudit/snapshot');
 const { digest } = require('../accountAudit/digest');
 const { LedgerLease } = require('../transaction/ledgerLease');
-const { closeBoundary, openBoundary, boundaryStatus } = require('./boundary');
+const { closeBoundary, openBoundary, boundaryStatus, missingSinceSeal } = require('./boundary');
 const { locateDrift, REVIEW } = require('./drift');
 const { LedgerMigrationError } = require('./errors');
 const { UNFINISHED, BASELINES, runsOf, setRun, startRun, recordBaseline, readBaseline } = require('./journal');
@@ -160,6 +160,9 @@ async function applyMigration({ db, mapping: input, mappingVersion, valuationAt,
     }
     const baseline = await readBaseline(db, run);
     const plan = planOf(run, baseline);
+    // 迁移自己移除 / 新建的账户：放行时的缺失核对据此排除
+    const accountsBy = op => plan.steps.flatMap(step => step.changes).filter(change => change.collection === 'sourceAccounts' && change.op === op).map(change => change.id);
+    await setRun(db, run, { removedAccountIds: accountsBy('delete'), createdAccountIds: accountsBy('insert') });
     let written = 0;
     for (const step of plan.steps) written += await applyStep({ db, confirm, onWrite, batchSize }, step);
 
@@ -249,8 +252,19 @@ async function rollbackMigration({ db, execute = false, keepNewer = false, onWri
   }, waitMs);
 }
 
-/** 放行写入。迁移须刚刚重新核对通过；回退须已验证；没有执行过迁移时直接放行（账本未变）。 */
-async function releaseLedger({ db, valuationAt, waitMs }) {
+/** 冻结完成之后被删除的记录；迁移合并掉的账户、回退移除的新建账户不算。 */
+async function deletedWhileFrozen(db, run) {
+  const expected = new Set((run?.state === 'rolled_back' ? run.createdAccountIds : run?.removedAccountIds) || []);
+  return (await missingSinceSeal(db))
+    .map(({ collection, ids }) => ({ collection, ids: collection === COLLECTIONS.sourceAccounts ? ids.filter(id => !expected.has(id)) : ids }))
+    .filter(item => item.ids.length);
+}
+
+/**
+ * 放行写入。任何状态下都先核对冻结后没有记录被删除（拦截层挡不住删除）；操作者确认放弃这些记录时给 acceptMissing。
+ * 迁移另须刚刚重新核对通过；回退须已验证。
+ */
+async function releaseLedger({ db, valuationAt, acceptMissing = false, waitMs }) {
   return exclusive(async confirm => {
     const run = await lastRun(db);
     if (run && ['recording', 'applying', 'rolling_back'].includes(run.state)) {
@@ -263,12 +277,20 @@ async function releaseLedger({ db, valuationAt, waitMs }) {
       if (!verification.ok) {
         throw Object.assign(new LedgerMigrationError('RECONCILE_FAILED', '核对未通过，账本保持冻结', verification.checks.filter(item => !item.ok)), { result: { run, verification } });
       }
+    }
+    const missing = await deletedWhileFrozen(db, run);
+    if (missing.length && !acceptMissing) {
+      throw Object.assign(new LedgerMigrationError(
+        'FROZEN_DATA_MISSING', '冻结之后有记录被删除，账本保持冻结：请确认旧进程已全部停止，按清单从备份或迁移前存档补回；确认放弃这些记录时加 --accept-missing', missing
+      ), { result: { run, verification } });
+    }
+    if (run?.state === 'applied') {
       await confirm();
       await setRun(db, run, { state: 'completed', completedAt: new Date() });
     }
     await confirm();
     await openBoundary(db);
-    return { status: 'open', run, verification };
+    return { status: 'open', run, verification, acceptedMissing: missing };
   }, waitMs);
 }
 
