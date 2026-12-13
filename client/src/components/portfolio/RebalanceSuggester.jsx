@@ -1,23 +1,37 @@
 import { useContext, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { EmptyState, ErrorState, LoadingState } from '../../components/DataState';
+import { invalidateLedgerReadings } from '../../hooks/useBrokerageAccounts';
+import { usePortfolioOverview } from '../../hooks/usePortfolioMembers';
+import { getApiErrorMessage } from '../../services/api.client';
 import { getActualRatios } from '../../services/portfolio.service';
 import {
   checkRebalance,
-  executeSuggestions,
   getHistory,
-  getSuggestions
+  getSuggestions,
+  markAdjusted
 } from '../../services/rebalance.service';
 import { RebalanceTabContext } from './rebalanceTabContext';
 import { DataTable } from '../DataTable';
 import { TRANSACTION_ACTION_LABELS } from '../../constants/enums';
+import { lastRebalanceDateStr } from '../../utils/priceDisplay';
+import PortfolioAccountGuide from '../brokerageAccount/PortfolioAccountGuide';
 import { Banner, Button, Card, Input } from '../ui';
+
+// 这些情况下占比算不出来，不能说成「不需要再平衡」
+const VALUATION_GAPS = {
+  MISSING_MARKET_PRICE: '有持仓缺少最新价，无法判断偏离',
+  SYMBOL_CURRENCY_CONFLICT: '同一标的有两个币种的持仓，无法判断偏离',
+};
+
+const percentText = value => (value == null ? '—' : `${Number(value).toFixed(2)}%`);
 
 export default function RebalanceSuggester() {
   const { id } = useParams();
   const { switchSubTab } = useContext(RebalanceTabContext);
-  const [lastRun, setLastRun] = useState(null);
+  const { data: overview } = usePortfolioOverview(id);
   const [actualRatios, setActualRatios] = useState([]);
   const [suggestions, setSuggestions] = useState([]);
   const [recordId, setRecordId] = useState('');
@@ -31,6 +45,7 @@ export default function RebalanceSuggester() {
   const [loadError, setLoadError] = useState(false);
   const [action, setAction] = useState('');
   const [actionError, setActionError] = useState('');
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     let active = true;
@@ -39,8 +54,7 @@ export default function RebalanceSuggester() {
     Promise.all([getHistory(id, { page: 1, pageSize: 20 }), getActualRatios(id)])
       .then(([history, ratios]) => {
         if (!active) return;
-        setLastRun(history.data.find(record => record.status === 'EXECUTED') || null);
-        const pending = history.data.find(record => record.status === 'PENDING');
+        const pending = history.data.find(record => record.status === 'PENDING' && !record.superseded);
         if (pending) {
           setRecordId(pending._id);
           setSuggestions(pending.suggestions || []);
@@ -60,8 +74,8 @@ export default function RebalanceSuggester() {
     setActionError('');
     try {
       await operation();
-    } catch {
-      setActionError('操作失败，请稍后重试');
+    } catch (error) {
+      setActionError(getApiErrorMessage(error, '操作失败，请稍后重试'));
     } finally {
       setAction('');
     }
@@ -71,9 +85,11 @@ export default function RebalanceSuggester() {
     const result = await checkRebalance(id);
     const thresholds = result.triggeredThresholds?.join('、');
     setThresholdDetails(result.details || []);
-    setCheckMessage(result.needsRebalance
+    const gap = VALUATION_GAPS[result.reasons?.find(reason => reason in VALUATION_GAPS)];
+    const verdict = result.needsRebalance
       ? `需要再平衡${thresholds ? `：${thresholds}` : ''}`
-      : '当前不需要再平衡');
+      : gap ? '' : '当前不需要再平衡';
+    setCheckMessage([verdict, gap].filter(Boolean).join('。'));
   });
 
   const handleSuggest = () => run('suggest', async () => {
@@ -85,10 +101,12 @@ export default function RebalanceSuggester() {
     setThresholdDetails(result.thresholdDetails || []);
   });
 
-  const handleExecute = () => {
-    if (!window.confirm('确认按“先卖后买”创建这些交易吗？')) return;
-    run('execute', async () => {
-      await executeSuggestions(id, recordId, suggestions, 'MANUAL');
+  // 只改建议的状态并重置再平衡间隔，不写流水；成交由用户在成员账户中录入或导入（TASK-120）
+  const handleMark = () => {
+    if (!window.confirm('标记为已调仓只更新这条建议的状态，不会记录任何交易。确认标记吗？')) return;
+    run('mark', async () => {
+      await markAdjusted(recordId);
+      invalidateLedgerReadings(queryClient);
       switchSubTab('history');
     });
   };
@@ -96,7 +114,7 @@ export default function RebalanceSuggester() {
   if (initialLoading) return <LoadingState />;
   if (loadError) return <ErrorState />;
 
-  const chartCurrent = actualRatios.map(item => ({ name: `${item.symbol} (${item.currency})`, value: item.ratio }));
+  const chartCurrent = actualRatios.filter(item => item.ratio != null).map(item => ({ name: `${item.symbol} (${item.currency})`, value: item.ratio }));
   const chartPost = suggestions.map(item => ({ name: item.symbol, value: item.postRebalanceRatio }));
 
   return (
@@ -104,7 +122,7 @@ export default function RebalanceSuggester() {
       <h2 className="text-xl font-semibold">再平衡建议</h2>
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-sm text-gray-600">
-          最近执行：{lastRun ? `${lastRun.timestamp} (${lastRun.mode})` : '暂无记录'}
+          最近调仓：{overview ? lastRebalanceDateStr(overview.lastExecutedAt) ?? '暂无记录' : '—'}
         </span>
         <Button variant="primary" onClick={handleCheck} disabled={Boolean(action)}>
           {action === 'check' ? '检查中…' : '检查再平衡'}
@@ -112,9 +130,12 @@ export default function RebalanceSuggester() {
         <Button variant="primary" onClick={handleSuggest} disabled={Boolean(action)}>
           {action === 'suggest' ? '生成中…' : '生成建议'}
         </Button>
-        <Button variant="primary" onClick={handleExecute} disabled={Boolean(action) || suggestions.length === 0 || !recordId}
-         >
-          {action === 'execute' ? '执行中…' : '执行建议'}
+        <Button
+          variant="primary"
+          onClick={handleMark}
+          disabled={Boolean(action) || suggestions.length === 0 || !recordId}
+        >
+          {action === 'mark' ? '标记中…' : '标记为已调仓'}
         </Button>
       </div>
       <Card bodyClassName="grid gap-3 sm:grid-cols-4">
@@ -140,7 +161,11 @@ export default function RebalanceSuggester() {
       </Card>
       {checkMessage && <Banner tone="info">{checkMessage}</Banner>}
       {actionError && <Banner tone="danger">{actionError}</Banner>}
-      {recordId && <div className="text-sm text-gray-600">待确认记录：{recordId}</div>}
+      {recordId && suggestions.length > 0 && (
+        <PortfolioAccountGuide portfolioId={id} title="本页不会下单，也不记录交易">
+          在券商完成调仓后，到成交所在的账户录入或导入流水，再把这条建议标记为已调仓。标记只更新建议状态并重新计算再平衡间隔。
+        </PortfolioAccountGuide>
+      )}
       {warnings.length > 0 && <Banner tone="warning">{warnings.join('；')}</Banner>}
       {funding && <div className="text-sm text-gray-600">
         卖出净所得 {Number(funding.saleProceeds || 0).toFixed(2)}；买入可用资金 {Number(funding.availableForBuys || 0).toFixed(2)}；剩余现金 {Number(funding.remainingCash || 0).toFixed(2)}
@@ -153,14 +178,17 @@ export default function RebalanceSuggester() {
           columns={[
             { key: 'symbol', title: '资产' },
             { key: 'targetRatio', title: '目标比例', align: 'right', render: d => `${Number(d.targetRatio).toFixed(2)}%` },
-            { key: 'currentRatio', title: '当前比例', align: 'right', render: d => `${Number(d.currentRatio).toFixed(2)}%` },
-            { key: 'absoluteDeviation', title: '绝对偏离', align: 'right', render: d => (d.absoluteDeviation == null ? '-' : `${Number(d.absoluteDeviation).toFixed(2)}%`) },
-            { key: 'relativeDeviation', title: '相对偏离', align: 'right', render: d => (d.relativeDeviation == null ? '-' : `${Number(d.relativeDeviation).toFixed(2)}%`) },
+            { key: 'currentRatio', title: '当前比例', align: 'right', render: d => percentText(d.currentRatio) },
+            { key: 'absoluteDeviation', title: '绝对偏离', align: 'right', render: d => percentText(d.absoluteDeviation) },
+            { key: 'relativeDeviation', title: '相对偏离', align: 'right', render: d => percentText(d.relativeDeviation) },
             { key: 'triggered', title: '触发项', render: d => d.triggeredThresholds?.join('、') || '-' },
           ]}
         />
       )}
 
+      {actualRatios.some(item => item.ratio == null) && (
+        <Banner tone="warning">有持仓缺少市值，所在币种的当前占比不给出（图中不显示）。</Banner>
+      )}
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="lg:col-span-2">
           {suggestions.length === 0 ? <EmptyState /> : (

@@ -164,6 +164,23 @@ test('computeActualRatios level=asset_class：按币种内大类占比返回', a
   ]);
 });
 
+test('computeActualRatios：币种内任一持仓缺价时该币种占比整体缺失，不按 0 计', async (t) => {
+  const { computeActualRatios } = require('@portomind/shared/services/portfolio/actualRatios');
+  const tracker = require('@portomind/shared/services/portfolio/positionTracker');
+  const aggregator = require('@portomind/shared/services/portfolio/assetClassAggregator');
+  t.mock.method(tracker, 'aggregate', async () => [
+    { symbol: 'VOO', currency: 'USD', marketValue: 6000 },
+    { symbol: 'BND', currency: 'USD', marketValue: null },
+    { symbol: '510300', currency: 'CNY', marketValue: 10000 }
+  ]);
+  t.mock.method(aggregator, 'getAssetClassMap', async () => ({ VOO: 'equity', BND: 'bond', '510300': 'equity' }));
+
+  assert.deepEqual((await computeActualRatios('pid')).map(item => [item.symbol, item.ratio]),
+    [['VOO', null], ['BND', null], ['510300', 100]]);
+  assert.deepEqual((await computeActualRatios('pid', { level: 'asset_class' })).map(item => [item.symbol, item.currency, item.ratio]),
+    [['bond', 'USD', null], ['equity', 'CNY', 100], ['equity', 'USD', null]]);
+});
+
 // ───────────────────────── HTTP 契约 ─────────────────────────
 
 const app = require('../../app');

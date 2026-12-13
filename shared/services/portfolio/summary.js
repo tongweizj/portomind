@@ -6,14 +6,15 @@
 // - 市值按币种分桶，绝不跨币种合计（全局原则：不同币种不直接合计）；
 // - 某币种内任一持仓缺最新价 → 该币种桶为 null（前端显示「—」），不误报半数市值；
 // - 漂移徽标复用 thresholdChecker.evaluateThresholds 口径，仅反映绝对/相对偏离触发；
-//   无目标配置、无持仓或存在缺价持仓时 drift 为 null（前端显示「—」）。
+//   无目标配置、无持仓、存在缺价持仓或同一标的有两个币种时 drift 为 null（前端显示「—」）。
 
 const Portfolio = require('../../models/portfolio');
 const RebalanceRecord = require('../../models/rebalanceRecord');
 const AlertEvent = require('../../models/alertEvent');
 const tracker = require('./positionTracker');
 const aggregator = require('./assetClassAggregator');
-const { evaluateThresholds } = require('../rebalance/thresholdChecker');
+const { evaluateThresholds, valuationGap } = require('../rebalance/thresholdChecker');
+const { getLastExecutedAt, isSuperseded } = require('../rebalance/recorder');
 const { getVisiblePortfolioIds, visibleAlertFilter } = require('../alertVisibility');
 
 const DRIFT_THRESHOLDS = ['absoluteDeviation', 'relativeDeviation'];
@@ -50,9 +51,8 @@ function buildPortfolioSummary({
   }
 
   const targets = Array.isArray(portfolio.targets) ? portfolio.targets : [];
-  const hasMissingPrice = positions.some(position => position.marketValue == null);
   let drift = null;
-  if (targets.length > 0 && driftPositions.length > 0 && !hasMissingPrice) {
+  if (targets.length > 0 && driftPositions.length > 0 && !valuationGap(positions)) {
     const result = evaluateThresholds({
       targets,
       positions: driftPositions,
@@ -114,21 +114,18 @@ async function computeSummary({ includeArchived = false } = {}) {
   if (portfolios.length > 0) {
     const pendingAgg = await RebalanceRecord.aggregate([
       { $match: { status: 'PENDING' } },
-      { $group: { _id: '$portfolioId', count: { $sum: 1 } } }
+      { $group: { _id: '$portfolioId', timestamps: { $push: '$timestamp' } } }
     ]);
     pendingByPortfolio = new Map(
       (Array.isArray(pendingAgg) ? pendingAgg : [])
         .filter(item => item && item._id != null)
-        .map(item => [item._id.toString(), item.count])
+        .map(item => [item._id.toString(), item.timestamps])
     );
   }
   return Promise.all(portfolios.map(async (portfolio) => {
-    const [positions, lastExecuted] = await Promise.all([
+    const [positions, lastExecutedAt] = await Promise.all([
       tracker.aggregate(portfolio._id),
-      RebalanceRecord
-        .findOne({ portfolioId: portfolio._id, status: 'EXECUTED' })
-        .sort({ executedAt: -1, timestamp: -1 })
-        .lean()
+      getLastExecutedAt(portfolio._id)
     ]);
     // CM-08：大类目标模式下，drift 按大类伪持仓计算（组合卡片徽标口径一致）
     let classPositions = null;
@@ -145,8 +142,10 @@ async function computeSummary({ includeArchived = false } = {}) {
           portfolio,
           positions,
           classPositions,
-          lastExecutedAt: lastExecuted?.executedAt || lastExecuted?.timestamp || null,
-          pendingRebalanceCount: pendingByPortfolio.get(portfolio._id.toString()) ?? 0
+          lastExecutedAt,
+          // 最近一次调仓之前生成的建议已失效，不再算待确认
+          pendingRebalanceCount: (pendingByPortfolio.get(portfolio._id.toString()) ?? [])
+            .filter(timestamp => !isSuperseded(timestamp, lastExecutedAt)).length
         }),
         unreadAlertCount: unreadByPortfolio.get(portfolio._id.toString()) || 0
       }

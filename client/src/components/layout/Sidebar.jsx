@@ -1,11 +1,12 @@
 // src/components/layout/Sidebar.jsx
 // 3.0 原型（docs/prototypes/3.0/portomind-prototype.html）侧栏：
 //   - 宽 216px、灰底 #E4E4E4；Logo 为蓝底柱状图标 + "PortoMind"
-//   - 顶层 4 项：家庭总览 / 组合管理（可展开子项：组合列表、全部交易）/ 行情数据 / 运维中心
+//   - 顶层 4 项：Dashboard / 家庭投资（可展开子项：家庭总览、组合列表、全部交易、券商账户）/ 行情数据 / 运维中心
 //   - 图标统一品牌蓝；激活项用中灰底 + 主文字色
 //   - 底部只留分隔线与版本注记，不含任何账户入口（账户/登出唯一入口在顶栏头像下拉，TASK-058 U2）
 // 信息架构沿革：TASK-044 交易收拢为组合子资源；TASK-050 移除「家庭视图」；
-//   TASK-058 U2「提醒规则」移入顶栏头像下拉；TASK-067 `/logs` 改名「运维中心」。
+//   TASK-058 U2「提醒规则」移入顶栏头像下拉；TASK-067 `/logs` 改名「运维中心」；
+//   TASK-122 首页改名 Dashboard，「组合管理」改为「家庭投资」并默认打开家庭总览。
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import {
@@ -26,16 +27,18 @@ const isPortfolioListPath = (pathname) =>
   || /^\/portfolios\/[^/]+\/transactions/.test(pathname);
 
 // `active` 为显式判定函数，不用 NavLink 的前缀匹配 ——
-// 否则父项 `/portfolios` 会同时高亮「全部交易」等所有子路径。
+// 否则「组合列表」`/portfolios` 会在「全部交易」等子路径上同时高亮。
 const navItems = [
-  { to: '/', icon: LayoutGrid, label: '家庭总览', active: (p) => p === '/' },
+  { to: '/', icon: LayoutGrid, label: 'Dashboard', active: (p) => p === '/' },
   {
-    to: ROUTES.PORTFOLIO_LIST,
+    to: ROUTES.FAMILY_OVERVIEW,
     icon: Layers,
-    label: '组合管理',
+    label: '家庭投资',
     children: [
+      { to: ROUTES.FAMILY_OVERVIEW, label: '家庭总览', active: (p) => p === ROUTES.FAMILY_OVERVIEW },
       { to: ROUTES.PORTFOLIO_LIST, label: '组合列表', active: isPortfolioListPath },
       { to: ROUTES.PORTFOLIO_TX_ALL, label: '全部交易', active: (p) => p === ROUTES.PORTFOLIO_TX_ALL },
+      { to: ROUTES.BROKERAGE_ACCOUNT_LIST, label: '券商账户', active: (p) => p.startsWith(ROUTES.BROKERAGE_ACCOUNT_LIST) },
     ],
   },
   // 行情数据频道：今日行情 + 标的列表 / 标的详情
@@ -142,7 +145,7 @@ export default function Sidebar() {
                   type="button"
                   onClick={() => setExpanded(value => !value)}
                   aria-expanded={expanded}
-                  aria-label={expanded ? '收起组合管理' : '展开组合管理'}
+                  aria-label={expanded ? `收起${label}` : `展开${label}`}
                   style={{
                     background: 'none',
                     border: 'none',

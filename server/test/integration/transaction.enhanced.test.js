@@ -4,10 +4,9 @@ const assert = require('node:assert/strict');
 process.env.LOG_DIR = '/tmp/portomind-transaction-enhanced-test-logs';
 
 const Transaction = require('@portomind/shared/models/transaction');
+const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const transactionService = require('@portomind/shared/services/transaction.service');
 const { calculatePositions } = require('@portomind/shared/services/transaction/positionCalculator');
-const { executeRebalance, revokeExecution } = require('@portomind/shared/services/rebalance/executeRebalance');
-const recorder = require('@portomind/shared/services/rebalance/recorder');
 
 const portfolioId = '64b000000000000000000010';
 
@@ -99,57 +98,4 @@ test('detectLotWarnings：CN buy 非整手返回警告，整手/卖出/基金无
   assert.deepEqual(transactionService.detectLotWarnings({
     asset: { market: 'CN-FUND' }, action: 'buy', quantity: 150
   }), [], '基金不受限');
-});
-
-// ───────────────────────── RB-10：执行/撤销费用口径 ─────────────────────────
-
-test('executeRebalance：创建交易时写入建议预估费用（fee = estimatedCost）', async (t) => {
-  const record = {
-    _id: '64b0000000000000000000cc',
-    portfolioId,
-    status: 'PENDING',
-    suggestions: [
-      { symbol: 'VTI', action: 'sell', quantity: 5, price: 100, estimatedCost: 3.5 },
-      { symbol: 'BND', action: 'buy', quantity: 10, price: 50, estimatedCost: 1.2 }
-    ]
-  };
-  t.mock.method(recorder, 'getRecord', async () => record);
-  t.mock.method(recorder, 'updateStatus', async (id, status) => ({ id, status }));
-  const created = [];
-  t.mock.method(transactionService, 'createTransaction', async (input) => {
-    created.push(input);
-    return { _id: '64b0000000000000000000dd', ...input };
-  });
-
-  await executeRebalance(portfolioId, { recordId: record._id, suggestions: record.suggestions, mode: 'MANUAL' });
-
-  assert.equal(created.length, 2);
-  assert.equal(created[0].symbol, 'VTI');
-  assert.equal(created[0].fee, 3.5, '卖出建议费用写入交易');
-  assert.equal(created[1].fee, 1.2, '买入建议费用写入交易');
-});
-
-test('revokeExecution：反向交易 fee 与原交易一致', async (t) => {
-  const record = {
-    _id: '64b0000000000000000000ee',
-    portfolioId,
-    status: 'EXECUTED',
-    executedTransactionIds: ['64b0000000000000000000ff']
-  };
-  t.mock.method(recorder, 'getRecord', async () => record);
-  t.mock.method(recorder, 'updateStatus', async (id, status) => ({ id, status }));
-  t.mock.method(Transaction, 'find', () => ({ lean: async () => [
-    { _id: '64b0000000000000000000ff', portfolioId, symbol: 'VTI', action: 'buy', quantity: 5, price: 100, fee: 3.5 }
-  ] }));
-  const created = [];
-  t.mock.method(transactionService, 'createTransaction', async (input) => {
-    created.push(input);
-    return { _id: '64b000000000000000000010', ...input };
-  });
-
-  await revokeExecution(record._id);
-
-  assert.equal(created.length, 1);
-  assert.equal(created[0].action, 'sell');
-  assert.equal(created[0].fee, 3.5, '撤销反向交易保留原费用');
 });

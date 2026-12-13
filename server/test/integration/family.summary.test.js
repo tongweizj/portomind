@@ -3,7 +3,15 @@ const assert = require('node:assert/strict');
 
 process.env.LOG_DIR = '/tmp/portomind-family-summary-test-logs';
 
-const { buildFamilySummary, buildCurrencyBuckets } = require('@portomind/shared/services/familySummary.service');
+const familySummary = require('@portomind/shared/services/familySummary.service');
+
+const { buildCurrencyBuckets } = familySummary;
+/** 每个组合恰好一个成员账户的简写 */
+const buildFamilySummary = ({ portfolioValues, rates }) => familySummary.buildFamilySummary({
+  portfolios: portfolioValues.map(({ portfolioId, name, currency }) => ({ portfolioId, name, currency })),
+  accounts: portfolioValues.map(({ portfolioId, buckets }) => ({ accountId: `${portfolioId}-account`, portfolioId, buckets })),
+  rates
+});
 
 // ───────────────────────── 纯函数：buildCurrencyBuckets ─────────────────────────
 
@@ -14,7 +22,7 @@ test('buildCurrencyBuckets：多币种聚合，缺价桶为 null', () => {
     { symbol: '0700.HK', currency: 'HKD', marketValue: null } // 缺价
   ]);
   assert.equal(buckets.USD, 10000);
-  assert.equal(buckets.CAD, 5000.01);
+  assert.equal(buckets.CAD, 5000.005); // 舍入在家庭合计后进行
   assert.equal(buckets.HKD, null);
 });
 
@@ -57,21 +65,22 @@ test('缺汇率币种：该组合折算标 null 且不计入家庭总额', () =>
     rates: { /* USD 汇率缺失 */ CNY: 1 }
   });
   assert.equal(summary.totalCny, 5000);
+  assert.deepEqual(summary.buckets.USD, { amount: 1000, cnyValue: null, rate: null }, '缺汇率不显示为 ¥0');
   const p1 = summary.portfolioContributions.find(item => item.portfolioId === 'p1');
   assert.equal(p1.cnyValue, null);
   assert.equal(p1.ratio, null);
 });
 
-test('缺价持仓桶：组合折算标 null 不误报，分桶跳过 null', () => {
+test('缺价持仓桶：组合折算标 null 不误报，分桶保留该币种并标 null', () => {
   const summary = buildFamilySummary({
     portfolioValues: [
       { portfolioId: 'p1', name: '缺价组合', currency: 'CAD', buckets: { CAD: null } }
     ],
     rates: { CAD: 5.3 }
   });
-  assert.equal(summary.totalCny, 0);
+  assert.equal(summary.totalCny, null, '没有任何可计入的金额时不给出 0');
   assert.equal(summary.portfolioContributions[0].cnyValue, null);
-  assert.deepEqual(summary.buckets, {});
+  assert.deepEqual(summary.buckets, { CAD: { amount: null, cnyValue: null, rate: 5.3 } });
 });
 
 test('无组合与无持仓：总额 0，占比为空', () => {

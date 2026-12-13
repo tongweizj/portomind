@@ -64,7 +64,7 @@ export default function ImportMatchResolution({ row, resolution, onChange }) {
           )}
           <div>
             <div className="text-gray-600">
-              旧流水{match.portfolioName ? `（组合：${match.portfolioName}）` : ''}
+              旧流水
               {match.transaction ? ` · ${formatValue(match.transaction.date).slice(0, 10)}` : ''}
               {/* 现金流水（TASK-097）无数量单价：展示现金金额与币种 */}
               {match.transaction && match.transaction.quantity != null ? ` · 数量 ${formatValue(match.transaction.quantity)} · 单价 ${formatValue(match.transaction.price)}` : ''}

@@ -1,4 +1,5 @@
 // 最近交易预览（TASK-050 R10 / AC12）—— 纯展示组件，本页只做 5 条预览，全量在「全部交易」页。
+// 组合名是账户当前归属；点账户名进入该券商账户（TASK-122）。
 import { Link } from 'react-router';
 import { EmptyState } from '../DataState';
 import { ROUTES } from '../../constants/routes';
@@ -22,7 +23,7 @@ const isDividendAction = (action) => action === 'div_cash' || action === 'div_re
 // 现金类流水（TASK-097）无数量单价：展示带符号现金金额与实际现金币种；拆股（TASK-098）展示份额变动与比例
 function amountText(tx) {
   if (tx.action === 'split') return `${formatShareChange(tx.quantity)} 股（${formatSplitRatio(tx.splitRatio)}）`;
-  if (tx.quantity != null) return `${tx.quantity} × ${tx.price}`;
+  if (tx.quantity != null) return tx.price == null ? `${tx.quantity} 股` : `${tx.quantity} × ${tx.price}`;
   if (tx.cashAmount != null) return `${tx.cashAmount} ${tx.cashCurrency || tx.currency || ''}`.trim();
   return '—';
 }
@@ -46,8 +47,17 @@ export default function RecentTransactions({ transactions }) {
           {list.map(tx => (
             <div key={tx._id} className="flex items-center justify-between text-sm border-b last:border-0 pb-2 last:pb-0">
               <div>
-                <span className="font-medium text-gray-800">{tx.portfolioName}</span>
-                <span className="ml-2 text-gray-600">{tx.symbol}</span>
+                <span className="mr-2 font-medium text-gray-800">
+                  {tx.sourceAccountId ? (
+                    <>
+                      <Link to={ROUTES.BROKERAGE_ACCOUNT_DETAIL(tx.sourceAccountId)} className="text-blue-600 hover:underline">
+                        {tx.accountName || '查看账户'}
+                      </Link>
+                      <span className="ml-1 text-xs font-normal text-gray-400">{tx.portfolioName || '未分配'}</span>
+                    </>
+                  ) : '未归入账户'}
+                </span>
+                <span className="text-gray-600">{tx.symbol}</span>
                 <span
                   className={`ml-2 text-xs px-1.5 py-0.5 rounded ${ACTION_BADGE_CLASSES[tx.action] || 'bg-gray-100 text-gray-500'}`}
                   style={isDividendAction(tx.action) ? DIVIDEND_BADGE_STYLE : undefined}>
