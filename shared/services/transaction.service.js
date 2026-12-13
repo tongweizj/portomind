@@ -1,27 +1,78 @@
+// 流水读取与券商账户账本的手工写入（TASK-118 / Spec #115 R2）。
+// 写入目标只由调用方给出的账户决定；每次写入都在账户锁（transaction/accountLock.js）内
+// 「重读 → 按账户重放校验 → 写入」。旧的按组合写入已停用。
+
 const mongoose = require('mongoose');
 const Transaction = require('../models/transaction');
-const Portfolio = require('../models/portfolio');
 const Asset = require('../models/asset');
-const { calculatePositions, localTradeDay } = require('./transaction/positionCalculator');
+const ImportBatch = require('../models/importBatch');
+const { localTradeDay } = require('./transaction/positionCalculator');
 const { visibleQuery, isVisible } = require('./transaction/visibility');
-const { assertPortfolioUnlocked } = require('./transactionImport/commit');
+const { requireAccount, assertAccountLedger } = require('./transaction/accountLedger');
+const { withAccountLock } = require('./transaction/accountLock');
+const { deriveCashAmount } = require('./transaction/cashFlow');
+const { memberAccountIds } = require('./portfolio/members');
+const { withBatch } = require('./transactionImport/commit');
+const { finishDeletion, recoverImportBatch } = require('./transactionImport/recovery');
+const { businessError } = require('./transactionImport/common');
+// 手动录入开放成交、分红与入金 / 出金；税款 / 利息 / 划转 / 独立费用目前仅经导入写入（TASK-097）。
+const { MANUAL_ACTIONS: ACTIONS, CASH_MOVEMENT_ACTIONS, PAIRED_ACTIONS, TRANSFER_ACTIONS } = require('../constants/transaction.constants');
+const { ASSET_CURRENCIES } = require('../constants/asset.constants');
 
-const WRITABLE_FIELDS = ['portfolioId', 'symbol', 'action', 'quantity', 'price', 'fee', 'date', 'notes'];
+const WRITABLE_FIELDS = ['symbol', 'action', 'quantity', 'price', 'fee', 'date', 'notes'];
+// 入金 / 出金没有标的与成交字段
+const TRADE_ONLY_FIELDS = ['symbol', 'quantity', 'price', 'fee'];
 const TRANSACTION_SORT = { date: -1, _id: -1 };
-// 手动录入只开放四类动作；税款 / 利息 / 划转 / 独立费用目前仅经导入写入（TASK-097）。
-const { MANUAL_ACTIONS: ACTIONS, PAIRED_ACTIONS, TRANSFER_ACTIONS } = require('../constants/transaction.constants');
 
-function businessError(status, code, message) {
-  const error = new Error(message);
-  error.status = status;
-  error.code = code;
-  return error;
+const isCashMovement = action => CASH_MOVEMENT_ACTIONS.includes(action);
+
+function assertBody(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw businessError(400, 'INVALID_BODY', '请求内容格式无效');
+  }
+}
+
+/** 本次写入的动作（提交值优先于原值） */
+function actionOf(input, existing = {}) {
+  return String((input.action !== undefined ? input.action : existing.action) || '').trim().toLowerCase();
+}
+
+/** 日期与备注：成交与入金 / 出金同一口径 */
+function normalizeDateAndNotes(data) {
+  data.date = data.date ? new Date(data.date) : new Date();
+  if (Number.isNaN(data.date.getTime())) {
+    throw businessError(400, 'INVALID_DATE', '日期无效');
+  }
+  if (data.notes !== undefined && typeof data.notes !== 'string') {
+    throw businessError(400, 'INVALID_NOTES', '备注须为文本');
+  }
+}
+
+/** 入金 / 出金：金额填正数，方向由动作决定，落库为带符号的现金金额。 */
+function normalizeCashInput(input, existing = {}) {
+  if (TRADE_ONLY_FIELDS.some(field => input[field] !== undefined && input[field] !== '')) {
+    throw businessError(400, 'INVALID_CASH_ENTRY', '入金 / 出金只填币种、金额、日期与备注，没有标的、份额、价格与费用');
+  }
+  const action = actionOf(input, existing);
+  const currency = String(input.currency ?? existing.currency ?? '').trim().toUpperCase();
+  const amount = Number(input.amount ?? (existing.cashAmount === undefined ? undefined : Math.abs(existing.cashAmount)));
+  if (!ASSET_CURRENCIES.includes(currency)) {
+    throw businessError(400, 'INVALID_CURRENCY', `币种须为以下之一：${ASSET_CURRENCIES.join('、')}`);
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw businessError(400, 'INVALID_AMOUNT', '金额必须大于 0');
+  }
+  const data = {
+    action, currency, cashCurrency: currency, cashAmount: action === 'cash_out' ? -amount : amount,
+    date: input.date ?? existing.date
+  };
+  const notes = input.notes ?? existing.notes;
+  if (notes !== undefined) data.notes = notes;
+  normalizeDateAndNotes(data);
+  return data;
 }
 
 function normalizeInput(input, existing = {}) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw businessError(400, 'INVALID_BODY', 'request body must be an object');
-  }
   const data = {};
   for (const field of WRITABLE_FIELDS) {
     if (existing[field] !== undefined) data[field] = existing[field];
@@ -34,65 +85,43 @@ function normalizeInput(input, existing = {}) {
   data.quantity = Number(data.quantity);
   data.price = Number(data.price);
   data.fee = data.fee === undefined ? 0 : Number(data.fee);
-  data.date = data.date ? new Date(data.date) : new Date();
 
-  if (!mongoose.Types.ObjectId.isValid(data.portfolioId)) {
-    throw businessError(400, 'INVALID_PORTFOLIO_ID', 'Invalid or missing portfolioId');
-  }
-  if (!data.symbol) throw businessError(400, 'INVALID_SYMBOL', 'symbol is required');
+  if (!data.symbol) throw businessError(400, 'INVALID_SYMBOL', '请填写标的代码');
   if (!ACTIONS.includes(data.action)) {
-    throw businessError(400, 'INVALID_ACTION', `action must be one of: ${ACTIONS.join(', ')}`);
+    throw businessError(400, 'INVALID_ACTION', `流水类型须为以下之一：${ACTIONS.join('、')}`);
   }
   if (!Number.isFinite(data.quantity) || data.quantity <= 0) {
-    throw businessError(400, 'INVALID_QUANTITY', 'quantity must be greater than zero');
+    throw businessError(400, 'INVALID_QUANTITY', '数量必须大于 0');
   }
   if (!Number.isFinite(data.price) || data.price <= 0) {
-    throw businessError(400, 'INVALID_PRICE', 'price must be greater than zero');
+    throw businessError(400, 'INVALID_PRICE', '单价必须大于 0');
   }
   if (!Number.isFinite(data.fee) || data.fee < 0) {
-    throw businessError(400, 'INVALID_FEE', 'fee must be a non-negative number');
+    throw businessError(400, 'INVALID_FEE', '手续费不能为负数');
   }
-  if (Number.isNaN(data.date.getTime())) {
-    throw businessError(400, 'INVALID_DATE', 'date must be a valid date');
-  }
-  if (data.notes !== undefined && typeof data.notes !== 'string') {
-    throw businessError(400, 'INVALID_NOTES', 'notes must be a string');
-  }
+  normalizeDateAndNotes(data);
   return data;
 }
 
-async function validateReferences(data) {
-  const [portfolio, asset] = await Promise.all([
-    Portfolio.exists({ _id: data.portfolioId }),
-    Asset.findOne({ symbol: data.symbol })
-  ]);
-  if (!portfolio) throw businessError(404, 'PORTFOLIO_NOT_FOUND', 'Portfolio not found');
-  if (!asset) throw businessError(404, 'ASSET_NOT_FOUND', `Asset ${data.symbol} not found`);
-  if (!asset.active) throw businessError(400, 'ASSET_INACTIVE', `Asset ${data.symbol} is inactive`);
-  return asset;
+/** 标的须存在且启用；返回写入流水的资产快照。 */
+async function assetSnapshot(symbol) {
+  const asset = await Asset.findOne({ symbol });
+  if (!asset) throw businessError(404, 'ASSET_NOT_FOUND', `标的 ${symbol} 不存在`);
+  if (!asset.active) throw businessError(400, 'ASSET_INACTIVE', `标的 ${symbol} 已停用`);
+  return { assetType: asset.type, market: asset.market, currency: asset.currency };
 }
 
-async function validateLedger(candidate, transactionId, previous) {
-  const ledgers = new Map();
-  const addKey = value => ledgers.set(`${value.portfolioId}:${value.symbol}`, value);
-  addKey(candidate);
-  if (previous) addKey(previous);
-
-  for (const ledger of ledgers.values()) {
-    const query = { portfolioId: ledger.portfolioId, symbol: ledger.symbol };
-    if (transactionId) query._id = { $ne: transactionId };
-    const transactions = await Transaction.find(visibleQuery(query)).lean();
-    const isCandidateLedger = String(candidate.portfolioId) === String(ledger.portfolioId) &&
-      candidate.symbol === ledger.symbol;
-    calculatePositions(
-      isCandidateLedger ? [...transactions, { ...candidate, _id: transactionId }] : transactions
-    );
-  }
-}
-
-async function getTransactions({ page = 1, pageSize = 20, portfolioId, symbol } = {}) {
+/**
+ * 已入账流水，倒序分页；各筛选条件取交集。
+ * portfolioId 按当前归属筛选（成员账户的全部流水），不看流水上的历史组合字段。
+ */
+async function getTransactions({ page = 1, pageSize = 20, portfolioId, sourceAccountId, symbol } = {}) {
   const query = visibleQuery();
-  if (portfolioId) query.portfolioId = portfolioId;
+  if (sourceAccountId) query.sourceAccountId = sourceAccountId;
+  if (portfolioId) {
+    const members = await memberAccountIds(portfolioId);
+    query.sourceAccountId = { $in: sourceAccountId ? members.filter(id => id === String(sourceAccountId)) : members };
+  }
   if (symbol) query.symbol = symbol.trim().toUpperCase();
   const [total, data] = await Promise.all([
     Transaction.countDocuments(query),
@@ -113,55 +142,147 @@ async function getTransactionById(id) {
   return isVisible(transaction) ? transaction : null;
 }
 
-async function createTransaction(input) {
-  const data = normalizeInput(input);
-  const asset = await validateReferences(data);
-  await assertPortfolioUnlocked(data.portfolioId);
-  const transaction = {
-    ...data,
-    assetType: asset.type,
-    market: asset.market,
-    currency: asset.currency
-  };
-  await validateLedger(transaction);
-  return Transaction.create(transaction);
+// ── 券商账户账本 ──
+
+/** 请求体中的归属字段只允许与当前账户 / 原流水一致，其余一律拒绝，不静默忽略。 */
+function assertOwnership(input, accountId, existing) {
+  if (input?.sourceAccountId !== undefined && String(input.sourceAccountId) !== String(accountId)) {
+    throw businessError(400, 'SOURCE_ACCOUNT_MISMATCH', '提交的账户与当前券商账户不一致，没有写入；请回到对应账户操作');
+  }
+  if (input?.portfolioId !== undefined && String(input.portfolioId) !== String(existing?.portfolioId)) {
+    throw businessError(400, 'PORTFOLIO_ID_IMMUTABLE', '流水归属由券商账户决定，不能指定或修改所属组合');
+  }
 }
 
-async function updateTransaction(id, input) {
-  const existing = await Transaction.findById(id).lean();
-  if (!isVisible(existing)) throw businessError(404, 'TRANSACTION_NOT_FOUND', 'Transaction not found');
-  // M-2（TASK-047）：归属不可变，由数据层保证，不依赖界面。
-  // 必须在 normalizeInput 合并入参「之前」比较：之后 existing 已被入参覆盖。
-  // 只拒「值不一致」，不拒「字段出现」——编辑页每次提交都会携带该字段（卡内 R-1b）。
-  if (input && input.portfolioId !== undefined &&
-      String(input.portfolioId) !== String(existing.portfolioId)) {
-    throw businessError(
-      400,
-      'PORTFOLIO_ID_IMMUTABLE',
-      'portfolioId cannot be changed after creation; recreate the transaction in the target portfolio instead'
-    );
+function transactionNotFound() {
+  return businessError(404, 'TRANSACTION_NOT_FOUND', '该券商账户下没有这笔流水');
+}
+
+/** 账户内的一笔已入账流水；不属于该账户即 404。 */
+async function requireAccountTransaction(accountId, id) {
+  if (!mongoose.Types.ObjectId.isValid(id)) throw businessError(400, 'INVALID_TRANSACTION_ID', '流水 id 无效');
+  const transaction = await Transaction.findById(id).lean();
+  if (!isVisible(transaction) || String(transaction.sourceAccountId) !== String(accountId)) throw transactionNotFound();
+  return transaction;
+}
+
+async function getAccountTransactions(accountId, { page, pageSize, symbol } = {}) {
+  const account = await requireAccount(accountId);
+  return getTransactions({ page, pageSize, symbol, sourceAccountId: account._id });
+}
+
+async function getAccountTransaction(accountId, id) {
+  const account = await requireAccount(accountId);
+  return requireAccountTransaction(account._id, id);
+}
+
+async function createAccountTransaction(accountId, input) {
+  const account = await requireAccount(accountId);
+  assertOwnership(input, account._id);
+  assertBody(input);
+  const cash = isCashMovement(actionOf(input));
+  const data = cash ? normalizeCashInput(input) : normalizeInput(input);
+  const snapshot = cash ? {} : await assetSnapshot(data.symbol);
+  const transaction = { ...data, ...snapshot, sourceAccountId: account._id };
+  return withAccountLock([account._id], async (lock) => {
+    // 锁内复核：等待期间账户可能已被删除
+    await requireAccount(account._id);
+    // 入金 / 出金不改变持仓，没有账本可校验
+    if (!cash) await assertAccountLedger(account._id, { symbol: transaction.symbol, candidate: transaction });
+    await lock.confirm();
+    return (await Transaction.create(transaction)).toObject();
+  });
+}
+
+const CASH_INPUT_FIELDS = ['symbol', 'action', 'quantity', 'price', 'fee'];
+
+/**
+ * 编辑后须一并改变的派生字段 → { set, unset }：
+ * - 带时刻的流水只填了日期：同一当地交易日视为未改，否则降为仅日期精度；
+ * - 当地交易日改变：原交易日上确认的 orderRank 与报表结算日作废；
+ * - 影响现金的字段改变：报表现金额按新值推算，推算不出则清空（显示为缺项，不沿用旧值）。
+ */
+function dependentChanges(existing, next, input) {
+  const set = {};
+  const unset = [];
+  if (existing.dateKind === 'datetime' && /^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+    if (input.date === localTradeDay(existing)) set.date = existing.date;
+    else {
+      set.dateKind = 'date';
+      unset.push('timeZone', 'timeZoneSource');
+    }
   }
-  const data = normalizeInput(input, existing);
-  const asset = await validateReferences(data);
-  await assertPortfolioUnlocked(existing.portfolioId);
-  const transaction = {
-    ...data,
-    assetType: asset.type,
-    market: asset.market,
-    currency: asset.currency
-  };
-  // TASK-096：编辑沿用已确认的重放顺序（sequence / orderRank），超卖校验与编辑后重放一致；
-  // 成交日（当地交易日）改变时，原交易日上确认的 orderRank 不再适用，一并清除。
-  const dayChanged = localTradeDay(existing) !== localTradeDay({ ...existing, date: transaction.date });
-  const ordering = { sequence: existing.sequence, orderRank: dayChanged ? undefined : existing.orderRank };
-  await validateLedger({ ...transaction, ...ordering }, id, existing);
-  const update = dayChanged && existing.orderRank !== undefined
-    ? { ...transaction, $unset: { orderRank: '' } }
-    : transaction;
-  return Transaction.findByIdAndUpdate(id, update, {
-    new: true,
-    runValidators: true,
-    context: 'query'
+  if (localTradeDay(existing) !== localTradeDay({ ...existing, ...next, ...set })) {
+    if (existing.orderRank !== undefined) unset.push('orderRank');
+    if (existing.settlementDate) {
+      unset.push('settlementDate');
+      set.settlementStatus = 'unknown';
+    }
+  }
+  if (CASH_INPUT_FIELDS.some(field => (existing[field] ?? 0) !== next[field])) {
+    if (existing.grossAmount !== undefined) set.grossAmount = next.quantity * next.price;
+    if (existing.feeSource !== undefined && (existing.fee ?? 0) !== next.fee) set.feeSource = 'user';
+    if (existing.cashAmount !== undefined) {
+      // 换成其他币种的标的后，原现金币种与报表汇率不再适用
+      const sameCurrency = existing.currency === next.currency;
+      if (!sameCurrency) {
+        set.cashCurrency = next.currency;
+        unset.push('cashFxRate');
+      }
+      const cashAmount = deriveCashAmount(sameCurrency
+        ? { ...next, cashCurrency: existing.cashCurrency, cashFxRate: existing.cashFxRate }
+        : next);
+      if (cashAmount === null) unset.push('cashAmount', 'cashAmountSource');
+      else Object.assign(set, { cashAmount, cashAmountSource: 'derived' });
+    }
+  }
+  return { set, unset };
+}
+
+async function updateAccountTransaction(accountId, id, input) {
+  const account = await requireAccount(accountId);
+  return withAccountLock([account._id], async (lock) => {
+    const existing = await requireAccountTransaction(account._id, id);
+    assertOwnership(input, account._id, existing);
+    // 导入专有与成对流水不可编辑（Human 决定 10）：只改一端会使两个账本对不上，应删除后重新录入。
+    // 导入写入的现金划入 / 划出是报表事实，同样只读。
+    const cash = isCashMovement(existing.action);
+    if (!ACTIONS.includes(existing.action) || (cash && existing.source?.kind === 'import')) {
+      throw businessError(400, 'TRANSACTION_NOT_EDITABLE', '该类流水由导入或划转写入，不能编辑；可删除后重新录入');
+    }
+    assertBody(input);
+    const action = actionOf(input, existing);
+    if (ACTIONS.includes(action) && isCashMovement(action) !== cash) {
+      throw businessError(400, 'TRANSACTION_KIND_IMMUTABLE', '不能在成交与入金 / 出金之间改类型；请删除后重新录入');
+    }
+    if (cash) {
+      const next = normalizeCashInput(input, existing);
+      await lock.confirm();
+      const updated = await Transaction.findOneAndUpdate(
+        { _id: id, sourceAccountId: account._id }, { $set: next }, { new: true, runValidators: true, context: 'query' }
+      ).lean();
+      if (!updated) throw transactionNotFound();
+      return updated;
+    }
+    const data = normalizeInput(input, existing);
+    const next = { ...data, ...await assetSnapshot(data.symbol) };
+    const { set, unset } = dependentChanges(existing, next, input);
+    // TASK-096：校验沿用已确认的重放顺序（orderRank / sequence / 导入批次），与编辑后的重放一致
+    const candidate = { ...existing, ...next, ...set };
+    for (const field of unset) delete candidate[field];
+    for (const symbol of new Set([existing.symbol, next.symbol])) {
+      await assertAccountLedger(account._id, {
+        symbol, without: [id], candidate: symbol === next.symbol ? candidate : undefined
+      });
+    }
+    await lock.confirm();
+    const update = { $set: { ...next, ...set } };
+    if (unset.length) update.$unset = Object.fromEntries(unset.map(field => [field, '']));
+    const updated = await Transaction.findOneAndUpdate(
+      { _id: id, sourceAccountId: account._id }, update, { new: true, runValidators: true, context: 'query' }
+    ).lean();
+    if (!updated) throw transactionNotFound();
+    return updated;
   });
 }
 
@@ -180,34 +301,58 @@ async function pairedLegsOf(transaction) {
   return legs.some(leg => String(leg._id) === String(transaction._id)) ? legs : [transaction, ...legs];
 }
 
+/** 账户内该流水及其全部对端；对端尚未归入任何账户时无法加锁与校验，拒绝处理。 */
+async function requirePairedLegs(accountId, id) {
+  const legs = await pairedLegsOf(await requireAccountTransaction(accountId, id));
+  if (legs.some(leg => !leg.sourceAccountId)) {
+    throw businessError(409, 'COUNTERPART_NOT_IN_ACCOUNT', '这笔成对流水的另一端尚未归入券商账户，请先完成迁移再删除');
+  }
+  return legs;
+}
+
+const accountIdsOf = legs => [...new Set(legs.map(leg => String(leg.sourceAccountId)))];
+
+/** 该流水此前已被成对删除（可能中途崩溃、尚未删完）的日志；只对参与过的账户可见。 */
+async function earlierDeletion(accountId, id) {
+  const [journal] = await ImportBatch.find({ kind: 'deletion', deletes: String(id) }).lean();
+  return journal?.accountIds.some(item => String(item) === String(accountId)) ? journal : null;
+}
+
 /**
  * 删除流水。成对流水（换汇 / 证券划转）删除一端即两端一起删除（决定 10，界面先确认），不留单边；
- * 删除后各受影响账本（可能跨组合）重放校验，任一超卖即拒绝且不删除。
- * 返回被删除的流水，另附 deletedIds（全部被删除的 id）。
+ * 两端所在账户同时持锁，各自重放校验，任一超卖即拒绝且不删除。
+ * 多端删除先登记日志再删除：中途崩溃由下一个写入者（含重试本请求）按日志补完（transactionImport/recovery.js）。
+ * 重复删除同一对返回同样的 deletedIds。返回被删除的流水，另附 deletedIds（全部被删除的 id）与 accountIds（受影响的账户）。
  */
-async function deleteTransaction(id) {
-  const existing = await Transaction.findById(id).lean();
-  if (!isVisible(existing)) throw businessError(404, 'TRANSACTION_NOT_FOUND', 'Transaction not found');
-  const legs = await pairedLegsOf(existing);
-  const legIds = legs.map(leg => String(leg._id));
-  for (const portfolioId of new Set(legs.map(leg => String(leg.portfolioId)))) await assertPortfolioUnlocked(portfolioId);
-  const ledgers = new Map(legs.filter(leg => leg.symbol).map(leg => [`${leg.portfolioId}|${leg.symbol}`, leg]));
-  for (const leg of ledgers.values()) {
-    const remaining = await Transaction.find(visibleQuery({
-      portfolioId: leg.portfolioId,
-      symbol: leg.symbol,
-      _id: { $nin: legIds }
-    })).lean();
-    calculatePositions(remaining);
-  }
-  if (legs.length === 1) {
-    const deleted = await Transaction.findByIdAndDelete(id);
-    const plain = deleted?.toObject ? deleted.toObject() : deleted;
-    return plain ? { ...plain, deletedIds: [String(id)] } : plain;
-  }
-  // 单条语句删除两端
-  await Transaction.deleteMany({ _id: { $in: legIds } });
-  return { ...existing, deletedIds: legIds };
+async function deleteAccountTransaction(accountId, id, input) {
+  const account = await requireAccount(accountId);
+  assertOwnership(input, account._id);
+  const started = await earlierDeletion(account._id, id);
+  const lockedIds = started ? started.accountIds.map(String) : accountIdsOf(await requirePairedLegs(account._id, id));
+  return withBatch(lockedIds, 'deletion', async ({ batchId, lock, open }) => {
+    const earlier = await earlierDeletion(account._id, id);
+    if (earlier) {
+      await recoverImportBatch(earlier._id);
+      return { _id: String(id), deletedIds: earlier.deletes.map(String), accountIds: earlier.accountIds.map(String) };
+    }
+    const legs = await requirePairedLegs(account._id, id);
+    if (accountIdsOf(legs).some(item => !lockedIds.includes(item))) {
+      throw businessError(409, 'ACCOUNT_LEDGER_BUSY', '该流水刚被其他操作修改，请刷新后重试');
+    }
+    const legIds = legs.map(leg => String(leg._id));
+    for (const leg of legs.filter(item => item.symbol)) {
+      await assertAccountLedger(leg.sourceAccountId, { symbol: leg.symbol, without: legIds });
+    }
+    if (legIds.length > 1) {
+      await open({ sourceAccountId: account._id, deletes: legIds });
+      await lock.confirm();
+      await finishDeletion({ _id: batchId, deletes: legIds });
+    } else {
+      await lock.confirm();
+      await Transaction.deleteMany({ _id: { $in: legIds } });
+    }
+    return { ...legs.find(leg => String(leg._id) === String(id)), deletedIds: legIds, accountIds: lockedIds };
+  });
 }
 
 // ───────────────────────── TR-08：A股整手软警告 ─────────────────────────
@@ -231,11 +376,14 @@ function detectLotWarnings({ asset, action, quantity }) {
 
 module.exports = {
   TRANSACTION_SORT,
+  assetSnapshot,
   getTransactions,
   getTransactionsByPortfolio,
   getTransactionById,
-  createTransaction,
-  updateTransaction,
-  deleteTransaction,
+  getAccountTransactions,
+  getAccountTransaction,
+  createAccountTransaction,
+  updateAccountTransaction,
+  deleteAccountTransaction,
   detectLotWarnings
 };

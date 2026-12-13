@@ -32,7 +32,7 @@ function applySplit(position, delta, splitRatio, transactionDate) {
   if (splitRatio !== undefined && splitRatio !== null && splitRatio !== '') {
     const ratio = Number(splitRatio);
     if (!Number.isFinite(ratio) || ratio <= 0) {
-      throw calculationError('INVALID_SPLIT_RATIO', `Invalid split ratio for ${position.symbol}`);
+      throw calculationError('INVALID_SPLIT_RATIO', `${position.symbol} 的拆股比例无效`);
     }
     const expected = position.quantity * (ratio - 1);
     if (Math.abs(expected - delta) > SPLIT_TOLERANCE * Math.max(1, Math.abs(expected))) {
@@ -44,6 +44,9 @@ function applySplit(position, delta, splitRatio, transactionDate) {
   }
   position.quantity = after;
 }
+
+/** 提示文案中的份额：去掉浮点尾数。 */
+const shares = value => Number(value.toFixed(6));
 
 function orderNumber(value, fallback) {
   const number = Number(value);
@@ -144,7 +147,7 @@ function latestPriceFor(latestPrices, symbol) {
  */
 function replayLedger(transactions, options = {}) {
   if (!Array.isArray(transactions)) {
-    throw calculationError('INVALID_TRANSACTIONS', 'transactions must be an array');
+    throw calculationError('INVALID_TRANSACTIONS', '流水列表格式无效');
   }
 
   const positions = new Map();
@@ -159,28 +162,28 @@ function replayLedger(transactions, options = {}) {
     const fee = Number(transaction.fee) || 0;
     const transactionDate = new Date(transaction.date);
 
-    if (!symbol) throw calculationError('INVALID_SYMBOL', 'transaction symbol is required');
+    if (!symbol) throw calculationError('INVALID_SYMBOL', '流水缺少标的代码');
     if (!TRANSACTION_ACTIONS.includes(action)) {
-      throw calculationError('INVALID_ACTION', `Invalid transaction action for ${symbol}`);
+      throw calculationError('INVALID_ACTION', `${symbol} 的流水类型无效`);
     }
     const isSplit = action === 'split';
     if (!Number.isFinite(quantity) || (isSplit ? Math.abs(quantity) < EPSILON : quantity <= 0)) {
-      throw calculationError('INVALID_QUANTITY', `Invalid transaction quantity for ${symbol}`);
+      throw calculationError('INVALID_QUANTITY', `${symbol} 的流水数量无效`);
     }
     const carryCost = Number(transaction.carryCost);
     if (action === 'transfer_in' && (transaction.carryCost === null || transaction.carryCost === undefined ||
         transaction.carryCost === '' || !Number.isFinite(carryCost) || carryCost < 0)) {
-      throw calculationError('INVALID_CARRY_COST', `Transfer-in carry cost is required for ${symbol}`);
+      throw calculationError('INVALID_CARRY_COST', `${symbol} 的转入记录缺少承接成本`);
     }
     // split 不记单价；划转两端的 price 只是成本快照，不参与重放（TASK-099）
     if (!isSplit && !TRANSFER_ACTIONS.includes(action) && (!Number.isFinite(tradePrice) || tradePrice <= 0)) {
-      throw calculationError('INVALID_PRICE', `Invalid transaction price for ${symbol}`);
+      throw calculationError('INVALID_PRICE', `${symbol} 的流水单价无效`);
     }
     if (!Number.isFinite(fee) || fee < 0) {
-      throw calculationError('INVALID_FEE', `Invalid transaction fee for ${symbol}`);
+      throw calculationError('INVALID_FEE', `${symbol} 的流水手续费无效`);
     }
     if (Number.isNaN(transactionDate.getTime())) {
-      throw calculationError('INVALID_DATE', `Invalid transaction date for ${symbol}`);
+      throw calculationError('INVALID_DATE', `${symbol} 的流水日期无效`);
     }
 
     const position = positions.get(symbol) || {
@@ -207,7 +210,7 @@ function replayLedger(transactions, options = {}) {
       if (quantity > position.quantity + EPSILON) {
         throw calculationError(
           'INSUFFICIENT_POSITION',
-          `Sell quantity exceeds available position for ${symbol} on ${transactionDate.toISOString()}`
+          `可用持仓不足：${localTradeDay(transaction)} ${action === 'sell' ? '卖出' : '转出'} ${symbol} ${shares(quantity)} 份，当时可用 ${shares(position.quantity)} 份`
         );
       }
       const averageCost = position.quantity > EPSILON
@@ -234,6 +237,29 @@ function replayLedger(transactions, options = {}) {
   return positions;
 }
 
+/** 为一条持仓（数量 > 0）补上均价、市值与未实现盈亏；缺价时为 null。 */
+function valuePosition(position, latestPrices = {}) {
+  const avgCost = position.remainingCost / position.quantity;
+  const latestPrice = latestPriceFor(latestPrices, position.symbol);
+  const marketValue = latestPrice == null ? null : position.quantity * latestPrice;
+  const unrealizedPnl = marketValue == null ? null : marketValue - position.remainingCost;
+  const pnlPct = unrealizedPnl == null || position.remainingCost <= EPSILON
+    ? null
+    : unrealizedPnl / position.remainingCost * 100;
+  return {
+    ...position,
+    avgCost,
+    // totalCost/price/pnl 是现有前端字段的兼容别名。
+    totalCost: position.remainingCost,
+    latestPrice,
+    price: latestPrice,
+    marketValue,
+    unrealizedPnl,
+    pnl: unrealizedPnl,
+    pnlPct
+  };
+}
+
 /**
  * 持仓（仅数量 > 0）。重放口径见 replayLedger；
  * replayLedger 另返回已清仓标的（含已实现盈亏），供导入顺序核对比较同日结果。
@@ -243,44 +269,27 @@ function calculatePositions(transactions, latestPrices = {}) {
   return [...positions.values()]
     .filter(position => position.quantity > EPSILON)
     .sort((left, right) => left.symbol.localeCompare(right.symbol))
-    .map(position => {
-      const avgCost = position.remainingCost / position.quantity;
-      const latestPrice = latestPriceFor(latestPrices, position.symbol);
-      const marketValue = latestPrice == null ? null : position.quantity * latestPrice;
-      const unrealizedPnl = marketValue == null ? null : marketValue - position.remainingCost;
-      const pnlPct = unrealizedPnl == null || position.remainingCost <= EPSILON
-        ? null
-        : unrealizedPnl / position.remainingCost * 100;
-      return {
-        ...position,
-        avgCost,
-        // totalCost/price/pnl 是现有前端字段的兼容别名。
-        totalCost: position.remainingCost,
-        latestPrice,
-        price: latestPrice,
-        marketValue,
-        unrealizedPnl,
-        pnl: unrealizedPnl,
-        pnlPct
-      };
-    });
+    .map(position => valuePosition(position, latestPrices));
 }
 
 function periodKey(value, interval) {
   const date = dayjs(value).tz(MARKET_TIMEZONE);
-  if (!date.isValid()) throw calculationError('INVALID_DATE', 'Invalid history event date');
+  if (!date.isValid()) throw calculationError('INVALID_DATE', '历史数据中的日期无效');
   if (interval === 'month') return date.format('YYYY-MM');
   if (interval === 'week') return date.startOf('week').format('YYYY-MM-DD');
   return date.format('YYYY-MM-DD');
 }
 
-/** 每个快照仍调用 calculatePositions，确保概览与历史规则一致。 */
-function calculatePositionHistory(transactions, prices, interval = 'day') {
+/**
+ * 历史快照。每个时点以截至当时的流水与价格调用 positionsOf，确保概览与历史规则一致；
+ * 默认按单一账本重放，多账户汇总见 accountAggregate.js。positionsOf 给出 null 成本时该行金额为 null。
+ */
+function calculatePositionHistory(transactions, prices, interval = 'day', positionsOf = calculatePositions) {
   if (!['day', 'week', 'month'].includes(interval)) {
-    throw calculationError('INVALID_INTERVAL', 'interval must be day, week, or month');
+    throw calculationError('INVALID_INTERVAL', '统计粒度须为 day、week 或 month');
   }
   if (!Array.isArray(transactions) || !Array.isArray(prices)) {
-    throw calculationError('INVALID_HISTORY_INPUT', 'transactions and prices must be arrays');
+    throw calculationError('INVALID_HISTORY_INPUT', '历史数据格式无效');
   }
 
   const transactionGroups = new Map();
@@ -319,17 +328,19 @@ function calculatePositionHistory(transactions, prices, interval = 'day') {
       }
     }
 
-    const positions = calculatePositions(ledger, latestPrices);
+    const positions = positionsOf(ledger, latestPrices);
     for (const currency of [...currenciesSeen].sort()) {
       const currencyPositions = positions.filter(
         position => (position.currency || 'UNKNOWN') === currency
       );
-      const remainingCost = currencyPositions.reduce((sum, item) => sum + item.remainingCost, 0);
+      const remainingCost = currencyPositions.some(item => item.remainingCost == null)
+        ? null
+        : currencyPositions.reduce((sum, item) => sum + item.remainingCost, 0);
       const hasMissingPrice = currencyPositions.some(item => item.marketValue == null);
       const marketValue = hasMissingPrice
         ? null
         : currencyPositions.reduce((sum, item) => sum + item.marketValue, 0);
-      const unrealizedPnl = marketValue == null ? null : marketValue - remainingCost;
+      const unrealizedPnl = marketValue == null || remainingCost == null ? null : marketValue - remainingCost;
       history.push({
         date: key,
         currency,
@@ -350,7 +361,9 @@ function calculatePositionHistory(transactions, prices, interval = 'day') {
 }
 
 module.exports = {
+  EPSILON,
   calculatePositions,
+  valuePosition,
   replayLedger,
   localTradeDay,
   calculatePositionHistory,

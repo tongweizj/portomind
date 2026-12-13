@@ -14,7 +14,9 @@ const Transaction = require('@portomind/shared/models/transaction');
 const marketData = require('@portomind/shared/services/marketData.service');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
 const { installImportWorld } = require('../helpers/importWorld');
+const { completeAccount, importPath, commitBody } = require('../helpers/accountImport');
 
+const ACCOUNT = '64b000000000000000000d01';
 const PORTFOLIO_A = '64b000000000000000000a01';
 
 let server;
@@ -61,18 +63,8 @@ function freshWorld(t, extra = {}) {
   const world = installImportWorld(t, {
     portfolios: [{ _id: PORTFOLIO_A, name: '合成组合 A', currency: 'USD' }],
     assets: [{ _id: '64b000000000000000000b01', symbol: 'VTI.US', type: 'etf', market: 'US', currency: 'USD', active: true }],
+    sourceAccounts: [completeAccount(ACCOUNT, { portfolioId: PORTFOLIO_A })],
     ...extra
-  });
-  // 编辑链路（PUT /api/transactions/:id）所需的更新替身
-  t.mock.method(Transaction, 'findByIdAndUpdate', async (id, update) => {
-    const doc = world.transactions.find(item => String(item._id) === String(id));
-    if (!doc) return null;
-    for (const [key, value] of Object.entries(update)) {
-      if (key === '$unset') for (const field of Object.keys(value)) delete doc[field];
-      else if (key === '$set') Object.assign(doc, value);
-      else doc[key] = value;
-    }
-    return { ...doc, toObject: () => ({ ...doc }) };
   });
   t.mock.method(marketData, 'getLatestPrices', async () => ({}));
   return world;
@@ -80,31 +72,25 @@ function freshWorld(t, extra = {}) {
 
 function body(content, overrides = {}) {
   return {
-    portfolioId: PORTFOLIO_A,
     format: 'standard',
     file: { name: 'synthetic-order.csv', content },
-    sourceAccount: { broker: 'other', alias: '合成券商账户' },
     ...overrides
   };
 }
 
-const preview = input => call('POST', '/api/transactions/import/preview', input);
+const preview = input => call('POST', importPath(ACCOUNT, 'preview'), input);
 
 async function previewAndCommit(input) {
   const first = await preview(input);
   assert.equal(first.status, 200, JSON.stringify(first.body));
-  const commit = await call('POST', '/api/transactions/import/commit', {
-    ...input,
-    previewToken: first.body.data.previewToken,
-    ledgerFingerprint: first.body.data.ledgerFingerprint
-  });
+  const commit = await call('POST', importPath(ACCOUNT, 'commit'), commitBody(ACCOUNT, input, first.body.data));
   return { preview: first.body.data, commit };
 }
 
 async function positionOf(symbol = 'VTI.US') {
-  const response = await call('GET', `/api/portfolios/${PORTFOLIO_A}/stats/positions`);
+  const response = await call('GET', `/api/source-accounts/${ACCOUNT}/positions`);
   assert.equal(response.status, 200, JSON.stringify(response.body));
-  return response.body.data.find(item => item.symbol === symbol) || null;
+  return response.body.data.positions.find(item => item.symbol === symbol) || null;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -190,7 +176,7 @@ const EXISTING_ID = '64b000000000000000000e01';
 
 function existingTx(overrides = {}) {
   return {
-    _id: EXISTING_ID, portfolioId: PORTFOLIO_A, symbol: 'VTI.US', assetType: 'etf', market: 'US', currency: 'USD',
+    _id: EXISTING_ID, portfolioId: PORTFOLIO_A, sourceAccountId: ACCOUNT, symbol: 'VTI.US', assetType: 'etf', market: 'US', currency: 'USD',
     action: 'buy', quantity: 10, price: 100, fee: 0, updatedAt: new Date('2026-01-01'), ...overrides
   };
 }
@@ -224,9 +210,11 @@ test('同报表同日先卖后买：保持原行顺序（不自动重排），�
 });
 
 test('同日多笔且结果与顺序无关（全是买入）：跨报表不要求确认顺序', async (t) => {
-  // 已有流水属于另一个来源账户（避免 #95 的同日旧账候选匹配），只考察顺序
-  freshWorld(t, { transactions: [existingTx({ date: new Date('2026-03-02T00:00:00Z'), dateKind: 'date', sourceAccountId: '64b000000000000000000f01' })] });
-  const { body: response } = await preview(body(csv([{ quantity: '5', unit_price: '120' }])));
+  // 两笔各有原成交编号（避免 #95 的同日候选匹配），只考察顺序
+  freshWorld(t, {
+    transactions: [existingTx({ date: new Date('2026-03-02T00:00:00Z'), dateKind: 'date', source: { kind: 'import', externalId: 'SYN-1' } })]
+  });
+  const { body: response } = await preview(body(csv([{ quantity: '5', unit_price: '120', external_id: 'SYN-2' }])));
   assert.deepEqual(response.data.rows.map(row => row.disposition), ['add']);
   assert.equal(response.data.blocking, false);
 });
@@ -247,9 +235,7 @@ test('跨报表同日仅日期、不同顺序导致成本与已实现盈亏不�
   assert.deepEqual(row.orderConflict.existing.map(item => item.id), [EXISTING_ID]);
   assert.equal(first.body.data.blocking, true);
 
-  const blocked = await call('POST', '/api/transactions/import/commit', {
-    ...body(content), previewToken: first.body.data.previewToken, ledgerFingerprint: first.body.data.ledgerFingerprint
-  });
+  const blocked = await call('POST', importPath(ACCOUNT, 'commit'), commitBody(ACCOUNT, body(content), first.body.data));
   assert.equal(blocked.status, 422);
   assert.equal(world.transactions.length, 2);
 
@@ -285,19 +271,21 @@ test('同报表混合精度（带时刻与仅日期同日）且结果不同：�
   assert.equal(await positionOf(), null);
 
   // 后续编辑（改佣金）：超卖校验必须沿用已确认的顺序，否则仅日期卖出会被排到 10:00 买入之前
-  const edit = await call('PUT', `/api/transactions/${sell._id}`, { fee: 1 });
+  const edit = await call('PUT', `/api/source-accounts/${sell.sourceAccountId}/transactions/${sell._id}`, { fee: 1 });
   assert.equal(edit.status, 200, JSON.stringify(edit.body));
   assert.equal(sell.orderRank, 1, '编辑不改变确认过的顺序');
 });
 
 test('编辑改动成交日期后，原交易日上确认的顺序不再沿用', async (t) => {
+  const sourceAccountId = '64b000000000000000000f01';
   const world = freshWorld(t, {
+    sourceAccounts: [{ _id: sourceAccountId, alias: '合成账户', portfolioIds: [] }],
     transactions: [
-      existingTx({ date: new Date('2026-03-01T00:00:00Z'), dateKind: 'date' }),
-      existingTx({ _id: '64b000000000000000000e02', action: 'sell', quantity: 5, price: 120, date: new Date('2026-03-02T00:00:00Z'), dateKind: 'date', orderRank: 1 })
+      existingTx({ sourceAccountId, date: new Date('2026-03-01T00:00:00Z'), dateKind: 'date' }),
+      existingTx({ _id: '64b000000000000000000e02', sourceAccountId, action: 'sell', quantity: 5, price: 120, date: new Date('2026-03-02T00:00:00Z'), dateKind: 'date', orderRank: 1 })
     ]
   });
-  const edit = await call('PUT', '/api/transactions/64b000000000000000000e02', { date: '2026-03-05' });
+  const edit = await call('PUT', `/api/source-accounts/${sourceAccountId}/transactions/64b000000000000000000e02`, { date: '2026-03-05' });
   assert.equal(edit.status, 200, JSON.stringify(edit.body));
   assert.equal(world.transactions[1].orderRank, undefined);
 });

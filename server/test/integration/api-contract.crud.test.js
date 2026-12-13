@@ -72,7 +72,7 @@ portfolioService.deletePortfolioCascade = async (id) => {
   portfolios.delete(String(id));
   return {
     portfolio: current,
-    deletedTransactions: 2,
+    unassignedAccounts: 2,
     deletedRebalanceRecords: 1
   };
 };
@@ -102,8 +102,11 @@ function buildTransaction(overrides = {}) {
   };
 }
 
-transactionService.createTransaction = async (input) => {
+const ACCOUNT_ID = '64b000000000000000000401';
+
+transactionService.createAccountTransaction = async (accountId, input) => {
   const doc = buildTransaction({
+    sourceAccountId: accountId,
     symbol: String(input.symbol).toUpperCase(),
     action: input.action,
     quantity: input.quantity,
@@ -133,7 +136,12 @@ transactionService.getTransactionsByPortfolio = async (portfolioId, { page, page
 
 transactionService.getTransactionById = async (id) => transactions.get(String(id)) || null;
 
-transactionService.deleteTransaction = async (id) => {
+transactionService.getAccountTransactions = async (accountId, { page, pageSize }) => {
+  const all = [...transactions.values()].filter(item => item.sourceAccountId === accountId);
+  return { total: all.length, data: all.slice((page - 1) * pageSize, page * pageSize) };
+};
+
+transactionService.deleteAccountTransaction = async (accountId, id) => {
   const doc = transactions.get(String(id)) || null;
   transactions.delete(String(id));
   return doc;
@@ -316,12 +324,12 @@ test('组合 CRUD 全链路：POST 201 → GET 200 → PUT 200 → DELETE 200 �
   assert.deepEqual(
     {
       portfolio: deleted.body.data.portfolio.name,
-      deletedTransactions: deleted.body.data.deletedTransactions,
+      unassignedAccounts: deleted.body.data.unassignedAccounts,
       deletedRebalanceRecords: deleted.body.data.deletedRebalanceRecords
     },
     {
       portfolio: '契约测试组合（改名）',
-      deletedTransactions: 2,
+      unassignedAccounts: 2,
       deletedRebalanceRecords: 1
     }
   );
@@ -348,10 +356,9 @@ test('组合 404 与非法 id 400 均返回 success:false 且带 traceId', async
 // ─────────────────────────────────────────────────────────────
 
 test('交易 CRUD：POST 201 含 warnings → 列表 data[]+pagination → :id 404 → DELETE 200', async () => {
-  const created = await request('/api/transactions', {
+  const created = await request(`/api/source-accounts/${ACCOUNT_ID}/transactions`, {
     method: 'POST',
     body: JSON.stringify({
-      portfolioId: PORTFOLIO_ID,
       symbol: 'vti',
       action: 'buy',
       quantity: 10,
@@ -371,11 +378,16 @@ test('交易 CRUD：POST 201 含 warnings → 列表 data[]+pagination → :id 4
   assert.ok(Array.isArray(listed.body.data));
   assert.deepEqual(listed.body.pagination, { page: 1, pageSize: 20, total: 1 });
 
+  const inAccount = await request(`/api/source-accounts/${ACCOUNT_ID}/transactions?page=1&pageSize=5`);
+  assert.equal(inAccount.status, 200);
+  assert.deepEqual(inAccount.body.pagination, { page: 1, pageSize: 5, total: 1 });
+  assert.equal((await request(`/api/source-accounts/${ACCOUNT_ID}/transactions?pageSize=101`)).status, 400);
+
   const missing = await request('/api/transactions/64b0000000000000000009ff');
   assert.equal(missing.status, 404);
   assert.equal(missing.body.success, false);
 
-  const deleted = await request(`/api/transactions/${id}`, { method: 'DELETE' });
+  const deleted = await request(`/api/source-accounts/${ACCOUNT_ID}/transactions/${id}`, { method: 'DELETE' });
   assert.equal(deleted.status, 200);
   assert.equal(deleted.body.success, true);
 });

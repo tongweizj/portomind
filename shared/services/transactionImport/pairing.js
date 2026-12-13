@@ -1,5 +1,5 @@
 // 成对流水配对（TASK-101 换汇）。
-// #99 证券划转另有暂存 / 跨文件 / 跨组合配对（transfers.js），只复用这里的 mutualUniquePairs（互为唯一候选）规则。
+// #99 证券划转另有暂存 / 跨文件 / 跨账户配对（transfers.js），只复用这里的 mutualUniquePairs（互为唯一候选）规则。
 //
 // 配对来源（row.pair.source）：
 // - explicit：两行填写同一组号（pair_group）。组内必须恰好两端且两端相容，否则按行报错 / 待核对；
