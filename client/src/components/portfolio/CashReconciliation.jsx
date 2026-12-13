@@ -1,20 +1,15 @@
 // src/components/portfolio/CashReconciliation.jsx
-// TASK-103：来源账户现金核对。按来源账户 + 币种展示跨组合的已结算现金变动、结算日未知项、缺项与差额。
+// TASK-103：券商账户现金核对（账户详情与组合「交易记录」共用）。按账户 + 币种展示已结算现金变动、结算日未知项、缺项与差额。
 // 期初 / 期末余额由用户按券商对账单填写，随请求提交；是否「余额已核对」完全由服务端判定，
 // 前端不做任何汇总或跨币种折算（规则 10），缺值显示「—」（规则 2）。
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { colors, radii } from '../../constants/design-tokens';
 import { ASSET_CURRENCIES, TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { getApiErrorMessage } from '../../services/api.client';
 import { useCashReconciliation } from '../../hooks/useTransactionImport';
+import { formatMoney as money } from '../../utils/ledgerDisplay';
 import { DataTable } from '../DataTable';
 import { Banner, Button, Card, Input, Select } from '../ui';
-
-function money(value) {
-  return value === null || value === undefined
-    ? '—'
-    : value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
 
 function toNumberOrNull(text) {
   const trimmed = String(text ?? '').trim();
@@ -33,7 +28,6 @@ const ITEM_COLUMNS = [
     ),
   },
   { key: 'tradeDate', title: '成交 / 活动日', nowrap: true },
-  { key: 'portfolio', title: '组合', render: item => item.portfolioName ?? item.portfolioId },
   { key: 'action', title: '类型', render: item => `${TRANSACTION_ACTION_LABELS[item.action] ?? item.action}${item.symbol ? ` · ${item.symbol}` : ''}` },
   { key: 'cashAmount', title: '金额', align: 'right', render: item => money(item.cashAmount) },
   {
@@ -71,11 +65,6 @@ function CurrencyResult({ entry }) {
           ))}
         </ul>
       )}
-      {entry.portfolios.length > 0 && (
-        <div className="text-xs" style={{ color: colors.textSecondary }}>
-          {entry.portfolios.map(item => `${item.portfolioName ?? item.portfolioId}：${money(item.knownChange)}（${item.count} 笔）`).join('；')}
-        </div>
-      )}
       {(entry.items.length > 0 || entry.unknownSettlement.length > 0 || entry.incomplete.length > 0) && (
         <DataTable
           variant="plain"
@@ -95,11 +84,8 @@ function CurrencyResult({ entry }) {
   );
 }
 
-export default function CashReconciliation({ portfolioId, sourceAccounts }) {
-  const candidates = useMemo(
-    () => sourceAccounts.filter(account => account.portfolioIds?.includes(portfolioId)),
-    [sourceAccounts, portfolioId]
-  );
+/** @param {{ accounts: Object[] }} props 可选账户；只有一个时不显示选择框 */
+export default function CashReconciliation({ accounts }) {
   const [accountId, setAccountId] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -109,8 +95,8 @@ export default function CashReconciliation({ portfolioId, sourceAccounts }) {
   const error = reconciliation.isError ? getApiErrorMessage(reconciliation.error, '现金核对失败') : '';
   const loading = reconciliation.isPending;
 
-  if (candidates.length === 0) return null;
-  const selectedId = accountId || candidates[0].id;
+  if (accounts.length === 0) return null;
+  const selectedId = accountId || accounts[0].id;
 
   const setBalance = (currency, key, value) =>
     setBalances(previous => ({ ...previous, [currency]: { ...previous[currency], [key]: value } }));
@@ -129,20 +115,22 @@ export default function CashReconciliation({ portfolioId, sourceAccounts }) {
   return (
     <Card bodyClassName="space-y-3">
       <div>
-        <h3 style={{ fontSize: 15, fontWeight: 600, color: colors.textPrimary, margin: 0 }}>来源账户现金核对</h3>
+        <h3 style={{ fontSize: 15, fontWeight: 600, color: colors.textPrimary, margin: 0 }}>券商账户现金核对</h3>
         <p style={{ fontSize: 12, color: colors.textMuted, margin: '4px 0 0' }}>
-          汇总该来源账户在所有组合中的流水，按币种分别核对；成交按结算日（未知的单列），无结算日的现金类流水按活动日。
+          按对账单期间核对该账户的全部流水，各币种分别计算；成交按结算日（未知的单列），无结算日的现金类流水按活动日。
         </p>
       </div>
       <form onSubmit={submit} className="space-y-2 text-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <Select size="sm" value={selectedId} onChange={event => setAccountId(event.target.value)} aria-label="来源账户">
-            {candidates.map(account => (
-              <option key={account.id} value={account.id}>
-                {account.alias}{account.accountKeyLast4 ? ` ·${account.accountKeyLast4}` : ''}
-              </option>
-            ))}
-          </Select>
+          {accounts.length > 1 && (
+            <Select size="sm" value={selectedId} onChange={event => setAccountId(event.target.value)} aria-label="券商账户">
+              {accounts.map(account => (
+                <option key={account.id} value={account.id}>
+                  {account.alias}{account.accountKeyLast4 ? ` ·${account.accountKeyLast4}` : ''}
+                </option>
+              ))}
+            </Select>
+          )}
           <Input size="sm" type="date" value={from} onChange={event => setFrom(event.target.value)} aria-label="期间开始" required />
           <span>至</span>
           <Input size="sm" type="date" value={to} onChange={event => setTo(event.target.value)} aria-label="期间结束" required />

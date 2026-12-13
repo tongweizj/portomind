@@ -10,6 +10,13 @@ export const getPortfoliosSummary = async ({ includeArchived = false } = {}) =>
 export const getPortfolio = async (id) => (await api.get(`/portfolios/${id}`)).data;
 export const updatePortfolio = async (id, data) => (await api.put(`/portfolios/${id}`, data)).data;
 export const deletePortfolio = async (id) => (await api.delete(`/portfolios/${id}`)).data;
+
+// ── 成员账户（TASK-120）──
+export const getPortfolioOverview = async (id) => (await api.get(`/portfolios/${id}/overview`)).data;
+export const assignAccount = async (id, accountId, fromPortfolioId) =>
+  (await api.put(`/portfolios/${id}/accounts/${accountId}`, { fromPortfolioId })).data;
+export const removeAccount = async (id, accountId) => (await api.delete(`/portfolios/${id}/accounts/${accountId}`)).data;
+
 export const getActualRatios = async (id, { level = 'asset' } = {}) =>
   (await api.get(`/portfolios/${id}/stats/actual-ratios`, { params: { level } })).data;
 export const getRebalanceSettings = async (id) =>

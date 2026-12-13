@@ -1,5 +1,5 @@
 const Portfolio = require('../../models/portfolio');
-const { aggregatePositions } = require('../portfolio');
+const { aggregate: aggregatePositions } = require('../portfolio/positionTracker');
 const marketData = require('../marketData.service');
 const thresholdChecker = require('./thresholdChecker');
 const recorder = require('./recorder');
@@ -38,6 +38,9 @@ function buildSuggestions({ targets = [], positions = [], latestPrices = {}, fee
     if (position.marketValue == null || position.latestPrice == null) {
       throw businessError(400, 'MISSING_MARKET_PRICE', `Latest price is required for ${position.symbol}`);
     }
+  }
+  if (positionBySymbol.size < positions.length) {
+    throw businessError(400, 'SYMBOL_CURRENCY_CONFLICT', '同一标的存在两个币种的持仓，无法按标的给出建议；请先到账户中修正');
   }
 
   const currentTotalValue = positions.reduce((sum, position) => sum + position.marketValue, 0);

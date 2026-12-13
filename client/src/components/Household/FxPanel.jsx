@@ -66,21 +66,23 @@ function FxPanelBody() {
         <LoadingState />
       ) : isError ? (
         <ErrorState />
-      ) : rates.length === 0 ? (
-        <p className="text-sm text-gray-500">暂无汇率数据，可手动录入或一键同步</p>
       ) : (
         <ul className="space-y-2 text-sm">
-          {rates.map(item => (
+          {MANUAL_CURRENCIES.map(code => rates.find(item => item.currency === code) ?? { currency: code }).map(item => (
             <li key={item.currency} className="flex items-center justify-between">
               <span className="text-gray-600">
                 {CURRENCY_LABELS[item.currency] || item.currency}（{item.currency}）
               </span>
-              <span className="text-gray-800 font-medium">
-                {Number(item.rateToCny).toFixed(4)}
-                <span className="ml-2 text-xs text-gray-400">
-                  {new Date(item.date).toISOString().slice(0, 10)} · {item.source === 'manual' ? '手动' : '自动'}
+              {item.rateToCny == null ? (
+                <span className="text-gray-400">—（暂无汇率，可手动录入或一键同步）</span>
+              ) : (
+                <span className="text-gray-800 font-medium">
+                  {Number(item.rateToCny).toFixed(4)}
+                  <span className="ml-2 text-xs text-gray-400">
+                    {new Date(item.date).toISOString().slice(0, 10)} · {item.source === 'manual' ? '手动' : '自动'}
+                  </span>
                 </span>
-              </span>
+              )}
             </li>
           ))}
         </ul>

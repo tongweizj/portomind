@@ -56,12 +56,8 @@ export function daysSince(timestamp) {
 }
 
 /**
- * 上次再平衡日期 → `YYYY-MM-DD`（**UTC 日期**，不按浏览器时区重推）。
- *
- * 后端 `lastExecutedAt` 序列化为 ISO 字符串（UTC），取前 10 位即是后端日期。
- * 若改用本地 getters（`getFullYear/getMonth/getDate`），同一时间戳在
- * `America/Toronto` 等负偏移时区会显示成前一天，健康表与组合卡因此对不上
- * （TASK-066 复审 F-01）。本函数是唯一实现，066/067 共用。
+ * 上次再平衡日期 → `YYYY-MM-DD`，按浏览器本地时区（与再平衡历史的时间列一致）。
+ * 按 UTC 截取会让多伦多晚间的调仓显示成次日。健康表、组合卡、组合页头与建议页共用本函数。
  *
  * 无值 / 非法值返回 `null`，由调用方决定显示「从未」还是「—」。
  *
@@ -70,11 +66,10 @@ export function daysSince(timestamp) {
  */
 export function lastRebalanceDateStr(value) {
   if (value == null) return null;
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
-  }
-  const head = String(value).slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(head) ? head : null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const pad = part => String(part).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 /**
@@ -222,7 +217,7 @@ export function localDateStr(offsetDays = 0) {
 /**
  * RMB 金额展示：`¥` + 千分位 + 最多 2 位小数；`null`/`undefined` 显示「—」。
  *
- * TASK-049 抽为唯一源头，现供**首页总资产卡**与**组合管理页家庭区块**共用
+ * TASK-049 抽为唯一源头，供「家庭总览」各区块共用
  * （「同源同格式」）。TASK-050 起全仓仅此一处实现。
  */
 export function formatCny(value) {
@@ -237,7 +232,7 @@ export function formatCny(value) {
  * （CNY 3 位），用于行情/成交价；本函数是**金额**口径，千分位 + 至多 2 位小数，用于分桶与占比。
  * 符号用 `householdSymbol`（`US$`/`CA$`），理由见 `CURRENCY_META` 上方注释（OD-1）。
  */
-export function formatMoney(value, currency) {
+export function formatCurrencyAmount(value, currency) {
   if (value == null) return '—';
   return `${householdCurrencySymbol(currency)}${Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`;
 }

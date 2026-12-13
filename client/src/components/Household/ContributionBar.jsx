@@ -12,7 +12,7 @@ const BAR_COLORS = chartPalette;
 const INCOMPLETE_CHIP = colors.borderStrong;
 
 // AC14 / OD-3：口径说明**恒显示**（不随「显示已归档」开关变化）。
-const SCOPE_NOTE = '分桶与占比仅含未归档组合；已归档组合需在下方卡片中单独查看。';
+const SCOPE_NOTE = '持仓市值 + 现金，按账户当前归属合计：未加入组合的账户列为「未分配账户」，已归档组合只要仍有成员账户也计入。';
 
 export default function ContributionBar({ contributions }) {
   const navigate = useNavigate();
@@ -20,8 +20,9 @@ export default function ContributionBar({ contributions }) {
 
   // 先按「是否有 ratio」分配颜色，保证条上每段与图例色块一一对应。
   let colorIndex = 0;
+  // 现金为负可使组合合计为负：占比照实列在图例里，但不占条宽
   const items = list.map(contribution => {
-    if (contribution.ratio == null) return { contribution, color: null };
+    if (contribution.ratio == null || contribution.ratio < 0) return { contribution, color: null };
     const color = BAR_COLORS[colorIndex % BAR_COLORS.length];
     colorIndex += 1;
     return { contribution, color };
@@ -29,9 +30,12 @@ export default function ContributionBar({ contributions }) {
 
   const segments = items.filter(item => item.color != null);
   // AC10：各段宽度之和 ≤ 100%。ratio 是服务端 toFixed(2) 的百分数，正常合计 ≈100；
-  // 超过 100 只可能来自浮点累积，此时按合计归一化，不影响相对比例。
+  // 超过 100 来自浮点累积，或另有现金为负的组合拉低了总额：按合计归一化，不影响各段相对比例。
   const ratioSum = segments.reduce((sum, item) => sum + Number(item.contribution.ratio), 0);
   const widthOf = (ratio) => (ratioSum > 100 ? (Number(ratio) / ratioSum) * 100 : Number(ratio));
+
+  // 有缺项时分母只含算得出的部分：占比不代表全部家庭资产
+  const partial = list.some(item => item.cnyValue == null);
 
   // 单出口结构（Reviewer R-1 返修）：标题与口径说明都放在条件分支**之外**，
   // 空态只替换中间那一段内容。原实现 `if (list.length === 0) return <EmptyState />`
@@ -64,7 +68,9 @@ export default function ContributionBar({ contributions }) {
               <li key={String(contribution.portfolioId)}>
                 <button
                   type="button"
-                  onClick={() => navigate(ROUTES.PORTFOLIO_TAB(contribution.portfolioId, 'positions'))}
+                  onClick={() => navigate(contribution.portfolioId
+                    ? ROUTES.PORTFOLIO_TAB(contribution.portfolioId, 'positions')
+                    : ROUTES.BROKERAGE_ACCOUNT_LIST)}
                   className="flex items-center gap-1.5 text-xs text-gray-600 hover:text-gray-900"
                 >
                   <span
@@ -72,10 +78,11 @@ export default function ContributionBar({ contributions }) {
                     style={{ backgroundColor: color || INCOMPLETE_CHIP }}
                     aria-hidden="true"
                   />
-                  <span className="font-medium">{contribution.name}</span>
+                  <span className="font-medium">{contribution.name}{contribution.archived ? '（已归档）' : ''}</span>
                   <span className="text-gray-400">{formatCny(contribution.cnyValue)}</span>
+                  {/* 空组合在总额为 0 或缺项时没有占比，但它本身不是缺项 */}
                   <span className="text-gray-500">
-                    {contribution.ratio != null ? `${contribution.ratio}%` : '折算不完整'}
+                    {contribution.cnyValue == null ? '折算不完整' : contribution.ratio != null && `${contribution.ratio}%`}
                   </span>
                 </button>
               </li>
@@ -84,6 +91,14 @@ export default function ContributionBar({ contributions }) {
         </>
       )}
 
+      {partial && (
+        <p className="text-xs" style={{ color: colors.warn }}>
+          有持仓缺价或缺汇率：占比只覆盖可估值部分，分母不含缺项；折算不完整的组合不占条宽。
+        </p>
+      )}
+      {list.some(item => item.cnyValue < 0) && (
+        <p className="text-xs" style={{ color: colors.warn }}>有组合合计为负（现金为负）：该组合不占条宽，条内比例只在其余组合之间分配。</p>
+      )}
       <p className="text-xs text-gray-400">{SCOPE_NOTE}</p>
     </div>
   );

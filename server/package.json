@@ -12,8 +12,11 @@
     "validate": "node scripts/validate.js",
     "verify:baseline": "node scripts/verifyBaseline.js",
     "verify": "npm run validate && npm run verify:baseline",
-    "verify:portfolio-immutable": "node scripts/verify-portfolio-immutable.cjs",
-    "verify:csv-idempotency": "node scripts/verify-csv-import-idempotency.cjs",
+    "verify:account-ledger": "node scripts/verify-account-ledger.cjs",
+    "verify:portfolio-members": "node scripts/verify-portfolio-members.cjs",
+    "verify:account-import": "node scripts/verify-account-import.cjs",
+    "verify:account-transfer": "node scripts/verify-account-transfer.cjs",
+    "verify:ledger-migration": "node scripts/verify-ledger-migration.cjs",
     "e2e:auth": "node scripts/e2e-auth-058.cjs"
   },
   "keywords": [

@@ -59,7 +59,7 @@ function planBatches(rows) {
 }
 
 /**
- * 确认只写第 1 批（代码审查 S2）：第 1 批必须单独成立——现有账本 + 第 1 批的新增 / 更新（含同组合暂存对端）
+ * 确认只写第 1 批（代码审查 S2）：第 1 批必须单独成立——现有账本 + 第 1 批的新增 / 更新（含同账户暂存对端）
  * 按同一规则重放不超卖、拆股有据。不成立时返回原因（整批阻塞），不写入半个账本。
  */
 function firstBatchProblem(rows, batches, ledger, extraProbes) {

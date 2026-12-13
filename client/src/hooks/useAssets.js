@@ -17,3 +17,11 @@ export function useAssetSearch(search) {
     placeholderData: keepPreviousData,
   });
 }
+
+/** 启用中的标的（账户流水表单的下拉选项） */
+export function useActiveAssets() {
+  return useQuery({
+    queryKey: ['assets', 'active'],
+    queryFn: async () => (await getAssets({ pageSize: 100, active: true })).data,
+  });
+}

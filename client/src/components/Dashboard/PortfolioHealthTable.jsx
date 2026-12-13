@@ -29,7 +29,7 @@ import {
   LAST_REBALANCE_LABELS,
   HEALTH_TABLE_COLUMNS
 } from '../../constants/driftLabels';
-import { formatMoney, householdCurrencySymbol, daysSince, lastRebalanceDateStr } from '../../utils/priceDisplay';
+import { formatCurrencyAmount, householdCurrencySymbol, daysSince, lastRebalanceDateStr } from '../../utils/priceDisplay';
 import { Button, Card, Chip } from '../ui';
 
 /** 币种展示顺序：CNY → USD → CAD → HKD，其余字母序（与 AC-07 一致）。 */
@@ -54,7 +54,7 @@ function formatMarketValue(marketValueByCurrency) {
   const parts = keys.map(k => {
     const val = marketValueByCurrency[k];
     if (val == null) return `${householdCurrencySymbol(k)}—`;
-    return formatMoney(val, k);
+    return formatCurrencyAmount(val, k);
   });
   return parts.join(' · ') + (hasMissing ? ' ⓘ' : '');
 }
@@ -79,7 +79,7 @@ function getDriftDisplay(portfolio) {
   return { text: DRIFT_STATE_LABELS.normal, cls: 'text-gray-700' };
 }
 
-/** 「上次再平衡」：`YYYY-MM-DD`（UTC 日期，与组合卡同源）；`null` → 「从未」。 */
+/** 「上次再平衡」：`YYYY-MM-DD`（本地日期，与组合卡同源）；`null` → 「从未」。 */
 function formatLastRebalance(stats) {
   return lastRebalanceDateStr(stats?.lastExecutedAt) ?? LAST_REBALANCE_LABELS.never;
 }
@@ -163,11 +163,11 @@ export default function PortfolioHealthTable({ portfolios = [], isLoading, isErr
   ];
 
   return (
-    // 标题栏 + 「组合管理 →」链接（FS §4.3 线框；样式对齐原型 .card-h）
+    // 标题栏 + 「组合列表 →」链接（FS §4.3 线框；样式对齐原型 .card-h）
     <Card
       title="组合健康"
       bodyPadding={false}
-      extra={<Button variant="link" onClick={() => navigate('/portfolios')}>组合管理 →</Button>}
+      extra={<Button variant="link" onClick={() => navigate('/portfolios')}>组合列表 →</Button>}
     >
 
       {isLoading ? (
