@@ -23,8 +23,10 @@ async function insertMissing(market, records) {
   return { inserted: result.upsertedCount || 0 };
 }
 
-async function latestDate(market) {
-  const row = await MarketDayStatus.findOne({ market }).sort({ date: -1 }).select('date').lean();
+// onOrBefore：只看不晚于该日期的记录（防止晚于「今天」的记录让补查区间错位）。
+async function latestDate(market, onOrBefore) {
+  const filter = onOrBefore ? { market, date: { $lte: onOrBefore } } : { market };
+  const row = await MarketDayStatus.findOne(filter).sort({ date: -1 }).select('date').lean();
   return row ? row.date : null;
 }
 

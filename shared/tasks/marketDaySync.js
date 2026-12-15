@@ -28,7 +28,7 @@ async function syncMarketDays(options = {}) {
   };
   for (const market of markets) {
     const today = marketDate(now, CALENDAR_MARKETS[market].timezone);
-    const latest = await store.latestDate(market);
+    const latest = await store.latestDate(market, today);
     const from = latest && latest < today ? nextDay(latest) : today;
     const part = await backfillMarketDays({
       store, now, markets: [market], from, to: today,

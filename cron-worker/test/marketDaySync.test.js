@@ -94,3 +94,11 @@ test('某市场写入失败：任务终态 PARTIAL 并带失败项', async (t) =
   assert.equal(summary.failureCount, 1);
   assert.equal(summary.failures[0].item, 'CN-SH');
 });
+
+test('晚于当地今天的既有记录不影响补查起点', async () => {
+  const store = createMemoryStore();
+  store.seed({ market: 'US', date: '2025-02-28', status: 'OPEN', reason: 'REGULAR', source: 'RULE' });
+  store.seed({ market: 'US', date: '2026-01-05', status: 'OPEN', reason: 'REGULAR', source: 'RULE' });
+  await syncMarketDays({ store, now: new Date('2025-03-03T15:00:00Z'), markets: ['US'] });
+  assert.deepEqual(['2025-03-01', '2025-03-02', '2025-03-03'].map(d => store.rows.has(`US|${d}`)), [true, true, true]);
+});
