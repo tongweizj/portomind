@@ -37,7 +37,8 @@ const Asset = require('@portomind/shared/models/asset');
 | **RebalanceRecord** | 再平衡建议与执行记录 | 无 | [PL-4](../product/lines/PL-4-rebalancing.md) |
 | **AlertRule** | 提醒规则（含外部信号登记） | 无（三条查询索引） | [PL-5](../product/lines/PL-5-alerting.md) |
 | **AlertEvent** | 提醒事件（审计，不可删） | 无（三条查询索引） | [PL-5](../product/lines/PL-5-alerting.md) |
-| **FxRate** | 外币兑 CNY 汇率 | `{currency, date}` | [PL-6](../product/lines/PL-6-household.md) |
+| **FxRate** | 外币兑 CNY 汇率 | `{currency, date, source}` | [PL-6](../product/lines/PL-6-household.md) |
+| **MarketDayStatus** | 各市场逐日开休市状态与来源（TASK-129；沪深分别保存） | `{market, date}` | PL-2 市场数据 |
 | **TaskRun** | 定时任务运行记录 | `{taskName, runKey}`；活跃 `lockKey` 部分唯一 | [PL-0](../product/lines/PL-0-platform-foundation.md) |
 | **User** | 登录账号（单租户多账号；`admin`/`member`） | `username` | [PL-0](../product/lines/PL-0-platform-foundation.md)（认证内核） |
 | **Session** | 服务端会话（绝对 7 天 TTL，存 Mongo） | `sid` | [PL-0](../product/lines/PL-0-platform-foundation.md)（认证内核） |
@@ -190,12 +191,20 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 |---|---|
 | `currency` | String，required，enum `USD`/`CAD`/`HKD`（**只有这三种**，CNY 不入库） |
 | `rateToCny` | Number，required，`[0.000001, 100000]` |
-| `date` | Date，required（市场日，不精确到时刻） |
-| `source` | String，enum `er-api`/`manual`，= `er-api` |
+| `date` | Date，required，**实际报价日期**（UTC 零点表示的日历日）：Valet 取观测日 `d`，er-api 取 `time_last_update_utc` 换算的多伦多批次日，H.10 / 人工取报价日 |
+| `source` | String，enum `valet`/`er-api`/`h10`/`manual`，= `er-api` |
+| `dateBasis` | String，enum `quote`/`sync`，= `quote`。`sync` 表示 `date` 仅是同步日期（存量 er-api），保留供核对，**不参与同日取值**；无该字段的存量记录按 er-api → `sync`、其余 → `quote` 解释 |
+| `providerUpdatedAt` / `syncedAt` | Date，可空。供应商原始更新时间（er-api `time_last_update_utc`）/ 本系统同步时间 |
+| `inputs` | Mixed，可空。参与折算的原始序列值，如 `{FXUSDCAD, FXCNYCAD}` |
 | `note` | String，trim，≤200，= `''` |
 | `createdAt` / `updatedAt` | `timestamps: true` |
 
-- 索引：`{currency: 1, date: -1}` **unique** → 按 `(currency, date)` 幂等 upsert。
+- 索引：`{currency: 1, date: -1, source: 1}` **unique**（#133，原 `{currency, date}` unique 已由 `server/scripts/migrate-fx-rates.cjs` 迁移替换）。同日同币种各来源各存一条，同源重跑按 `(currency, date, source)` 幂等，修订只更新该来源。
+- **同日取值优先级**：Valet → er-api（备份）→ H.10 → 人工录入（`shared/constants/fx.constants.js`）。统一入口 `shared/services/fxRate.service`：`getRateForDate` / `getRatesForDate` / `getRateAsOf`（交易日历 #128）；`getLatestRates` / `getLatestRateDocs`（家庭与券商账户估值）用同一规则，仅当某币种没有任何可信报价日期记录时才退回存量 `sync` 记录以保持估值可读。
+- **采集**：`collectValetRange`（按日期范围，`FXUSDCAD÷FXCNYCAD`、`1÷FXCNYCAD`、`FXHKDCAD÷FXCNYCAD`，缺项与停发日分别返回）、`collectErApiBackup`、`collectDailyRates`。
+- **迁移**：`node server/scripts/migrate-fx-rates.cjs --uri <含库名连接串> [--execute]`，不带 `--execute` 只盘点；幂等，不删除存量与人工记录。
+- **部署顺序（先迁移再部署）**：新唯一索引 `(currency,date,source)` 与旧 `(currency,date)` 唯一索引不能共存于写入路径——旧索引仍在时，同日第二个来源的写入会 E11000。上线 #133 代码前先**停 cron-worker 的汇率写入**（停进程或暂不启动新版），对目标库执行 `--execute` 迁移，确认索引已换，再部署 server / 启动 cron-worker。若迁移前已部署，`upsertQuote` 遇到旧索引的重复键会抛出指向 `migrate-fx-rates.cjs` 的明确错误（而不是裸 E11000）。仓库内暂无 `docs/handbook/ops/DEPLOYMENT.md`，部署清单恢复后应链接本条。
+- **手工报价被遮蔽**：人工录入优先级最低；`PUT /api/family/fx/rates/:currency` 写入手工报价时，若同日已有更高优先级来源，手工报价照常保留但**不被取值采用**，响应带 `shadowedBy`（遮蔽它的来源列表）。之后才到达的更高优先级来源同样会遮蔽它。
 - **契约口径**：`rateToCny` 的语义是「**1 单位外币 = rateToCny 元人民币**」（如 1 USD ≈ 7.2 CNY）。全部折算代码按此口径乘算。
 - ⚠️ 采集端当前违反上述契约，见 §5.3。
 
@@ -446,6 +455,27 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 - 插件不覆盖 `Model.bulkWrite` 与 `Model.collection.*` 原生写入；这两条路径在冻结时由集合校验器拒绝（新增与修改），业务代码不要使用。
 
 迁移另有两个由命令行以原生驱动写入的集合：`ledgermigrations`（每次迁移的阶段、所用映射、移除与新建的账户 id；应用仅在现金核对时经只读模型 `LedgerMigration` 读取合并关系）、`ledgermigrationbaselines`（迁移前五个业务集合的完整存档，供续跑、核对、回退与追溯；含可识别数据，不要删除）。
+
+### 4.18 MarketDayStatus（`shared/models/marketDayStatus.js`，TASK-129）
+
+逐日市场开休市状态，供交易日历（#128）与价格采集读取。`market` 为 `CN-SH` / `CN-SZ` / `HK` / `US` / `CA`（沪深分别保存），`date` 为该市场**当地日期**字符串。
+
+| 字段 | 定义 |
+|---|---|
+| `market` + `date` | 唯一键 |
+| `exchange` | `SSE` / `SZSE` / `HKEX` / `NYSE` / `TSX` |
+| `status` | `OPEN` / `CLOSED`；「待核对」没有可信依据，**不入库** |
+| `reason` | `REGULAR` / `WEEKEND` / `HOLIDAY` / `ANNOUNCED_CLOSURE` / `PRE_LAUNCH`（早于市场启用，如上交所 1990-12-19 前，不标交易日）/ `MANUAL` |
+| `source` / `sourceRef` / `sourceCoverage` | `EXCHANGE_NOTICE` / `STATIC_TABLE` / `RULE` / `MARKET_LAUNCH` / `MANUAL`；来源能证明的日期范围，用于区分「已核实休市」与资料缺口 |
+| `manualOverride` | 人工修正标记；回填与日常任务只在键缺失时插入（`$setOnInsert`），永不覆盖已有记录 |
+| `recordedBy` | `BACKFILL` / `DAILY_TASK` / `MANUAL` |
+
+- 判定顺序与覆盖范围见 `shared/services/marketCalendarRules.js`、`shared/config/marketCalendar.js`：交易所公告 > 市场启用日 > 已复核覆盖范围内的常规规则 > 待核对。2026 年 A 股/港股静态表标注待复核，复核后把 `RULE_COVERAGE` 中对应区间的 `reviewed` 改为 `true`。
+- **CA 待复核**：`caHolidays` 缺 Family Day、Civic Holiday，且把 9/30 当休市，均未对照 TSX 官方日历核实，故 CA 的 `RULE_COVERAGE` 为 `reviewed:false`：不入库，采集回退既有规则（取日历核实后再改 `true`）。
+- **公告为空与人工修正**：`MARKET_ANNOUNCEMENTS` 默认为空（不编造公告），因此已复核范围内的常规规则仍可能含**未公告的临时休市**（如恶劣天气、系统故障）；规则插入式写入的记录需人工修正。修正入口为 `marketCalendar.service.setManualMarketDay({ market, date, status, reason?, note? })`：唯一会覆盖既有记录的写入，置 `source=MANUAL`、`manualOverride=true`，此后回填与日常任务不再改动。目前仅有服务函数，尚无 CLI / 运维界面（后续项）。
+- **日常任务回看窗口**：待核对日期不入库、游标不前进，`market-day-sync` 的补查起点不早于「当地今天 − `MARKET_DAY_SYNC_LOOKBACK_DAYS`（31）」，报告 `markets[m].from` 记录实际起点；窗口外缺口用历史回填入口。
+- **两套开休市口径（后续项）**：价格采集（`isMarketOpenForCollection`）读入库状态（含人工修正）；`marketDay.service.isMarketOpenOn`（被 cronStatus / opsCenter / priceCoverage 用）仍按静态规则推算，两者可能分歧，行为暂不统一。
+- 读取入口 `shared/services/marketCalendar.service.js`（`listMarketDays` / `getMarketDay`）；回填 `npm run backfill:market-days --workspace cron-worker`；日常任务 `market-day-sync`。
 
 ## 5. 已知契约缺口（改之前先读这一节）
 

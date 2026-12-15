@@ -113,7 +113,7 @@ function useInMemoryFxStore(t) {
   t.mock.method(FxRate, 'findOneAndUpdate', async (filter, update) => {
     const dayStart = new Date(filter.date);
     const existing = store.find(
-      doc => doc.currency === filter.currency && new Date(doc.date).getTime() === dayStart.getTime()
+      doc => doc.currency === filter.currency && new Date(doc.date).getTime() === dayStart.getTime() && (!filter.source || doc.source === filter.source)
     );
     if (existing) {
       Object.assign(existing, update.$set);
@@ -124,6 +124,7 @@ function useInMemoryFxStore(t) {
       _id: `fx-${seq}`,
       currency: filter.currency,
       date: dayStart,
+      source: filter.source,
       ...update.$set
     };
     store.push(doc);
@@ -339,4 +340,25 @@ test('AC4：手动录入 HKD 量级 < 1（与采集端同语义）', async (t) =
   });
   assert.ok(Math.abs(summary.totalCny - 850) < 0.01, `HKD 1000 × 0.85 应约为 850，实际 ${summary.totalCny}`);
   assert.equal(store.length, 1);
+});
+
+// #133 复核：新唯一索引 (currency,date,source) 需先迁移；旧 (currency,date) 唯一索引仍在时给出明确指引
+test('写入遇到旧 (currency,date) 唯一索引的 E11000：抛出指向 migrate-fx-rates.cjs 的明确错误', async (t) => {
+  const legacy = Object.assign(new Error('E11000 duplicate key error collection: x.fxrates index: currency_1_date_1 dup key'), {
+    code: 11000, keyPattern: { currency: 1, date: 1 }
+  });
+  t.mock.method(FxRate, 'findOneAndUpdate', async () => { throw legacy; });
+  await assert.rejects(
+    fxRateService.upsertQuote({ currency: 'USD', date: '2026-12-14', source: 'valet', rateToCny: 7.2 }),
+    /migrate-fx-rates\.cjs/
+  );
+});
+
+test('其他 E11000 或非唯一冲突错误原样抛出', async (t) => {
+  const other = Object.assign(new Error('E11000 index: currency_1_date_1_source_1'), { code: 11000, keyPattern: { currency: 1, date: 1, source: 1 } });
+  t.mock.method(FxRate, 'findOneAndUpdate', async () => { throw other; });
+  await assert.rejects(
+    fxRateService.upsertQuote({ currency: 'USD', date: '2026-12-14', source: 'valet', rateToCny: 7.2 }),
+    err => err === other
+  );
 });

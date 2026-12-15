@@ -117,6 +117,7 @@ module.exports = { startXxxScheduler };
 | `price-integrity-check` | 完整性检查 |
 | `alert-evaluate` | 提醒评估 |
 | `fx-rate-sync` | 汇率同步 |
+| `market-day-sync` | 市场开休市状态日常入库（TASK-129；`runKey` 为 `daily:<多伦多日期>`） |
 | `rebalance-suggestions:<portfolioId>` | 某组合的再平衡建议生成 |
 | `asset-history-backfill` | 单资产历史补采（TASK-072） |
 | `asset-history-backfill-batch` | 批量补缺失父任务（TASK-074） |
@@ -176,6 +177,7 @@ TASK-070 起，带 `lockKey` 的任务在 `RUNNING` 期间维护 `progress: {com
 | `price-integrity-check` | `{ totals:{expectedCount,actualCount,missingCount}, checkedCount, skippedCount, allSkipped, completenessRatio, assets:[{assetId,symbol,market,launchDate,status,from,to,expected,actual,missing,ratio,missingRanges[],missingRangesTruncated}], gapAssets:[{symbol,missingCount}] }`。`assets[].status ∈ OK \| GAP \| ERROR \| SKIPPED_NO_LAUNCH_DATE \| INSUFFICIENT_SAMPLE`；`missingRanges` 最多 20 段，超出由 `missingRangesTruncated=true` 标记；不落原始价格序列、补采错误详情或堆栈 |
 | `alert-evaluate` | `{ evaluated, created, archived, failed }` |
 | `fx-rate-sync` | `{ fxCount, currencies:{ USD:{ok:true,rateToCny}, CAD:{…}, HKD:{…} } }`；`ok:true` 仅表示该币种本次真实写入完成，失败运行记 `FAILED` 且不补造成功标志 |
+| `market-day-sync` | `{ markets:{ <市场>:{ from,to,counts:{existing,inserted,preLaunch,missingSource,failed },ranges,failures[],recent100 } }, totals }`；按各市场当地日期自「已入库最晚日次日」补查到当地今天（周一首次运行含周末）；`missingSource` 为待核对日期，不入库；某市场写入失败记 `PARTIAL` |
 | `asset-history-backfill` | `{assetId,symbol,market,from,to,expectedCount,missingBeforeCount,missingAfterCount,fetchedCount,requestedRanges[],requestedRangesTruncated,missingRanges[],missingRangesTruncated,failureRanges[]}`；同步等待端点返回同一摘要的关键字段。 |
 | `asset-history-backfill-batch` | `{assetCount,successCount,failureCount,skippedCount,allFailed,missingBeforeCount,missingAfterCount,fetchedCount,assets:[{assetId,symbol,market,status:'succeeded'\|'partial'\|'failed'\|'skipped',runId,from,to,missingBeforeCount,missingAfterCount,fetchedCount,reason?,message?}]}`；父任务只聚合，子任务为单资产结果。`failureCount = assetCount - successCount`（含 skipped），因此存在跳过资产时父任务终态为 `PARTIAL`。父任务终态：全部资产 `succeeded` → `SUCCEEDED`；全部资产实际执行后未成功（每项 `failed`/`partial`）→ `FAILED`，此时 `allFailed: true`；其余（含成功与失败混合、存在 `skipped`、全部 `skipped`）→ `PARTIAL`。空批次被入口 400 拦截。`FAILED` 终态仍完整写入 `result.assets` 与 `failures[]`，与任务异常抛出的 `FAILED`（`failures[0].item` 为任务名、无 `result`）可用 `result` 是否存在区分。 |
 | `rebalance-check` | `{ totalPortfolios, dueCount, skippedCount, perPortfolio:[{portfolioId,due,needsRebalance,suggestionsCount,recordId,status,failureReason?,skipReason?}] }` |
