@@ -113,7 +113,7 @@ function useInMemoryFxStore(t) {
   t.mock.method(FxRate, 'findOneAndUpdate', async (filter, update) => {
     const dayStart = new Date(filter.date);
     const existing = store.find(
-      doc => doc.currency === filter.currency && new Date(doc.date).getTime() === dayStart.getTime()
+      doc => doc.currency === filter.currency && new Date(doc.date).getTime() === dayStart.getTime() && (!filter.source || doc.source === filter.source)
     );
     if (existing) {
       Object.assign(existing, update.$set);
@@ -124,6 +124,7 @@ function useInMemoryFxStore(t) {
       _id: `fx-${seq}`,
       currency: filter.currency,
       date: dayStart,
+      source: filter.source,
       ...update.$set
     };
     store.push(doc);

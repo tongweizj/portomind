@@ -551,12 +551,13 @@ test('U17 查询形状：Q1 每任务只取最新一条、Q5 按最新汇率日�
   assert.ok(rebalancePipeline, 'Q6 聚合管线应存在');
   assert.ok(rebalancePipeline.includes('rebalance-check'));
 
-  // Q5：按日期分组 + 计数 + 取最新一天
+  // Q5：按日期分组 + 按币种去重计数 + 取最新一天
   const fxPipelines = pipelines.filter((item) => item.model === 'FxRate');
   assert.equal(fxPipelines.length, 1);
   const fxText = JSON.stringify(fxPipelines[0].pipeline);
   assert.ok(fxText.includes('$dateToString'));
-  assert.ok(fxText.includes('"$sum":1'));
+  // #133：同日多来源并存，按币种去重计数，避免一天的记录数被来源数放大
+  assert.ok(fxText.includes('"$addToSet":"$currency"') && fxText.includes('"$size"'));
   assert.ok(fxText.includes('"$limit":1'));
 });
 
