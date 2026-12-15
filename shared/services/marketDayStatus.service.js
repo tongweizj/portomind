@@ -40,6 +40,18 @@ async function listRange({ markets, from, to }) {
   return MarketDayStatus.find(filter).sort({ date: 1, market: 1 }).lean();
 }
 
-const mongoStore = { findExistingDates, insertMissing, latestDate, listRange };
+// 人工修正：唯一允许覆盖既有记录的写入（含任何来源的已有记录）；整条替换并置 manualOverride。
+// 之后回填 / 日常任务因「仅缺失时插入」不会再改动它。
+async function upsertManual(record) {
+  await MarketDayStatus.init();
+  await MarketDayStatus.replaceOne(
+    { market: record.market, date: record.date },
+    { ...record, createdAt: new Date() },
+    { upsert: true }
+  );
+  return record;
+}
 
-module.exports = { mongoStore, findExistingDates, insertMissing, latestDate, listRange };
+const mongoStore = { findExistingDates, insertMissing, latestDate, listRange, upsertManual };
+
+module.exports = { mongoStore, findExistingDates, insertMissing, latestDate, listRange, upsertManual };
