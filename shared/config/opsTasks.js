@@ -28,6 +28,11 @@ const OPS_TASK_CONFIG = Object.freeze({
     lockKey: 'ops:daily-price-sync',
     staleAfterMs: envMs('OPS_PRICE_SYNC_STALE_MS', 60 * MINUTE_MS)
   }),
+  marketDaySync: Object.freeze({
+    taskName: 'market-day-sync',
+    lockKey: 'ops:market-day-sync',
+    staleAfterMs: envMs('OPS_MARKET_DAY_SYNC_STALE_MS', DEFAULT_STALE_MS)
+  }),
   assetBackfill: Object.freeze({
     taskName: 'asset-history-backfill',
     lockKeyPrefix: 'ops:asset-backfill:',
