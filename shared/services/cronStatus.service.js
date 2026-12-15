@@ -520,9 +520,10 @@ async function loadFxCount(tz) {
     {
       $group: {
         _id: { $dateToString: { format: '%Y-%m-%d', date: '$date', timezone: tz } },
-        count: { $sum: 1 }
+        currencies: { $addToSet: '$currency' }
       }
     },
+    { $project: { count: { $size: '$currencies' } } },
     { $sort: { _id: -1 } },
     { $limit: 1 }
   ]);
