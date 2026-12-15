@@ -203,6 +203,8 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 - **同日取值优先级**：Valet → er-api（备份）→ H.10 → 人工录入（`shared/constants/fx.constants.js`）。统一入口 `shared/services/fxRate.service`：`getRateForDate` / `getRatesForDate` / `getRateAsOf`（交易日历 #128）；`getLatestRates` / `getLatestRateDocs`（家庭与券商账户估值）用同一规则，仅当某币种没有任何可信报价日期记录时才退回存量 `sync` 记录以保持估值可读。
 - **采集**：`collectValetRange`（按日期范围，`FXUSDCAD÷FXCNYCAD`、`1÷FXCNYCAD`、`FXHKDCAD÷FXCNYCAD`，缺项与停发日分别返回）、`collectErApiBackup`、`collectDailyRates`。
 - **迁移**：`node server/scripts/migrate-fx-rates.cjs --uri <含库名连接串> [--execute]`，不带 `--execute` 只盘点；幂等，不删除存量与人工记录。
+- **部署顺序（先迁移再部署）**：新唯一索引 `(currency,date,source)` 与旧 `(currency,date)` 唯一索引不能共存于写入路径——旧索引仍在时，同日第二个来源的写入会 E11000。上线 #133 代码前先**停 cron-worker 的汇率写入**（停进程或暂不启动新版），对目标库执行 `--execute` 迁移，确认索引已换，再部署 server / 启动 cron-worker。若迁移前已部署，`upsertQuote` 遇到旧索引的重复键会抛出指向 `migrate-fx-rates.cjs` 的明确错误（而不是裸 E11000）。仓库内暂无 `docs/handbook/ops/DEPLOYMENT.md`，部署清单恢复后应链接本条。
+- **手工报价被遮蔽**：人工录入优先级最低；`PUT /api/family/fx/rates/:currency` 写入手工报价时，若同日已有更高优先级来源，手工报价照常保留但**不被取值采用**，响应带 `shadowedBy`（遮蔽它的来源列表）。之后才到达的更高优先级来源同样会遮蔽它。
 - **契约口径**：`rateToCny` 的语义是「**1 单位外币 = rateToCny 元人民币**」（如 1 USD ≈ 7.2 CNY）。全部折算代码按此口径乘算。
 - ⚠️ 采集端当前违反上述契约，见 §5.3。
 
@@ -469,6 +471,10 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `recordedBy` | `BACKFILL` / `DAILY_TASK` / `MANUAL` |
 
 - 判定顺序与覆盖范围见 `shared/services/marketCalendarRules.js`、`shared/config/marketCalendar.js`：交易所公告 > 市场启用日 > 已复核覆盖范围内的常规规则 > 待核对。2026 年 A 股/港股静态表标注待复核，复核后把 `RULE_COVERAGE` 中对应区间的 `reviewed` 改为 `true`。
+- **CA 待复核**：`caHolidays` 缺 Family Day、Civic Holiday，且把 9/30 当休市，均未对照 TSX 官方日历核实，故 CA 的 `RULE_COVERAGE` 为 `reviewed:false`：不入库，采集回退既有规则（取日历核实后再改 `true`）。
+- **公告为空与人工修正**：`MARKET_ANNOUNCEMENTS` 默认为空（不编造公告），因此已复核范围内的常规规则仍可能含**未公告的临时休市**（如恶劣天气、系统故障）；规则插入式写入的记录需人工修正。修正入口为 `marketCalendar.service.setManualMarketDay({ market, date, status, reason?, note? })`：唯一会覆盖既有记录的写入，置 `source=MANUAL`、`manualOverride=true`，此后回填与日常任务不再改动。目前仅有服务函数，尚无 CLI / 运维界面（后续项）。
+- **日常任务回看窗口**：待核对日期不入库、游标不前进，`market-day-sync` 的补查起点不早于「当地今天 − `MARKET_DAY_SYNC_LOOKBACK_DAYS`（31）」，报告 `markets[m].from` 记录实际起点；窗口外缺口用历史回填入口。
+- **两套开休市口径（后续项）**：价格采集（`isMarketOpenForCollection`）读入库状态（含人工修正）；`marketDay.service.isMarketOpenOn`（被 cronStatus / opsCenter / priceCoverage 用）仍按静态规则推算，两者可能分歧，行为暂不统一。
 - 读取入口 `shared/services/marketCalendar.service.js`（`listMarketDays` / `getMarketDay`）；回填 `npm run backfill:market-days --workspace cron-worker`；日常任务 `market-day-sync`。
 
 ## 5. 已知契约缺口（改之前先读这一节）
