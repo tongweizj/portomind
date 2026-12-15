@@ -19,14 +19,15 @@ const DEFAULT_BACKFILL_FROM = '1980-01-01';
 
 // 规则覆盖范围。reviewed=false 的区间不视为已确认（CLAUDE.md：2026 待复核条目）。
 // US：节假日规则含六月节，纽交所 2022-06-20 才首次因此休市，故规则从 2022-01-01 起适用。
-// CA：仓库规则只在 2024–2026 复核过。
+// CA：caHolidays 缺 Family Day、Civic Holiday，且把 9/30 当休市，均未对照 TSX 官方日历核实，
+//     因此整体标为 reviewed:false（待核对，不入库；采集回退既有规则）。核实并修正规则表后再改 true。
 // CN/HK：静态表 2024、2025 为官方已公布范围；2026 为推算，待复核后把 reviewed 改为 true。
 const RULE_COVERAGE = Object.freeze({
   US: Object.freeze([
     Object.freeze({ from: '2022-01-01', to: '2026-12-31', reviewed: true, source: 'RULE', ref: 'shared/services/calendar.service.js usHolidays' })
   ]),
   CA: Object.freeze([
-    Object.freeze({ from: '2024-01-01', to: '2026-12-31', reviewed: true, source: 'RULE', ref: 'shared/services/calendar.service.js caHolidays' })
+    Object.freeze({ from: '2024-01-01', to: '2026-12-31', reviewed: false, source: 'RULE', ref: 'shared/services/calendar.service.js caHolidays(待复核：缺 Family Day / Civic Holiday，9-30 未核实)' })
   ]),
   CN: Object.freeze([
     Object.freeze({ from: '2024-01-01', to: '2025-12-31', reviewed: true, source: 'STATIC_TABLE', ref: 'shared/config/markets.js CN_HOLIDAYS 2024-2025' }),

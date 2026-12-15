@@ -56,6 +56,13 @@ test('2026 年 A 股/港股静态表标注待复核：不视为已确认，包�
   }
 });
 
+test('加拿大规则（Family Day / Civic Holiday / 9-30 未核实）视为待复核：不入库、回退既有规则', () => {
+  for (const date of ['2025-03-03', '2025-02-17', '2025-08-04', '2025-09-30', '2026-12-12']) {
+    const r = resolveMarketDay('CA', date);
+    assert.deepEqual([r.kind, r.reason], ['PENDING', 'UNREVIEWED_SOURCE']);
+  }
+});
+
 test('交易所公告优先于常规规则，且可超出覆盖范围', () => {
   const announcements = [
     { market: 'US', date: '2025-03-03', status: 'CLOSED', reason: 'ANNOUNCED_CLOSURE', sourceRef: 'fixture-notice-A' },
@@ -64,7 +71,7 @@ test('交易所公告优先于常规规则，且可超出覆盖范围', () => {
   const a = resolveMarketDay('US', '2025-03-03', { announcements });
   assert.deepEqual([a.kind, a.status, a.source, a.sourceRef], ['CONFIRMED', 'CLOSED', 'EXCHANGE_NOTICE', 'fixture-notice-A']);
   assert.equal(resolveMarketDay('US', '1990-05-01', { announcements }).source, 'EXCHANGE_NOTICE');
-  assert.equal(resolveMarketDay('CA', '2025-03-03', { announcements }).status, 'OPEN');
+  assert.equal(resolveMarketDay('CA', '2025-03-03', { announcements }).kind, 'PENDING'); // 公告只针对 US
 });
 
 test('不支持的市场与非法日期抛错', () => {
