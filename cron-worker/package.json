@@ -9,6 +9,7 @@
     "start": "node index.js",
     "sync:prices": "node src/tasks/dailySync.js",
     "sync:history": "node src/tasks/historySync.cjs",
+    "backfill:market-days": "node src/tasks/marketDayBackfill.js",
     "check:integrity": "node src/tasks/integrityCheck.js",
     "test": "node --test"
   },
