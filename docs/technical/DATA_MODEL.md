@@ -38,6 +38,7 @@ const Asset = require('@portomind/shared/models/asset');
 | **AlertRule** | 提醒规则（含外部信号登记） | 无（三条查询索引） | [PL-5](../product/lines/PL-5-alerting.md) |
 | **AlertEvent** | 提醒事件（审计，不可删） | 无（三条查询索引） | [PL-5](../product/lines/PL-5-alerting.md) |
 | **FxRate** | 外币兑 CNY 汇率 | `{currency, date, source}` | [PL-6](../product/lines/PL-6-household.md) |
+| **MarketDayStatus** | 各市场逐日开休市状态与来源（TASK-129；沪深分别保存） | `{market, date}` | PL-2 市场数据 |
 | **TaskRun** | 定时任务运行记录 | `{taskName, runKey}`；活跃 `lockKey` 部分唯一 | [PL-0](../product/lines/PL-0-platform-foundation.md) |
 | **User** | 登录账号（单租户多账号；`admin`/`member`） | `username` | [PL-0](../product/lines/PL-0-platform-foundation.md)（认证内核） |
 | **Session** | 服务端会话（绝对 7 天 TTL，存 Mongo） | `sid` | [PL-0](../product/lines/PL-0-platform-foundation.md)（认证内核） |
@@ -452,6 +453,23 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 - 插件不覆盖 `Model.bulkWrite` 与 `Model.collection.*` 原生写入；这两条路径在冻结时由集合校验器拒绝（新增与修改），业务代码不要使用。
 
 迁移另有两个由命令行以原生驱动写入的集合：`ledgermigrations`（每次迁移的阶段、所用映射、移除与新建的账户 id；应用仅在现金核对时经只读模型 `LedgerMigration` 读取合并关系）、`ledgermigrationbaselines`（迁移前五个业务集合的完整存档，供续跑、核对、回退与追溯；含可识别数据，不要删除）。
+
+### 4.18 MarketDayStatus（`shared/models/marketDayStatus.js`，TASK-129）
+
+逐日市场开休市状态，供交易日历（#128）与价格采集读取。`market` 为 `CN-SH` / `CN-SZ` / `HK` / `US` / `CA`（沪深分别保存），`date` 为该市场**当地日期**字符串。
+
+| 字段 | 定义 |
+|---|---|
+| `market` + `date` | 唯一键 |
+| `exchange` | `SSE` / `SZSE` / `HKEX` / `NYSE` / `TSX` |
+| `status` | `OPEN` / `CLOSED`；「待核对」没有可信依据，**不入库** |
+| `reason` | `REGULAR` / `WEEKEND` / `HOLIDAY` / `ANNOUNCED_CLOSURE` / `PRE_LAUNCH`（早于市场启用，如上交所 1990-12-19 前，不标交易日）/ `MANUAL` |
+| `source` / `sourceRef` / `sourceCoverage` | `EXCHANGE_NOTICE` / `STATIC_TABLE` / `RULE` / `MARKET_LAUNCH` / `MANUAL`；来源能证明的日期范围，用于区分「已核实休市」与资料缺口 |
+| `manualOverride` | 人工修正标记；回填与日常任务只在键缺失时插入（`$setOnInsert`），永不覆盖已有记录 |
+| `recordedBy` | `BACKFILL` / `DAILY_TASK` / `MANUAL` |
+
+- 判定顺序与覆盖范围见 `shared/services/marketCalendarRules.js`、`shared/config/marketCalendar.js`：交易所公告 > 市场启用日 > 已复核覆盖范围内的常规规则 > 待核对。2026 年 A 股/港股静态表标注待复核，复核后把 `RULE_COVERAGE` 中对应区间的 `reviewed` 改为 `true`。
+- 读取入口 `shared/services/marketCalendar.service.js`（`listMarketDays` / `getMarketDay`）；回填 `npm run backfill:market-days --workspace cron-worker`；日常任务 `market-day-sync`。
 
 ## 5. 已知契约缺口（改之前先读这一节）
 
