@@ -226,6 +226,7 @@ cron-worker/index.js
 | 8 | **枚举双份定义** | 见 §7 第 8 条 | 新增市场/类型时极易漏同步，前后端表现不一致 |
 | 9 | **controller 未完全下沉** | 10 个 controller 中 3 个直接 `require('@portomind/shared/models/*')` 并自行查询 | 与 §7 第 1 条「规则只在 shared」冲突；新功能应走 `shared/service`（新增的 `cronStatus` 即如此），旧的可增量收敛 |
 | 10 | **运行态查询只读（已基本缓解）** | `GET /api/cron/status`（TASK-054）提供 TaskRun 只读聚合，运维中心任务运行看板（TASK-063）与资产数据 tab 的资产总表、采集记录（TASK-068–075）已落地；除运维中心四类白名单手动任务端点（见 ADR-004）外，`server` 不提供触发 / 写操作端点 | 剩余缺口：TaskRun 无保留期 / 归档策略，长期需运维侧处理（Spec #66 已知限制） |
+| 11 | **两套开休市口径**（#129 复核） | 价格采集读入库的市场日状态（含人工修正）；`marketDay.service.isMarketOpenOn` 仍按静态规则推算，被 cronStatus / opsCenter / priceCoverage 使用 | 人工标记的临时休市或 CA 规则待复核时，采集与运维看板对「应有价格日」可能分歧；后续统一口径 |
 
 ---
 
