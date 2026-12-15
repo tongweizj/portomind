@@ -28,8 +28,10 @@ async function syncActiveAssetPrices(dependencies = {}, context = {}) {
   const loadPrice = dependencies.fetchLatest || fetchLatest;
   const persistPrice = dependencies.saveLatest || saveLatest;
   // 开休市统一经交易日历（市场日状态）查询；默认按资产所属市场的当地日期。
+  // 一次运行内按 (market,date) 缓存，避免逐资产重复查库与重复 warn。
+  const marketDayCache = new Map();
   const marketOpen = dependencies.isMarketOpenOn
-    || ((market, dateStr) => isMarketOpenForCollection(market, dateStr, { store: dependencies.marketDayStore }));
+    || ((market, dateStr) => isMarketOpenForCollection(market, dateStr, { store: dependencies.marketDayStore, cache: marketDayCache }));
 
   const activeAssets = await loadAssets();
   const assets = context.marketGroup
