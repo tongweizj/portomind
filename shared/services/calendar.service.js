@@ -168,4 +168,4 @@ function isMarketOpenToday(market, date = new Date()) {
   return !holidays.has(dateStr);
 }
 
-module.exports = { isMarketOpenToday, normalizeMarket, easterSunday };
+module.exports = { isMarketOpenToday, normalizeMarket, easterSunday, usHolidays, caHolidays };
