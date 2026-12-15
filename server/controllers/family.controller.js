@@ -43,7 +43,10 @@ exports.upsertFxRate = async (req, res, next) => {
       source: 'manual',
       note: req.body.note || 'manual entry'
     });
-    return success(res, doc, { status: 201 });
+    // 手工报价优先级最低：同日已有 Valet / er-api / H.10 时仍保留，但取值不采用，用 shadowedBy 提示。
+    const shadowedBy = await fxRateService.getShadowingSources(currency, doc.date, 'manual');
+    const plain = typeof doc.toObject === 'function' ? doc.toObject() : doc;
+    return success(res, { ...plain, shadowedBy }, { status: 201 });
   } catch (err) {
     next(err);
   }
