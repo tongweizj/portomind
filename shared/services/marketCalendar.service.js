@@ -51,4 +51,25 @@ async function resolveOpenForCollection(market, dateStr, options) {
   return isMarketOpenToday(market, new Date(`${dateStr}T12:00:00Z`));
 }
 
-module.exports = { calendarMarketOf, listMarketDays, getMarketDay, isMarketOpenForCollection };
+/**
+ * 人工修正某 (market, date) 的开休市状态（如未公告的临时休市）。
+ * 这是唯一会覆盖既有记录的入口；写入后 manualOverride=true，回填与日常任务不再改动。
+ * 市场键用入库键（CN-SH / CN-SZ / HK / US / CA），不做 CN-FUND 归并以免误改沪深两市之一。
+ */
+async function setManualMarketDay({ market, date, status, reason = 'MANUAL', note = '' }, options = {}) {
+  const config = CALENDAR_MARKETS[market];
+  if (!config) throw new Error(`Unsupported market: ${market}`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
+    throw new Error(`Invalid date: ${date}`);
+  }
+  if (!['OPEN', 'CLOSED'].includes(status)) throw new Error('status must be OPEN or CLOSED');
+  const record = {
+    market, exchange: config.exchange, date, status, reason: String(reason || 'MANUAL'),
+    source: 'MANUAL', manualOverride: true, recordedBy: 'MANUAL'
+  };
+  if (note) record.sourceRef = String(note);
+  await (options.store || defaultStore()).upsertManual(record);
+  return record;
+}
+
+module.exports = { calendarMarketOf, listMarketDays, getMarketDay, isMarketOpenForCollection, setManualMarketDay };

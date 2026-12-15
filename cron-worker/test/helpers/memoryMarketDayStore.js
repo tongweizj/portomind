@@ -38,6 +38,7 @@ function createMemoryStore({ failOnInsertCall } = {}) {
         .filter(r => markets.includes(r.market) && r.date >= from && r.date <= to)
         .sort((a, b) => a.date.localeCompare(b.date) || a.market.localeCompare(b.market));
     },
+    async upsertManual(record) { rows.set(key(record.market, record.date), { ...record }); return record; },
     seed(row) { rows.set(key(row.market, row.date), row); }
   };
 }

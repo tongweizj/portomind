@@ -40,3 +40,25 @@ test('不同日期或市场各自查询；未传 cache 时行为不变', async (
   await isMarketOpenForCollection('CN', '2026-12-15', { store });
   assert.equal(calls(), 4);
 });
+
+test('人工修正：覆盖规则判定的状态，之后日常任务与采集查询都以人工状态为准', async () => {
+  const { setManualMarketDay, getMarketDay } = require('@portomind/shared/services/marketCalendar.service');
+  const { syncMarketDays } = require('@portomind/shared/tasks/marketDaySync');
+  const store = createMemoryStore();
+  // 未公告的临时休市：规则判定 OPEN，已入库
+  store.seed({ market: 'US', date: '2025-03-03', status: 'OPEN', reason: 'REGULAR', source: 'RULE' });
+  const record = await setManualMarketDay({ market: 'US', date: '2025-03-03', status: 'CLOSED', note: '临时休市' }, { store });
+  assert.deepEqual([record.source, record.manualOverride, record.recordedBy], ['MANUAL', true, 'MANUAL']);
+  await syncMarketDays({ store, now: new Date('2025-03-03T15:00:00Z'), markets: ['US'] });
+  assert.equal(store.rows.get('US|2025-03-03').status, 'CLOSED');
+  assert.equal(await isMarketOpenForCollection('US', '2025-03-03', { store }), false);
+  assert.equal((await getMarketDay('US', '2025-03-03', { store })).persisted, true);
+});
+
+test('人工修正：非法市场 / 日期 / 状态抛错', async () => {
+  const { setManualMarketDay } = require('@portomind/shared/services/marketCalendar.service');
+  const store = createMemoryStore();
+  await assert.rejects(setManualMarketDay({ market: 'JP', date: '2025-03-03', status: 'OPEN' }, { store }), /Unsupported market/);
+  await assert.rejects(setManualMarketDay({ market: 'US', date: '2025-02-30', status: 'OPEN' }, { store }), /Invalid date/);
+  await assert.rejects(setManualMarketDay({ market: 'US', date: '2025-03-03', status: 'HALF' }, { store }), /status/);
+});
