@@ -55,16 +55,46 @@ async function upsertQuote({
   if (providerUpdatedAt) set.providerUpdatedAt = providerUpdatedAt;
   if (syncedAt) set.syncedAt = syncedAt;
   if (inputs) set.inputs = inputs;
-  return FxRate.findOneAndUpdate(
-    { currency: normalized, date: dayStartOf(date), source },
-    { $set: set },
-    { new: true, upsert: true, runValidators: true }
-  );
+  try {
+    return await FxRate.findOneAndUpdate(
+      { currency: normalized, date: dayStartOf(date), source },
+      { $set: set },
+      { new: true, upsert: true, runValidators: true }
+    );
+  } catch (error) {
+    if (isLegacyUniqueIndexError(error)) {
+      throw new Error('fxrates 仍存在旧的 (currency,date) 唯一索引，同日多来源无法并存；'
+        + '请先运行 node server/scripts/migrate-fx-rates.cjs --uri <库> --execute 迁移索引，再恢复 cron-worker 写入（见 DEPLOYMENT.md）');
+    }
+    throw error;
+  }
 }
 
-/** 人工录入（沿用既有校验）：按 (币种, 日期, manual) 幂等，不影响同日其他来源。 */
+// 旧唯一索引 (currency,date)（无 source）触发的重复键；新索引 (currency,date,source) 的冲突不算。
+function isLegacyUniqueIndexError(error) {
+  if (!error || error.code !== 11000) return false;
+  const keys = error.keyPattern ? Object.keys(error.keyPattern) : null;
+  if (keys) return keys.length === 2 && keys.includes('currency') && keys.includes('date');
+  return /index:\s+currency_1_date_1(\s|$)/.test(String(error.message));
+}
+
+/**
+ * 人工录入（沿用既有校验）：按 (币种, 日期, manual) 幂等，不影响同日其他来源。
+ * 人工优先级最低：同日有更高优先级来源时手工报价被保留但不被采用（见 getShadowingSources）。
+ */
 async function upsertRate({ currency, rateToCny, date = new Date(), source = FX_SOURCES.MANUAL, note = '' }) {
   return upsertQuote({ currency, rateToCny, date, source, note });
+}
+
+/**
+ * 手工报价排序最低（Valet → er-api → H.10 → 人工，Spec 要求）：同日已有更高优先级来源时，
+ * 手工报价照常保留，但取值不会采用它。返回该日优先级高于 source 的来源列表（空 = 不被遮蔽）。
+ * 注意：仅反映写入时刻；之后才到达的更高优先级来源同样会遮蔽它。
+ */
+async function getShadowingSources(currency, date, source = FX_SOURCES.MANUAL) {
+  const rank = FX_SOURCE_PRIORITY.indexOf(source);
+  const list = await getRatesForDate(currency, date);
+  return list.filter(item => FX_SOURCE_PRIORITY.indexOf(item.source) < rank).map(item => item.source);
 }
 
 // ─────────────── 取值 ───────────────
@@ -282,6 +312,7 @@ module.exports = {
   toBatchDate,
   upsertQuote,
   upsertRate,
+  getShadowingSources,
   getRateForDate,
   getRatesForDate,
   getRateAsOf,
