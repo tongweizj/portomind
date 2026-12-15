@@ -150,7 +150,7 @@ async function main() {
     trigger: 'MANUAL',
     dependencies: {
       getActiveAssets: async () => [{ symbol: 'T057', market: 'CN' }],
-      isMarketOpenToday: () => false,
+      isMarketOpenOn: () => false,
       fetchLatest: async () => { throw new Error('should not fetch'); },
       saveLatest: async () => {}
     }
