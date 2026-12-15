@@ -35,7 +35,16 @@ async function getMarketDay(market, dateStr, options = {}) {
   return { market: key, date: dateStr, persisted: false, ...resolved };
 }
 
-async function isMarketOpenForCollection(market, dateStr, options = {}) {
+// options.cache（Map）：一次运行（如一次 dailySync）内按 (入库市场键, 日期) 缓存结果，
+// 避免逐资产重复查库，同一待核对回退也只记一次 warn。缓存的是 promise，并发安全。
+function isMarketOpenForCollection(market, dateStr, options = {}) {
+  if (!options.cache) return resolveOpenForCollection(market, dateStr, options);
+  const key = `${calendarMarketOf(market)}|${dateStr}`;
+  if (!options.cache.has(key)) options.cache.set(key, resolveOpenForCollection(market, dateStr, options));
+  return options.cache.get(key);
+}
+
+async function resolveOpenForCollection(market, dateStr, options) {
   const day = await getMarketDay(market, dateStr, options);
   if (day.status) return day.status === 'OPEN';
   taskLogger.warn('MARKET_DAY_PENDING_FALLBACK', { market, date: dateStr, reason: day.reason });
