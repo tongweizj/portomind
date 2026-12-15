@@ -15,6 +15,10 @@ const CALENDAR_MARKETS = Object.freeze({
 
 const CALENDAR_MARKET_KEYS = Object.freeze(Object.keys(CALENDAR_MARKETS));
 
+// 日常任务补查回看窗口（天，相对该市场当地今天）。待核对日期不入库、游标不前进，
+// 不设上限会每天重扫整段缺口；窗口外的缺口交给历史回填入口。可用 options.lookbackDays 覆盖。
+const MARKET_DAY_SYNC_LOOKBACK_DAYS = 31;
+
 const DEFAULT_BACKFILL_FROM = '1980-01-01';
 
 // 规则覆盖范围。reviewed=false 的区间不视为已确认（CLAUDE.md：2026 待复核条目）。
@@ -47,6 +51,7 @@ module.exports = {
   CALENDAR_MARKETS,
   CALENDAR_MARKET_KEYS,
   DEFAULT_BACKFILL_FROM,
+  MARKET_DAY_SYNC_LOOKBACK_DAYS,
   RULE_COVERAGE,
   MARKET_ANNOUNCEMENTS
 };

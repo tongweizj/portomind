@@ -4,24 +4,28 @@
 //  - 历史回填到周五后，周一首次运行自动补查周六、周日、周一（周末休市有来源即入库）
 //  - 同一时刻跨当地午夜的市场各用自己的当地日期
 //  - 只写有可信依据的状态；待核对的日期留在报告里，不入库
+//  - 因待核对日期不入库、游标不前进，补查起点有回看窗口上限（MARKET_DAY_SYNC_LOOKBACK_DAYS），
+//    报告 markets[m].from 记录实际起点；窗口外的缺口用历史回填入口
 // 本模块不加载 .env、不建立连接；调度见 cron-worker/src/schedulers/marketDayScheduler.js。
 
 const { taskLogger } = require('../config/logger');
 const { OPS_TASK_CONFIG } = require('../config/opsTasks');
-const { CALENDAR_MARKET_KEYS, CALENDAR_MARKETS } = require('../config/marketCalendar');
+const { CALENDAR_MARKET_KEYS, CALENDAR_MARKETS, MARKET_DAY_SYNC_LOOKBACK_DAYS } = require('../config/marketCalendar');
 const { marketDate } = require('../utils/marketTime');
 const { runTrackedTask } = require('../services/taskRunner');
 const { backfillMarketDays } = require('../services/marketCalendarBackfill.service');
 
-function nextDay(dateStr) {
+function addDays(dateStr, days) {
   const d = new Date(`${dateStr}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 1);
+  d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
 
 async function syncMarketDays(options = {}) {
   const store = options.store || require('../services/marketDayStatus.service').mongoStore;
   const now = options.now || new Date();
+  const lookbackDays = Number.isInteger(options.lookbackDays) && options.lookbackDays >= 0
+    ? options.lookbackDays : MARKET_DAY_SYNC_LOOKBACK_DAYS;
   const markets = options.markets && options.markets.length ? options.markets : CALENDAR_MARKET_KEYS;
   const report = {
     markets: {}, totals: { existing: 0, inserted: 0, preLaunch: 0, missingSource: 0, failed: 0 }
@@ -29,7 +33,10 @@ async function syncMarketDays(options = {}) {
   for (const market of markets) {
     const today = marketDate(now, CALENDAR_MARKETS[market].timezone);
     const latest = await store.latestDate(market, today);
-    const from = latest && latest < today ? nextDay(latest) : today;
+    // 待核对日期不入库、游标不前进：补查起点不早于「当地今天 − 回看窗口」，避免每天重扫整段缺口。
+    const windowFloor = addDays(today, -lookbackDays);
+    const cursorFrom = latest && latest < today ? addDays(latest, 1) : today;
+    const from = cursorFrom < windowFloor ? windowFloor : cursorFrom;
     const part = await backfillMarketDays({
       store, now, markets: [market], from, to: today,
       announcements: options.announcements, recordedBy: 'DAILY_TASK'
