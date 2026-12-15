@@ -26,10 +26,10 @@ function createMemoryStore({ failOnInsertCall } = {}) {
       }
       return { inserted };
     },
-    async latestDate(market) {
+    async latestDate(market, onOrBefore) {
       let latest = null;
       for (const row of rows.values()) {
-        if (row.market === market && (!latest || row.date > latest)) latest = row.date;
+        if (row.market === market && (!onOrBefore || row.date <= onOrBefore) && (!latest || row.date > latest)) latest = row.date;
       }
       return latest;
     },
