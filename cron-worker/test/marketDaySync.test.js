@@ -8,23 +8,25 @@ const TaskRun = require('@portomind/shared/models/taskRun');
 const { createMemoryStore } = require('./helpers/memoryMarketDayStore');
 
 const ALL = ['CN-SH', 'CN-SZ', 'HK', 'US', 'CA'];
+const REVIEWED = ALL.filter(m => m !== 'CA'); // CA 规则待复核，不入库
 
 test('全市场休市且无价格采集：仍写入五个市场的休市记录；跨午夜时各用当地日期', async () => {
   const store = createMemoryStore();
   // 2025-03-01 18:00Z：多伦多/纽约 周六 13:00；上海/香港已是周日 03-02 02:00
   const report = await syncMarketDays({ store, now: new Date('2025-03-01T18:00:00Z') });
   const key = (m, d) => store.rows.get(`${m}|${d}`);
-  for (const market of ['US', 'CA']) {
-    assert.equal(key(market, '2025-03-01').status, 'CLOSED');
-    assert.equal(key(market, '2025-03-02'), undefined);
-  }
+  assert.equal(key('US', '2025-03-01').status, 'CLOSED');
+  assert.equal(key('US', '2025-03-02'), undefined);
+  // 加拿大规则待复核：不入库
+  assert.equal(key('CA', '2025-03-01'), undefined);
+  assert.equal(report.markets.CA.counts.missingSource, 1);
   for (const market of ['CN-SH', 'CN-SZ', 'HK']) {
     assert.equal(key(market, '2025-03-02').status, 'CLOSED');
     assert.equal(key(market, '2025-03-02').reason, 'WEEKEND');
     assert.equal(key(market, '2025-03-01'), undefined);
   }
-  assert.equal(store.rows.size, 5);
-  assert.equal(report.totals.inserted, 5);
+  assert.equal(store.rows.size, 4);
+  assert.equal(report.totals.inserted, 4);
   assert.equal([...store.rows.values()].every(r => r.recordedBy === 'DAILY_TASK'), true);
 });
 
@@ -36,10 +38,10 @@ test('周一首次运行补查交接期间（周六、周日、周一）；重�
   const now = new Date('2025-03-03T15:00:00Z'); // 周一：多伦多 10:00，上海 23:00
   const first = await syncMarketDays({ store, now });
   assert.equal(first.markets.US.counts.inserted, 3);
-  const dates = d => ALL.map(m => store.rows.get(`${m}|${d}`)?.status);
-  assert.deepEqual(dates('2025-03-01'), Array(5).fill('CLOSED'));
-  assert.deepEqual(dates('2025-03-02'), Array(5).fill('CLOSED'));
-  assert.deepEqual(dates('2025-03-03'), Array(5).fill('OPEN'));
+  const dates = d => REVIEWED.map(m => store.rows.get(`${m}|${d}`)?.status);
+  assert.deepEqual(dates('2025-03-01'), Array(4).fill('CLOSED'));
+  assert.deepEqual(dates('2025-03-02'), Array(4).fill('CLOSED'));
+  assert.deepEqual(dates('2025-03-03'), Array(4).fill('OPEN'));
   const sizeAfterFirst = store.rows.size;
   const second = await syncMarketDays({ store, now });
   assert.equal(second.totals.inserted, 0);
@@ -80,7 +82,7 @@ test('定时任务经 runTrackedTask：taskName 与 runKey 为 market-day-sync /
   const summary = await marketDaySync({ now: new Date('2025-03-03T15:00:00Z'), store });
   assert.deepEqual([runs[0].taskName, runs[0].runKey], ['market-day-sync', 'daily:2025-03-03']);
   assert.equal(summary.status, 'SUCCEEDED');
-  assert.equal(summary.result.totals.inserted, 5);
+  assert.equal(summary.result.totals.inserted, 4);
   assert.ok(update.mock.callCount() >= 1);
 });
 
