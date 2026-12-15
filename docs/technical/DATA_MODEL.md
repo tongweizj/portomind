@@ -37,7 +37,7 @@ const Asset = require('@portomind/shared/models/asset');
 | **RebalanceRecord** | 再平衡建议与执行记录 | 无 | [PL-4](../product/lines/PL-4-rebalancing.md) |
 | **AlertRule** | 提醒规则（含外部信号登记） | 无（三条查询索引） | [PL-5](../product/lines/PL-5-alerting.md) |
 | **AlertEvent** | 提醒事件（审计，不可删） | 无（三条查询索引） | [PL-5](../product/lines/PL-5-alerting.md) |
-| **FxRate** | 外币兑 CNY 汇率 | `{currency, date}` | [PL-6](../product/lines/PL-6-household.md) |
+| **FxRate** | 外币兑 CNY 汇率 | `{currency, date, source}` | [PL-6](../product/lines/PL-6-household.md) |
 | **MarketDayStatus** | 各市场逐日开休市状态与来源（TASK-129；沪深分别保存） | `{market, date}` | PL-2 市场数据 |
 | **TaskRun** | 定时任务运行记录 | `{taskName, runKey}`；活跃 `lockKey` 部分唯一 | [PL-0](../product/lines/PL-0-platform-foundation.md) |
 | **User** | 登录账号（单租户多账号；`admin`/`member`） | `username` | [PL-0](../product/lines/PL-0-platform-foundation.md)（认证内核） |
@@ -191,12 +191,18 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 |---|---|
 | `currency` | String，required，enum `USD`/`CAD`/`HKD`（**只有这三种**，CNY 不入库） |
 | `rateToCny` | Number，required，`[0.000001, 100000]` |
-| `date` | Date，required（市场日，不精确到时刻） |
-| `source` | String，enum `er-api`/`manual`，= `er-api` |
+| `date` | Date，required，**实际报价日期**（UTC 零点表示的日历日）：Valet 取观测日 `d`，er-api 取 `time_last_update_utc` 换算的多伦多批次日，H.10 / 人工取报价日 |
+| `source` | String，enum `valet`/`er-api`/`h10`/`manual`，= `er-api` |
+| `dateBasis` | String，enum `quote`/`sync`，= `quote`。`sync` 表示 `date` 仅是同步日期（存量 er-api），保留供核对，**不参与同日取值**；无该字段的存量记录按 er-api → `sync`、其余 → `quote` 解释 |
+| `providerUpdatedAt` / `syncedAt` | Date，可空。供应商原始更新时间（er-api `time_last_update_utc`）/ 本系统同步时间 |
+| `inputs` | Mixed，可空。参与折算的原始序列值，如 `{FXUSDCAD, FXCNYCAD}` |
 | `note` | String，trim，≤200，= `''` |
 | `createdAt` / `updatedAt` | `timestamps: true` |
 
-- 索引：`{currency: 1, date: -1}` **unique** → 按 `(currency, date)` 幂等 upsert。
+- 索引：`{currency: 1, date: -1, source: 1}` **unique**（#133，原 `{currency, date}` unique 已由 `server/scripts/migrate-fx-rates.cjs` 迁移替换）。同日同币种各来源各存一条，同源重跑按 `(currency, date, source)` 幂等，修订只更新该来源。
+- **同日取值优先级**：Valet → er-api（备份）→ H.10 → 人工录入（`shared/constants/fx.constants.js`）。统一入口 `shared/services/fxRate.service`：`getRateForDate` / `getRatesForDate` / `getRateAsOf`（交易日历 #128）；`getLatestRates` / `getLatestRateDocs`（家庭与券商账户估值）用同一规则，仅当某币种没有任何可信报价日期记录时才退回存量 `sync` 记录以保持估值可读。
+- **采集**：`collectValetRange`（按日期范围，`FXUSDCAD÷FXCNYCAD`、`1÷FXCNYCAD`、`FXHKDCAD÷FXCNYCAD`，缺项与停发日分别返回）、`collectErApiBackup`、`collectDailyRates`。
+- **迁移**：`node server/scripts/migrate-fx-rates.cjs --uri <含库名连接串> [--execute]`，不带 `--execute` 只盘点；幂等，不删除存量与人工记录。
 - **契约口径**：`rateToCny` 的语义是「**1 单位外币 = rateToCny 元人民币**」（如 1 USD ≈ 7.2 CNY）。全部折算代码按此口径乘算。
 - ⚠️ 采集端当前违反上述契约，见 §5.3。
 
