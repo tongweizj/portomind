@@ -16,7 +16,8 @@ const { fetchLatest, resolveFetcher } = require('../services/priceFetch.service'
 const { saveLatest } = require('../services/priceStorage.service');
 const { runTrackedTask, startTrackedTask } = require('../services/taskRunner');
 const { OPS_TASK_CONFIG } = require('../config/opsTasks');
-const { isMarketOpenToday } = require('../services/calendar.service');
+const { isMarketOpenForCollection, calendarMarketOf } = require('../services/marketCalendar.service');
+const { CALENDAR_MARKETS } = require('../config/marketCalendar');
 const { MARKET_DATA_ERROR, MarketDataError } = require('../fetchers/errors');
 
 let scheduledBatch = Promise.resolve();
@@ -26,16 +27,20 @@ async function syncActiveAssetPrices(dependencies = {}, context = {}) {
   const loadAssets = dependencies.getActiveAssets || getActiveAssets;
   const loadPrice = dependencies.fetchLatest || fetchLatest;
   const persistPrice = dependencies.saveLatest || saveLatest;
-  const marketOpen = dependencies.isMarketOpenToday || isMarketOpenToday;
+  // 开休市统一经交易日历（市场日状态）查询；默认按资产所属市场的当地日期。
+  // 一次运行内按 (market,date) 缓存，避免逐资产重复查库与重复 warn。
+  const marketDayCache = new Map();
+  const marketOpen = dependencies.isMarketOpenOn
+    || ((market, dateStr) => isMarketOpenForCollection(market, dateStr, { store: dependencies.marketDayStore, cache: marketDayCache }));
 
   const activeAssets = await loadAssets();
   const assets = context.marketGroup
     ? activeAssets.filter(asset => priceSyncGroupOf(asset.market) === context.marketGroup)
     : activeAssets;
-  // ET 中午时亚洲已跨日。用批次的目标日判断该市场是否开市。
-  const calendarDate = context.marketGroup && context.scheduledDay
-    ? new Date(`${context.scheduledDay}T12:00:00Z`)
-    : undefined;
+  // ET 中午时亚洲已跨日：分组批次用批次目标日，其余按各市场当地今天。
+  const batchDay = context.marketGroup && context.scheduledDay ? context.scheduledDay : null;
+  const calendarDayOf = market => batchDay
+    || marketDate(context.now || new Date(), CALENDAR_MARKETS[calendarMarketOf(market)].timezone);
   const summary = {
     totalCount: assets.length,
     successCount: 0,
@@ -62,7 +67,7 @@ async function syncActiveAssetPrices(dependencies = {}, context = {}) {
     let provider;
     let fetching = false;
     try {
-      if (!marketOpen(asset.market, calendarDate)) {
+      if (!(await marketOpen(asset.market, calendarDayOf(asset.market)))) {
         summary.skippedCount += 1;
         summary.assets.push(assetResult(asset, 'skipped', { reason: 'MARKET_CLOSED', priceDate: null }));
         taskLogger.info('PRICE_SYNC_ASSET_SKIPPED_MARKET_CLOSED', {

@@ -159,12 +159,27 @@ test('PUT /api/family/fx/rates/:currency 成功录入（手动）', async (t) =>
   t.mock.method(fxRateService, 'upsertRate', async (input) => ({
     currency: input.currency, rateToCny: input.rateToCny, date: input.date, source: 'manual'
   }));
+  t.mock.method(fxRateService, 'getShadowingSources', async () => []);
   const result = await request('/api/family/fx/rates/USD', {
     method: 'PUT', body: { rateToCny: 7.25 }
   });
   assert.equal(result.status, 201);
   assert.equal(result.body.data.rateToCny, 7.25);
   assert.equal(result.body.data.source, 'manual');
+  assert.deepEqual(result.body.data.shadowedBy, []);
+});
+
+test('PUT /api/family/fx/rates/:currency 同日已有更高优先级来源：保留手工报价并用 shadowedBy 提示不被采用', async (t) => {
+  t.mock.method(fxRateService, 'upsertRate', async (input) => ({
+    currency: input.currency, rateToCny: input.rateToCny, date: input.date, source: 'manual'
+  }));
+  const shadow = t.mock.method(fxRateService, 'getShadowingSources', async () => ['valet']);
+  const result = await request('/api/family/fx/rates/USD', {
+    method: 'PUT', body: { rateToCny: 7.25, date: '2026-12-14' }
+  });
+  assert.equal(result.status, 201);
+  assert.deepEqual(result.body.data.shadowedBy, ['valet']);
+  assert.deepEqual(shadow.mock.calls[0].arguments.slice(0, 1), ['USD']);
 });
 
 test('POST /api/family/fx/sync 成功返回采集记录数', async (t) => {
