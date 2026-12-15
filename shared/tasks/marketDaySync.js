@@ -1,0 +1,77 @@
+// shared/tasks/marketDaySync.js
+// 日常市场开休市状态入库（TASK-129）：与价格采集是否执行无关。
+// 对每个市场，从「已入库最晚日期的次日」补查到该市场**当地今天**（首次无记录时仅当天）：
+//  - 历史回填到周五后，周一首次运行自动补查周六、周日、周一（周末休市有来源即入库）
+//  - 同一时刻跨当地午夜的市场各用自己的当地日期
+//  - 只写有可信依据的状态；待核对的日期留在报告里，不入库
+// 本模块不加载 .env、不建立连接；调度见 cron-worker/src/schedulers/marketDayScheduler.js。
+
+const { taskLogger } = require('../config/logger');
+const { OPS_TASK_CONFIG } = require('../config/opsTasks');
+const { CALENDAR_MARKET_KEYS, CALENDAR_MARKETS } = require('../config/marketCalendar');
+const { marketDate } = require('../utils/marketTime');
+const { runTrackedTask } = require('../services/taskRunner');
+const { backfillMarketDays } = require('../services/marketCalendarBackfill.service');
+
+function nextDay(dateStr) {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+async function syncMarketDays(options = {}) {
+  const store = options.store || require('../services/marketDayStatus.service').mongoStore;
+  const now = options.now || new Date();
+  const markets = options.markets && options.markets.length ? options.markets : CALENDAR_MARKET_KEYS;
+  const report = {
+    markets: {}, totals: { existing: 0, inserted: 0, preLaunch: 0, missingSource: 0, failed: 0 }
+  };
+  for (const market of markets) {
+    const today = marketDate(now, CALENDAR_MARKETS[market].timezone);
+    const latest = await store.latestDate(market);
+    const from = latest && latest < today ? nextDay(latest) : today;
+    const part = await backfillMarketDays({
+      store, now, markets: [market], from, to: today,
+      announcements: options.announcements, recordedBy: 'DAILY_TASK'
+    });
+    report.markets[market] = part.markets[market];
+    for (const key of Object.keys(report.totals)) report.totals[key] += part.totals[key];
+  }
+  return report;
+}
+
+async function marketDaySync(options = {}) {
+  const trigger = options.trigger || 'SCHEDULED';
+  const now = options.now || new Date();
+  // runKey 为多伦多（调度时区）当日：daily:<YYYY-MM-DD>；手动触发独立 key。
+  const runKey = options.runKey || (trigger === 'SCHEDULED' ? `daily:${marketDate(now)}` : `manual:${now.toISOString()}`);
+  const config = OPS_TASK_CONFIG.marketDaySync;
+  return runTrackedTask({
+    taskName: config.taskName,
+    runKey,
+    trigger,
+    lockKey: config.lockKey,
+    staleAfterMs: config.staleAfterMs,
+    execute: async () => {
+      const report = await syncMarketDays({ ...options, now });
+      const failures = [];
+      for (const [market, part] of Object.entries(report.markets)) {
+        if (part.counts.failed > 0) {
+          failures.push({ item: market, category: 'INTERNAL', message: part.failures.map(f => f.message).join('; ') });
+        }
+      }
+      taskLogger.info('MARKET_DAY_SYNC_DONE', { runKey, totals: report.totals });
+      const marketCount = Object.keys(report.markets).length;
+      return {
+        totalCount: marketCount,
+        successCount: marketCount - failures.length,
+        failureCount: failures.length,
+        failures,
+        result: report
+      };
+    }
+  });
+}
+
+module.exports = marketDaySync;
+module.exports.syncMarketDays = syncMarketDays;
