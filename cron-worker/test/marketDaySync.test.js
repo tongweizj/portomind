@@ -104,3 +104,22 @@ test('晚于当地今天的既有记录不影响补查起点', async () => {
   await syncMarketDays({ store, now: new Date('2025-03-03T15:00:00Z'), markets: ['US'] });
   assert.deepEqual(['2025-03-01', '2025-03-02', '2025-03-03'].map(d => store.rows.has(`US|${d}`)), [true, true, true]);
 });
+
+test('游标不前进（待核对日期不入库）时补查回看窗口有上限，并在报告中记录实际起点', async () => {
+  const store = createMemoryStore();
+  store.seed({ market: 'CN-SH', date: '2025-01-01', status: 'OPEN', reason: 'REGULAR', source: 'STATIC_TABLE' });
+  const now = new Date('2025-03-03T15:00:00Z');
+  const report = await syncMarketDays({ store, now, markets: ['CN-SH'], lookbackDays: 5 });
+  assert.equal(report.markets['CN-SH'].from, '2025-02-26'); // 当地今天 03-03 往前 5 天
+  assert.equal(store.rows.has('CN-SH|2025-01-02'), false);
+  assert.equal(store.rows.has('CN-SH|2025-03-03'), true);
+});
+
+test('默认回看窗口为常量 MARKET_DAY_SYNC_LOOKBACK_DAYS（31 天）', async () => {
+  const { MARKET_DAY_SYNC_LOOKBACK_DAYS } = require('@portomind/shared/config/marketCalendar');
+  assert.equal(MARKET_DAY_SYNC_LOOKBACK_DAYS, 31);
+  const store = createMemoryStore();
+  store.seed({ market: 'US', date: '2020-01-01', status: 'OPEN', reason: 'REGULAR', source: 'RULE' });
+  const report = await syncMarketDays({ store, now: new Date('2025-03-03T15:00:00Z'), markets: ['US'] });
+  assert.equal(report.markets.US.from, '2025-01-31');
+});
