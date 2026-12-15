@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const dailySync = require('../src/tasks/dailySync');
+const { createMemoryStore } = require('./helpers/memoryMarketDayStore');
 const { syncActiveAssetPrices, marketDate } = dailySync;
 const { startDailySync } = require('@portomind/shared/tasks/dailySync');
 const TaskRun = require('@portomind/shared/models/taskRun');
@@ -19,7 +20,7 @@ test('syncActiveAssetPrices 区分开市/休市/失败三类资产', async () =>
   ];
   const deps = {
     getActiveAssets: async () => assets,
-    isMarketOpenToday: market => market !== 'CA', // 仅 CA 休市
+    isMarketOpenOn: market => market !== 'CA', // 仅 CA 休市
     fetchLatest: async asset => {
       if (asset.symbol === '510300') {
         const error = new Error('upstream boom');
@@ -62,7 +63,7 @@ test('startDailySync 立即返回 runId，result.assets 与 progress 落库', as
     now: new Date('2026-11-24T15:00:00Z'),
     dependencies: {
       getActiveAssets: async () => [{ _id: 'asset-1', symbol: 'VOO.US', market: 'US' }],
-      isMarketOpenToday: () => true,
+      isMarketOpenOn: () => true,
       fetchLatest: async (asset) => {
         await gate;
         return { ...asset, price: 100, timestamp: new Date('2026-11-24T15:00:00Z') };
@@ -94,7 +95,7 @@ test('价格日期按 MARKET_TIMEZONE 落桶，不被 SCHEDULER_TIMEZONE 拉偏'
   try {
     const result = await syncActiveAssetPrices({
       getActiveAssets: async () => [{ symbol: 'VOO.US', market: 'US' }],
-      isMarketOpenToday: () => true,
+      isMarketOpenOn: () => true,
       fetchLatest: async () => ({ symbol: 'VOO.US', market: 'US', price: 100, timestamp }),
       saveLatest: async () => {}
     });
@@ -123,7 +124,7 @@ test('同日两组使用独立 runKey 并顺序入锁，手动入口继续全量
   t.mock.method(TaskRun, 'updateOne', async () => ({ modifiedCount: 1 }));
   const dependencies = {
     getActiveAssets: async () => ['CN-SH', 'CN-SZ', 'CN-FUND', 'HK', 'US', 'CA'].map(market => ({ symbol: market, market })),
-    isMarketOpenToday: () => true,
+    isMarketOpenOn: () => true,
     fetchLatest: async asset => ({ ...asset, timestamp: now }),
     saveLatest: async (data, batch) => saved.push([data.market, batch.runKey])
   };
@@ -153,6 +154,7 @@ test('CN 周五 ET 中午采集实际 FSRQ 解析结果，夏冬令均写当日�
     const prices = new Map([[dateBounds(priorDay).start.toISOString(), 1.1]]);
     const result = await syncActiveAssetPrices({
       getActiveAssets: async () => [{ symbol: '001180.CN', market: 'CN-FUND' }],
+      marketDayStore: createMemoryStore(), // 无入库记录：待核对 → 回退既有规则
       fetchLatest: () => tiantian.fetchLatest('001180', {
         get: async () => ({ data: { Data: { LSJZList: [{ FSRQ: day, DWJZ: '1.2' }] } } })
       }),
@@ -176,7 +178,7 @@ test('CN 定时批次收到前一日净值时保留旧桶并记录资产失败',
   const updateRun = t.mock.method(TaskRun, 'updateOne', async () => ({ modifiedCount: 1 }));
   const dependencies = {
     getActiveAssets: async () => [{ symbol: '001180.CN', market: 'CN-FUND' }],
-    isMarketOpenToday: () => true,
+    isMarketOpenOn: () => true,
     fetchLatest: () => tiantian.fetchLatest('001180', {
       get: async () => ({ data: { Data: { LSJZList: [{ FSRQ: priorDay, DWJZ: '1.25' }] } } })
     }),
@@ -205,7 +207,7 @@ test('同源连续 3 次耗尽重试后熔断，保留有限脱敏报文且其�
   let requests = 0;
   const result = await syncActiveAssetPrices({
     getActiveAssets: async () => assets,
-    isMarketOpenToday: () => true,
+    isMarketOpenOn: () => true,
     fetchLatest: asset => asset.market === 'CN-FUND'
       ? Promise.resolve({ ...asset, price: 1.25 })
       : fetchWithRetry(async () => {
@@ -230,7 +232,7 @@ test('NOT_FOUND 与已恢复的请求打断熔断计数，写入失败不会熔�
   let requests = 0;
   const result = await syncActiveAssetPrices({
     getActiveAssets: async () => statuses.map((_, i) => ({ symbol: `US${i}.US`, market: 'US' })),
-    isMarketOpenToday: () => true,
+    isMarketOpenOn: () => true,
     fetchLatest: async asset => {
       const status = statuses[requests++];
       if (status !== 200) throw classifyMarketDataError({ response: { status } }, 'YAHOO');
@@ -251,7 +253,7 @@ async function assertDiagnosticsRedacted(t, bodies) {
   const error = t.mock.method(taskLogger, 'error', () => {});
   await dailySync({ trigger: 'MANUAL', dependencies: {
     getActiveAssets: async () => bodies.map((_, i) => ({ symbol: `US${i}.US`, market: 'US' })),
-    isMarketOpenToday: () => true,
+    isMarketOpenOn: () => true,
     fetchLatest: async asset => {
       const index = Number(asset.symbol[2]);
       throw classifyMarketDataError({ response: { status: 503, data: bodies[index] } }, 'YAHOO');
@@ -288,4 +290,38 @@ test('TASK-074：普通上游文本中的令牌赋值不会进入任务记录或
   assert.equal(stored[0].responseBody, '[REDACTED]');
   assert.deepEqual(JSON.parse(stored[1].responseBody), { description: '[REDACTED]', code: 'QUOTES_UNAVAILABLE' });
   assert.deepEqual(JSON.parse(stored[2].responseBody), { details: ['[REDACTED]', '[REDACTED]'] });
+});
+
+// ---- #129：价格采集统一经日历（市场日状态）查询开休市，按各市场当地日期 ----
+
+test('一市休市、一市开市：休市标的 MARKET_CLOSED，开市标的正常采集；按各市场当地日期查日历', async () => {
+  const store = createMemoryStore();
+  // 同一时刻 2025-03-03T17:00Z：纽约 03-03 12:00，香港已跨午夜为 03-04 01:00
+  store.seed({ market: 'US', date: '2025-03-03', status: 'OPEN', reason: 'REGULAR', source: 'RULE' });
+  store.seed({ market: 'HK', date: '2025-03-04', status: 'CLOSED', reason: 'ANNOUNCED_CLOSURE', source: 'EXCHANGE_NOTICE' });
+  store.seed({ market: 'HK', date: '2025-03-03', status: 'OPEN', reason: 'REGULAR', source: 'RULE' }); // 若误用美东日期会错判为开市
+  const fetched = [];
+  const summary = await syncActiveAssetPrices({
+    marketDayStore: store,
+    getActiveAssets: async () => [{ symbol: 'VOO', market: 'US' }, { symbol: '0700', market: 'HK' }],
+    fetchLatest: async asset => { fetched.push(asset.symbol); return { ...asset, price: 1, timestamp: new Date('2025-03-03T17:00:00Z') }; },
+    saveLatest: async () => {}
+  }, { trigger: 'MANUAL', now: new Date('2025-03-03T17:00:00Z') });
+  assert.deepEqual(fetched, ['VOO']);
+  assert.deepEqual(summary.assets.map(a => [a.symbol, a.status, a.reason]), [
+    ['VOO', 'fetched', undefined], ['0700', 'skipped', 'MARKET_CLOSED']
+  ]);
+});
+
+test('日历无该日记录（待核对）时回退既有规则，采集不因资料缺口停摆', async () => {
+  const store = createMemoryStore();
+  const fetched = [];
+  // 1999 年无覆盖：回退 calendar.service（周一开市）
+  const summary = await syncActiveAssetPrices({
+    marketDayStore: store,
+    getActiveAssets: async () => [{ symbol: 'VOO', market: 'US' }],
+    fetchLatest: async asset => { fetched.push(asset.symbol); return { ...asset, price: 1, timestamp: new Date('1999-03-01T17:00:00Z') }; },
+    saveLatest: async () => {}
+  }, { trigger: 'MANUAL', now: new Date('1999-03-01T17:00:00Z') });
+  assert.equal(summary.successCount, 1);
 });
