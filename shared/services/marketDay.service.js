@@ -5,6 +5,10 @@ const { MARKET_TIMEZONE, marketDate } = require('../utils/marketTime');
 const { PRICE_SYNC_GROUPS, priceSyncGroupOf } = require('../config/priceSync');
 const { PRICE_TARGET_MAX_LOOKBACK_DAYS } = require('../constants/cronStatus.constants');
 
+// 注意（后续项）：本函数仍用 calendar.service 的静态规则判定开休市，而价格采集已改走入库的
+// 市场日状态（marketCalendar.service.isMarketOpenForCollection，含人工修正 / 公告）。
+// cronStatus / opsCenter / priceCoverage 经此推算「应有价格日」，两者可能分歧（如人工标记的临时休市、
+// CA 规则待复核时）。当前不改行为，统一口径列为后续项（见 ARCHITECTURE 架构债）。
 // T12:00:00Z 构造候选日：对 UTC−4…+8 的所有市场都落在同一日历日（ExecPlan D-12）
 function isMarketOpenOn(market, dateStr) {
   return isMarketOpenToday(market, new Date(`${dateStr}T12:00:00.000Z`));
