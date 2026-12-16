@@ -199,9 +199,12 @@ Portfolio 枚举：`type`（风险定位）为 `活钱 | 稳健 | 长期`；`acc
 | `POST /api/history-refetch` | **admin**。Body: `{assetId}`；启用与停用资产均可 | `{created,job}`，立即返回；该资产已有活动任务时 `created:false` 并返回同一任务 | `202`; `404 ASSET_NOT_FOUND`; `400 UNSUPPORTED_MARKET` / `RANGE_BEFORE_LAUNCH`; `403` |
 | `GET /api/history-refetch/:jobId` | Path: `jobId` | 任务对象 | `200`; `404 JOB_NOT_FOUND` |
 | `POST /api/history-refetch/:jobId/retry` | **admin**。同一任务重新排队，只重做失败区间 | `{created,job}`；资产已有活动任务时返回它且 `created:false` | `202`; `404`; `409 NOTHING_TO_RETRY`; `403` |
+| `GET /api/history-refetch-batches/preview` | **admin** | `{assetCount,activeRunId}`：当前启用资产数与进行中的批次 | `200`; `403`。只读 |
+| `POST /api/history-refetch-batches` | **admin**。无请求体字段：服务端在此刻固定全部启用资产名单（无数量上限） | `{created,runId,assetCount}`；已有进行中的批次时 `created:false` 并返回它 | `202`; `400 NO_ACTIVE_ASSETS`; `403` |
+| `POST /api/history-refetch-batches/:runId/retry` | **admin**。以该批次的失败 / 部分失败项开新批次，原记录不变 | `{created,runId,assetCount}` | `202`; `404 BATCH_NOT_FOUND`; `409 BATCH_RUNNING` / `NOTHING_TO_RETRY` / `TASK_ALREADY_RUNNING`; `403` |
 | `GET /api/price-differences` | Query: `symbol` | 待处理差异数组 `{id,symbol,businessDay,reason,existingPrice,currentPrice,currentSource,incomingPrice,incomingCurrency,incomingSource}` | `200`; `400` |
 | `POST /api/price-differences/:id/resolve` | **admin**。Body: `{action:'ADOPT'\|'KEEP_AND_LOCK',expectedPrice}`；`expectedPrice` 为操作者所见的 `currentPrice`。`ADOPT` 写入来价并记其自动来源；`KEEP_AND_LOCK` 锁定当前价（该日无价时仅关闭差异） | `{id,status:'ACCEPTED'\|'DISMISSED'}` | `200`; `400 INVALID_ACTION`; `404`; `409 PRICE_CHANGED` / `DIFFERENCE_RESOLVED` / `CURRENCY_MISMATCH`; `403` |
-| `GET /api/ops-center/task-runs` | Query: `page,pageSize`（默认 `1/20`，上限 100）、`taskName`（`daily-price-sync\|asset-history-backfill\|asset-history-backfill-batch\|asset-history-refetch\|price-integrity-check`，缺省为这五类）、`assetId`（ObjectId）、`from`/`to`（`YYYY-MM-DD`，按 `MARKET_TIMEZONE` 自然日，含 `to` 当日；`from > to` 为 `400`）。 | 采集记录数组 + 分页，按 `startedAt` 倒序。运行行 `{kind:'run',runId,taskName,runKey,trigger,status,startedAt,endedAt,durationMs,counts:{totalCount,successCount,failureCount},scope:{marketGroup,assetId,symbol,assetCount,from,to}}`；跳过行（来自 `taskskips`）`{kind:'skip',skipId,runId:null,taskName,runKey,trigger,status:'SKIPPED',reason,activeRunKey,startedAt,endedAt:null,durationMs:null,counts:null,scope:null}`。列表不含 `result` 正文与 `lockKey`。 | `200`; 非法筛选/分页 `400`; 未登录 `401`。只读，不读取服务器原始日志 |
+| `GET /api/ops-center/task-runs` | Query: `page,pageSize`（默认 `1/20`，上限 100）、`taskName`（`daily-price-sync\|asset-history-backfill\|asset-history-backfill-batch\|asset-history-refetch\|asset-history-refetch-batch\|price-integrity-check`，缺省为这六类）、`assetId`（ObjectId）、`from`/`to`（`YYYY-MM-DD`，按 `MARKET_TIMEZONE` 自然日，含 `to` 当日；`from > to` 为 `400`）。 | 采集记录数组 + 分页，按 `startedAt` 倒序。运行行 `{kind:'run',runId,taskName,runKey,trigger,status,startedAt,endedAt,durationMs,counts:{totalCount,successCount,failureCount},scope:{marketGroup,assetId,symbol,assetCount,from,to}}`；跳过行（来自 `taskskips`）`{kind:'skip',skipId,runId:null,taskName,runKey,trigger,status:'SKIPPED',reason,activeRunKey,startedAt,endedAt:null,durationMs:null,counts:null,scope:null}`。列表不含 `result` 正文与 `lockKey`。 | `200`; 非法筛选/分页 `400`; 未登录 `401`。只读，不读取服务器原始日志 |
 | `GET /api/ops-center/task-runs/:id` | Path: `id`（ObjectId） | TaskRun 投影：`{runId,taskName,runKey,trigger,status,stale,startedAt,endedAt,durationMs,progress,counts:{totalCount,successCount,failureCount},failures,result,assetResults}`。`progress` 为 `{completed,total,updatedAt}|null`；`stale` 由服务端按任务的心跳阈值判定，仅表示 `RUNNING` 超过阈值未更新，不自动改状态。不返回 `lockKey`。 | `200`; 非法 id `400`; 不存在 `404`; 未登录 `401`。只读 |
 
 > `GET /api/ops-center/assets` 的字段口径（TASK-068）：
@@ -220,6 +223,8 @@ Portfolio 枚举：`type`（风险定位）为 `活钱 | 稳健 | 长期`；`acc
 > - 端点只要求登录，不新增 admin 校验；admin 可见的资产编辑链接是 UI 约定，不是安全边界。
 >
 > **全历史重抓（#142）**：提交只写待办，由 cron-worker 执行。任务对象 `{jobId,assetId,symbol,market,origin,status,from,to,startVerified,progress:{completed,total},counts:{returned,inserted,updated,unchanged,retained,reasons},failedRanges[],error,coverage,runId,createdAt,finishedAt}`，`status` 为 `QUEUED`/`RUNNING`/`SUCCEEDED`/`PARTIAL`/`FAILED`，只表示抓取进度。`from` 为上市 / 成立日；未知时取该市场最早可取日且 `startVerified:false`。`to` 为提交时最近可取价日（股票按当地收盘后半小时，基金净值按当地 22:00）。`coverage`（任务结束时评估）`{from,to,startVerified,actualFrom,actualTo,expectedCount,matchedCount,pendingDifferenceCount,knownClosedDays,pendingPublication:{count,ranges,truncated},gaps:{PENDING_REVIEW,FETCH_FAILED,CALENDAR_UNVERIFIED,UPSTREAM_GAP},evaluatedAt}`；未复核日历年份的缺口记 `CALENDAR_UNVERIFIED`，起点未验证时缺口从首个有价日起算。无停牌数据源，无数据响应不据此认定休市或停牌。被中断后重放的分段，已写入的行计为 `unchanged`。
+>
+> **全部启用资产重抓（#144）**：批次是一条 `asset-history-refetch-batch` 运行记录，经 `GET /api/ops-center/task-runs/:id` 回查。`progress` 按资产计；`assetResults[].status` 为 `pending`/`running`/`succeeded`/`partial`/`failed`/`skipped`，跳过原因 `ASSET_INACTIVE` / `ASSET_DELETED`，`childRunId` 指向单资产执行记录。
 
 > 采集记录口径（TASK-075，`GET /api/ops-center/task-runs` 与详情的 `assetResults`）：
 > - 列表合并 TaskRun 与 `taskskips` 跳过事件（MongoDB `$unionWith`，要求 MongoDB ≥ 4.4），服务端统一排序与分页。带 `assetId` 筛选时只匹配 TaskRun（单资产补采匹配 `result.assetId`，其余匹配 `result.assets[].assetId`），跳过事件不关联资产，不出现在结果中。
@@ -251,7 +256,7 @@ TASK-073 起，`GET /api/cron/status` 不再返回 `assetCompleteness`；`POST /
 
 自 TASK-058 U1（2026-10-27）起 API 已有登录、身份认证与角色授权：
 
-- 全部业务端点默认要求会话 cookie（`401`）；`admin`/`member` 都能读写业务数据；`/api/users/*` 与价格写入端点（`POST/PUT/DELETE /api/prices`、`POST /api/assets/:id/manual-prices`、`POST /api/ops-center/price-sync`、两个 `price-backfill`、全历史重抓的提交与重试、价格差异处理）限 `admin`（`403`）。
+- 全部业务端点默认要求会话 cookie（`401`）；`admin`/`member` 都能读写业务数据；`/api/users/*` 与价格写入端点（`POST/PUT/DELETE /api/prices`、`POST /api/assets/:id/manual-prices`、`POST /api/ops-center/price-sync`、两个 `price-backfill`、全历史重抓的提交与重试、全部启用资产重抓、价格差异处理）限 `admin`（`403`）。
 - 单租户：**所有账号共享同一份家庭数据**，没有 `ownerId`/`tenantId`/资源级隔离；也给不出「按用户分权」的能力。
 - 生产部署必须：TLS + `COOKIE_SECURE=true` + 配置 `CORS_ORIGINS` 白名单；**U1 不得与前端 U2 拆分发布**（否则全站 401）。
 - 其余风险（日志脱敏、备份、MongoDB 访问控制）仍按 §DEPLOYMENT 安全边界执行。

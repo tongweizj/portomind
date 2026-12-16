@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const jobs = require('@portomind/shared/services/historyRefetch.service');
+const batches = require('@portomind/shared/services/historyRefetchBatch.service');
 const { getAssetById } = require('@portomind/shared/services/asset.service');
 const { listPendingDifferences, resolveDifference } = require('@portomind/shared/services/priceStorage.service');
 const { normalizeSymbol, toStorageSymbol } = require('@portomind/shared/utils/symbol');
@@ -57,3 +58,14 @@ exports.listDifferences = handle(async (req, res) => {
 exports.resolveDifference = handle(async (req, res) => success(res, await resolveDifference(req.params.id, {
   action: req.body?.action, expectedPrice: req.body?.expectedPrice, operator: req.user
 })));
+
+exports.previewBatch = handle(async (req, res) => success(res, await batches.previewHistoryRefetchBatch()));
+
+// 名单由服务端在确认时固定，不接受客户端传入的资产。
+exports.submitBatch = handle(async (req, res) => success(
+  res, await batches.submitHistoryRefetchBatch({ operator: req.user }), { status: 202 }
+));
+
+exports.retryBatch = handle(async (req, res) => success(
+  res, await batches.retryHistoryRefetchBatch(req.params.runId, { operator: req.user }), { status: 202 }
+));
