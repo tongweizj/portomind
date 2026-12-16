@@ -1,5 +1,5 @@
 // client/src/pages/Prices/History.jsx
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { getPriceHistory } from '../../services/price.service';
 import { getApiErrorMessage } from '../../services/api.client';
@@ -14,6 +14,7 @@ import {
 import { colors } from '../../constants/design-tokens';
 import { DataTable, TablePager } from '../../components/DataTable';
 import { Card, Input } from '../../components/ui';
+import HistoryRefetchPanel from './HistoryRefetchPanel';
 import { useAuth } from '../../components/auth/authContext';
 import ManualPricePanel from './ManualPricePanel';
 import { manualPriceColumns } from './manualPriceColumns';
@@ -41,6 +42,7 @@ export default function History() {
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [correcting, setCorrecting] = useState(null);
+  const reload = useCallback(() => setReloadKey(key => key + 1), []);
 
   const showDate = (date) => {
     setYear(Number(date.slice(0, 4)));
@@ -81,6 +83,7 @@ export default function History() {
 
   return (
     <div className="space-y-6">
+      <HistoryRefetchPanel symbol={symbol} onPricesChanged={reload} />
 
       {/* Filters */}
       <div className="flex items-center space-x-4">

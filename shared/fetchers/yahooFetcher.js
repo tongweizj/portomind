@@ -115,6 +115,9 @@ async function fetchHistory(symbol, from, to, http = axios) {
   const closes = indicators && indicators.quote && indicators.quote[0]
     ? indicators.quote[0].close
     : null;
+  // 区间内没有任何行情（上市前、长期停牌）：Yahoo 省略 timestamp 且 quote 为空对象。
+  if (timestamps === undefined && closes === undefined && chart.result[0].meta &&
+      indicators?.quote?.[0] && Object.keys(indicators.quote[0]).length === 0) return [];
   if (!Array.isArray(timestamps) || !Array.isArray(closes)) {
     throw new MarketDataError(
       MARKET_DATA_ERROR.INVALID_RESPONSE,

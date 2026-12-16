@@ -1,0 +1,216 @@
+// #142 全历史重抓执行器：领取待办 → 按分段抓取并按共享规则写入 → 逐段登记检查点。
+// 只由 cron-worker 触发。重放安全：已写入的价格再次写入结果为 unchanged。
+
+const os = require('node:os');
+const HistoryRefetchJob = require('../models/historyRefetchJob');
+const TaskRun = require('../models/taskRun');
+const config = require('../config/historyRefetch');
+const { OPS_TASK_CONFIG } = require('../config/opsTasks');
+const { taskLogger } = require('../config/logger');
+const { getAssetById } = require('../services/asset.service');
+const { fetchHistory } = require('../services/priceFetch.service');
+const { saveHistory } = require('../services/priceStorage.service');
+const { startTrackedTask, findActiveRunByLockKey, isStaleRun } = require('../services/taskRunner');
+const { sumCounts, serializeJob } = require('../services/historyRefetch.service');
+const { evaluateHistoryCoverage } = require('../services/historyCoverage.service');
+const { toStorageSymbol } = require('../utils/symbol');
+
+const TASK = OPS_TASK_CONFIG.assetRefetch;
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function claimNext({ owner, at, leaseMs }) {
+  return HistoryRefetchJob.findOneAndUpdate(
+    { $or: [
+      { status: 'QUEUED', nextAttemptAt: { $lte: at } },
+      { status: 'RUNNING', leaseExpiresAt: { $lt: at } }
+    ] },
+    {
+      $set: { status: 'RUNNING', leaseOwner: owner, leaseExpiresAt: new Date(at.getTime() + leaseMs) },
+      $inc: { claimCount: 1 }
+    },
+    { new: true, sort: { nextAttemptAt: 1, _id: 1 } }
+  ).lean();
+}
+
+// 检查点与终态只允许当前租约持有者写入。
+async function updateOwned(job, owner, update) {
+  const result = await HistoryRefetchJob.updateOne({ _id: job._id, leaseOwner: owner, status: 'RUNNING' }, update);
+  if (result.matchedCount !== 1) throw Object.assign(new Error('History refetch lease lost'), { code: 'LEASE_LOST' });
+}
+
+const release = (job, owner, set) => updateOwned(job, owner, {
+  $set: set,
+  $unset: { leaseOwner: 1, leaseExpiresAt: 1, ...(set.status === 'QUEUED' ? {} : { activeKey: 1 }) }
+});
+
+// 租约过期即上一执行者已中断：结束它遗留的 TaskRun，释放资产锁。
+async function closeInterruptedRuns(job, lockKey, endedAt) {
+  await TaskRun.updateMany(
+    { taskName: TASK.taskName, lockKey, status: 'RUNNING' },
+    {
+      $set: {
+        status: 'FAILED', endedAt, failureCount: 1,
+        failures: [{ item: job.symbol, category: 'INTERRUPTED', message: 'Worker 中断，任务由后续执行继续' }]
+      },
+      $unset: { lockKey: 1 }
+    }
+  );
+}
+
+async function processSegment(job, index, asset, context) {
+  const segment = job.segments[index];
+  const path = `segments.${index}`;
+  let { attempts } = segment;
+  for (;;) {
+    try {
+      // 起止取两端时刻，记录再按来源日期裁回本分段，避免时区造成的边界偏移。
+      const records = (await context.fetchHistory(
+        asset,
+        new Date(`${segment.from}T00:00:00.000Z`),
+        new Date(`${segment.to}T23:59:59.000Z`)
+      )).filter((record) => {
+        const day = record.timestamp.toISOString().slice(0, 10);
+        return day >= segment.from && day <= segment.to;
+      }).map(record => ({ ...record, name: asset.name }));
+      const write = await context.saveHistory(records, {
+        assetCurrency: asset.currency, trigger: 'HISTORY_REFETCH', runKey: context.runKey, now: context.now()
+      });
+      Object.assign(segment, {
+        status: records.length ? 'DONE' : 'NO_DATA', attempts: attempts + 1, returned: records.length, ...write
+      });
+      segment.error = undefined;
+      break;
+    } catch (error) {
+      attempts += 1;
+      const failure = {
+        category: error.category || 'INTERNAL', provider: error.provider,
+        retryable: Boolean(error.retryable), message: error.message
+      };
+      taskLogger.warn('HISTORY_REFETCH_SEGMENT_FAILED', {
+        jobId: String(job._id), symbol: job.symbol, from: segment.from, to: segment.to, attempts, ...failure
+      });
+      const giveUp = !failure.retryable || attempts >= config.MAX_SEGMENT_ATTEMPTS;
+      Object.assign(segment, { status: giveUp ? 'FAILED' : 'PENDING', attempts, error: failure });
+      if (giveUp) break;
+      await updateOwned(job, context.owner, { $set: { [path]: segment } });
+      const backoff = config.SEGMENT_BACKOFF_MS;
+      await context.sleep(backoff[Math.min(attempts, backoff.length) - 1]);
+    }
+  }
+  await updateOwned(job, context.owner, { $set: { [path]: segment } });
+}
+
+async function execute(job, asset, context, reportProgress) {
+  const total = job.segments.length;
+  let completed = job.segments.filter(segment => segment.status !== 'PENDING').length;
+  await reportProgress(completed, total);
+  for (let index = 0; index < total; index += 1) {
+    if (job.segments[index].status !== 'PENDING') continue;
+    await processSegment(job, index, asset, context);
+    completed += 1;
+    await reportProgress(completed, total);
+  }
+
+  const failed = job.segments.filter(segment => segment.status === 'FAILED');
+  const failedRanges = failed.map(({ from, to }) => ({ from, to }));
+  const coverage = await evaluateHistoryCoverage({
+    asset, from: job.from, to: job.to, startVerified: job.startVerified, failedRanges, now: context.now()
+  });
+  const status = !failed.length ? 'SUCCEEDED' : failed.length === total ? 'FAILED' : 'PARTIAL';
+  await release(job, context.owner, { status, coverage, finishedAt: context.now() });
+
+  return {
+    totalCount: total,
+    successCount: total - failed.length,
+    failureCount: failed.length,
+    failures: failed.map(segment => ({
+      ...segment.error, item: job.symbol, message: `${segment.from}..${segment.to}: ${segment.error?.message}`
+    })),
+    result: {
+      jobId: String(job._id), assetId: job.assetId, symbol: job.symbol, market: job.market,
+      from: job.from, to: job.to, startVerified: job.startVerified,
+      counts: sumCounts(job.segments), failureRanges: failedRanges, coverage
+    }
+  };
+}
+
+/**
+ * 领取并执行一个待办。队列为空返回 null；否则返回该任务的最新状态
+ * （资产锁被占用时仍为 QUEUED，稍后重试）。
+ * options 仅供测试替换：fetchHistory / saveHistory / now / sleep / leaseMs / owner。
+ */
+async function runNextHistoryRefetch(options = {}) {
+  const context = {
+    fetchHistory: options.fetchHistory || fetchHistory,
+    saveHistory: options.saveHistory || saveHistory,
+    now: options.now || (() => new Date()),
+    sleep: options.sleep || delay,
+    owner: options.owner || `${os.hostname()}:${process.pid}`
+  };
+  const leaseMs = options.leaseMs || config.LEASE_MS;
+  await HistoryRefetchJob.init();
+  const job = await claimNext({ owner: context.owner, at: context.now(), leaseMs });
+  if (!job) return null;
+
+  const snapshot = async () => serializeJob(await HistoryRefetchJob.findById(job._id).lean());
+  const defer = async () => {
+    await release(job, context.owner, {
+      status: 'QUEUED', nextAttemptAt: new Date(context.now().getTime() + config.LOCK_DEFER_MS)
+    });
+    return snapshot();
+  };
+
+  const lockKey = `${TASK.lockKeyPrefix}${job.assetId}`;
+  await closeInterruptedRuns(job, lockKey, context.now());
+
+  const asset = await getAssetById(job.assetId);
+  if (!asset || asset.market !== job.market || toStorageSymbol(asset.symbol, asset.market) !== job.symbol) {
+    const error = asset
+      ? { category: 'ASSET_CHANGED', message: '资产代码或市场已变更，请重新提交' }
+      : { category: 'ASSET_NOT_FOUND', message: '资产已删除' };
+    await release(job, context.owner, { status: 'FAILED', error, finishedAt: context.now() });
+    return snapshot();
+  }
+
+  const holder = await findActiveRunByLockKey(lockKey);
+  if (holder && !isStaleRun(holder, TASK.staleAfterMs)) return defer();
+
+  context.runKey = `full:${job._id}:${job.claimCount}`;
+  let reportRun = async () => {};
+  let progress = [0, job.segments.length];
+  const reportProgress = async (...value) => {
+    progress = value;
+    await reportRun(...value);
+  };
+  // 长分段期间续租并刷新 TaskRun 心跳。
+  const heartbeat = setInterval(() => {
+    HistoryRefetchJob.updateOne(
+      { _id: job._id, leaseOwner: context.owner },
+      { $set: { leaseExpiresAt: new Date(context.now().getTime() + leaseMs) } }
+    ).then(() => reportRun(...progress))
+      .catch(error => taskLogger.warn('HISTORY_REFETCH_HEARTBEAT_FAILED', { message: error.message }));
+  }, Math.max(Math.floor(leaseMs / 3), 100));
+
+  try {
+    const handle = await startTrackedTask({
+      taskName: TASK.taskName,
+      runKey: context.runKey,
+      trigger: job.origin === 'AUTO' ? 'SCHEDULED' : 'MANUAL',
+      lockKey,
+      staleAfterMs: TASK.staleAfterMs,
+      resolveStatus: result => (result.totalCount > 0 && result.successCount === 0 ? 'FAILED' : null),
+      execute: async ({ runId, reportProgress: report }) => {
+        reportRun = report;
+        await updateOwned(job, context.owner, { $set: { runId } });
+        return execute(job, asset, context, reportProgress);
+      }
+    });
+    if (!handle.ok) return await defer();
+    await handle.promise;
+  } finally {
+    clearInterval(heartbeat);
+  }
+  return snapshot();
+}
+
+module.exports = { runNextHistoryRefetch };
