@@ -100,16 +100,22 @@ const findActive = assetId => HistoryRefetchJob.findOne({ activeKey: assetId }).
 /**
  * 提交一次全历史重抓。该资产已有活动任务时返回它（created: false）。
  * origin: MANUAL | AUTO | BATCH。启用与停用资产均可。
+ * intentKey（#143）：同一意图至多建一个任务，任务结束后重复提交仍返回它。
+ * adjustPlan：在默认的全历史计划上收窄分段。
  */
-async function enqueueHistoryRefetch({ assetId, origin = 'MANUAL', operator, now = new Date() }) {
+async function enqueueHistoryRefetch({
+  assetId, origin = 'MANUAL', operator, intentKey, adjustPlan, now = new Date()
+}) {
   const asset = mongoose.isValidObjectId(assetId) ? await getAssetById(assetId) : null;
   if (!asset) throw refetchError('Asset not found', 404, 'ASSET_NOT_FOUND');
   const id = String(asset._id);
   await HistoryRefetchJob.init();
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const active = await findActive(id);
-    if (active) return { created: false, job: serializeJob(active) };
+    const prior = intentKey && await HistoryRefetchJob.findOne({ intentKey }).lean();
+    const existing = prior || await findActive(id);
+    if (existing) return { created: false, job: serializeJob(existing) };
+    const plan = planHistory(asset, now);
     try {
       const job = await HistoryRefetchJob.create({
         assetId: id,
@@ -117,8 +123,9 @@ async function enqueueHistoryRefetch({ assetId, origin = 'MANUAL', operator, now
         market: asset.market,
         origin,
         requestedBy: operator ? { id: operator.id, username: operator.username } : undefined,
+        intentKey,
         nextAttemptAt: now,
-        ...planHistory(asset, now)
+        ...(adjustPlan ? await adjustPlan(plan) : plan)
       });
       return { created: true, job: serializeJob(job) };
     } catch (error) {

@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Asset = require('../models/asset');
 const { getActiveAssets } = require('../services/asset.service');
 const { fetchLaunchDate } = require('../fetchers/launchDateFetcher');
@@ -32,7 +33,11 @@ async function backfillLaunchDates({ apply = false, dependencies = {} } = {}) {
 
 function filterMissingDate(asset, launchDate) {
   const { _id, symbol, market } = asset;
-  return Asset.updateOne({ _id, symbol, market, active: true, launchDate: null }, { $set: { launchDate } });
+  // 重新评估意图随日期同一次写入，Worker 据此补采（#143）。
+  return Asset.updateOne(
+    { _id, symbol, market, active: true, launchDate: null },
+    { $set: { launchDate, 'historyImport.launchKey': String(new mongoose.Types.ObjectId()) } }
+  );
 }
 
 module.exports = { backfillLaunchDates };

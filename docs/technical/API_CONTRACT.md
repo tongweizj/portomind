@@ -220,6 +220,8 @@ Portfolio 枚举：`type`（风险定位）为 `活钱 | 稳健 | 长期`；`acc
 > - 端点只要求登录，不新增 admin 校验；admin 可见的资产编辑链接是 UI 约定，不是安全边界。
 >
 > **全历史重抓（#142）**：提交只写待办，由 cron-worker 执行。任务对象 `{jobId,assetId,symbol,market,origin,status,from,to,startVerified,progress:{completed,total},counts:{returned,inserted,updated,unchanged,retained,reasons},failedRanges[],error,coverage,runId,createdAt,finishedAt}`，`status` 为 `QUEUED`/`RUNNING`/`SUCCEEDED`/`PARTIAL`/`FAILED`，只表示抓取进度。`from` 为上市 / 成立日；未知时取该市场最早可取日且 `startVerified:false`。`to` 为提交时最近可取价日（股票按当地收盘后半小时，基金净值按当地 22:00）。`coverage`（任务结束时评估）`{from,to,startVerified,actualFrom,actualTo,expectedCount,matchedCount,pendingDifferenceCount,knownClosedDays,pendingPublication:{count,ranges,truncated},gaps:{PENDING_REVIEW,FETCH_FAILED,CALENDAR_UNVERIFIED,UPSTREAM_GAP},evaluatedAt}`；未复核日历年份的缺口记 `CALENDAR_UNVERIFIED`，起点未验证时缺口从首个有价日起算。无停牌数据源，无数据响应不据此认定休市或停牌。被中断后重放的分段，已写入的行计为 `unchanged`。
+>
+> **自动导入（#143）**：`POST /api/assets` 新增启用资产、`PUT /api/assets/:id` 首次启用，以及补齐或更正 `launchDate`（已导入过的资产）会登记 `origin:AUTO` 的重抓任务。触发时响应 Asset 另带 `historyTask:{state:'QUEUED',jobId}`，登记暂时失败为 `{state:'PENDING'}`（资产照常保存，由 Worker 补登记）；未触发时无该字段。
 
 > 采集记录口径（TASK-075，`GET /api/ops-center/task-runs` 与详情的 `assetResults`）：
 > - 列表合并 TaskRun 与 `taskskips` 跳过事件（MongoDB `$unionWith`，要求 MongoDB ≥ 4.4），服务端统一排序与分页。带 `assetId` 筛选时只匹配 TaskRun（单资产补采匹配 `result.assetId`，其余匹配 `result.assets[].assetId`），跳过事件不关联资产，不出现在结果中。
