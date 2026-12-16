@@ -56,7 +56,7 @@ function toRecord(market, date, resolved, recordedBy) {
   return record;
 }
 
-async function backfillMarket(market, { store, from, to, today, batch, announcements, dryRun, recordedBy, budget }) {
+async function backfillMarket(market, { store, from, to, today, batch, announcements, indexData, dryRun, recordedBy, budget }) {
   const report = newMarketReport(market, from, to);
   const buckets = { existing: [], inserted: [], preLaunch: [], missingSource: [], failed: [] };
   const windowFrom = addDays(today, -(RECENT_WINDOW_DAYS - 1));
@@ -72,7 +72,7 @@ async function backfillMarket(market, { store, from, to, today, batch, announcem
     const toWrite = [];
     for (let date = cursor; date <= batchEnd; date = addDays(date, 1)) {
       if (existing.has(date)) { buckets.existing.push(date); continue; }
-      const resolved = resolveMarketDay(market, date, { announcements });
+      const resolved = resolveMarketDay(market, date, { announcements, indexData });
       if (resolved.kind === 'PENDING') {
         buckets.missingSource.push(date);
         if (date >= windowFrom && date <= today) recent.unverifiable.push({ date, reason: resolved.reason });
@@ -137,6 +137,7 @@ async function backfillMarketDays(options = {}) {
     const report = await backfillMarket(market, {
       store, from, to, today, batch,
       announcements: options.announcements || MARKET_ANNOUNCEMENTS,
+      indexData: options.indexData && options.indexData[market],
       dryRun: Boolean(options.dryRun),
       recordedBy: options.recordedBy || 'BACKFILL',
       budget

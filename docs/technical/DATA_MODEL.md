@@ -466,7 +466,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `exchange` | `SSE` / `SZSE` / `HKEX` / `NYSE` / `TSX` |
 | `status` | `OPEN` / `CLOSED`；「待核对」没有可信依据，**不入库** |
 | `reason` | `REGULAR` / `WEEKEND` / `HOLIDAY` / `ANNOUNCED_CLOSURE` / `PRE_LAUNCH`（早于市场启用，如上交所 1990-12-19 前，不标交易日）/ `MANUAL` |
-| `source` / `sourceRef` / `sourceCoverage` | `EXCHANGE_NOTICE` / `STATIC_TABLE` / `RULE` / `MARKET_LAUNCH` / `MANUAL`；来源能证明的日期范围，用于区分「已核实休市」与资料缺口 |
+| `source` / `sourceRef` / `sourceCoverage` | `EXCHANGE_NOTICE` / `STATIC_TABLE` / `RULE` / `MARKET_LAUNCH` / `INDEX_QUOTE` / `MANUAL`；来源能证明的日期范围，用于区分「已核实休市」与资料缺口 |
 | `manualOverride` | 人工修正标记；回填与日常任务只在键缺失时插入（`$setOnInsert`），永不覆盖已有记录 |
 | `recordedBy` | `BACKFILL` / `DAILY_TASK` / `MANUAL` |
 
@@ -475,6 +475,8 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 - **公告为空与人工修正**：`MARKET_ANNOUNCEMENTS` 默认为空（不编造公告），因此已复核范围内的常规规则仍可能含**未公告的临时休市**（如恶劣天气、系统故障）；规则插入式写入的记录需人工修正。修正入口为 `marketCalendar.service.setManualMarketDay({ market, date, status, reason?, note? })`：唯一会覆盖既有记录的写入，置 `source=MANUAL`、`manualOverride=true`，此后回填与日常任务不再改动。目前仅有服务函数，尚无 CLI / 运维界面（后续项）。
 - **日常任务回看窗口**：待核对日期不入库、游标不前进，`market-day-sync` 的补查起点不早于「当地今天 − `MARKET_DAY_SYNC_LOOKBACK_DAYS`（31）」，报告 `markets[m].from` 记录实际起点；窗口外缺口用历史回填入口。
 - **两套开休市口径（后续项）**：价格采集（`isMarketOpenForCollection`）读入库状态（含人工修正）；`marketDay.service.isMarketOpenOn`（被 cronStatus / opsCenter / priceCoverage 用）仍按静态规则推算，两者可能分歧，行为暂不统一。
+- `INDEX_QUOTE`：回填脚本默认按代表指数日线推断（有收盘价为交易日；首末行情之间无行情为休市，相邻行情间隔超过 21 天视为资料缺口），**不是交易所公告**。沪 上证指数、深 深证成指（东方财富）；港 恒生、美 标普 500、加 S&P/TSX（Yahoo）。优先级：公告 > 启用日 > 指数行情 > 常规规则；`--no-index` 关闭。日常任务 `market-day-sync` 用同一来源，每次扫描回看窗口（31 天）：行情未覆盖的工作日留待下次（假日在下一交易日行情出现后记休市），周末直接记休市；沪深在东方财富失败时改用 Yahoo（仅日常任务），仍失败的市场本轮跳过。
+- 历史汇率：`npm run backfill:fx-rates --workspace cron-worker`（默认 1981-01-01 起，美联储 H.10；缺项自 2017-03-01 起按缺失区段查询 Valet），仅缺失时插入；`--json` 输出按币种的缺口报告（NO_SOURCE / NO_QUOTE / SOURCE_FAILED）。
 - 读取入口 `shared/services/marketCalendar.service.js`（`listMarketDays` / `getMarketDay`）；回填 `npm run backfill:market-days --workspace cron-worker`；日常任务 `market-day-sync`。
 
 ## 5. 已知契约缺口（改之前先读这一节）

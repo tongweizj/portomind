@@ -79,7 +79,7 @@ test('定时任务经 runTrackedTask：taskName 与 runKey 为 market-day-sync /
   t.mock.method(TaskRun, 'create', async row => { runs.push(row); return { _id: 'r1' }; });
   const update = t.mock.method(TaskRun, 'updateOne', async () => ({ modifiedCount: 1 }));
   const store = createMemoryStore();
-  const summary = await marketDaySync({ now: new Date('2025-03-03T15:00:00Z'), store });
+  const summary = await marketDaySync({ now: new Date('2025-03-03T15:00:00Z'), store, fetchIndexDays: null });
   assert.deepEqual([runs[0].taskName, runs[0].runKey], ['market-day-sync', 'daily:2025-03-03']);
   assert.equal(summary.status, 'SUCCEEDED');
   assert.equal(summary.result.totals.inserted, 4);
@@ -91,7 +91,7 @@ test('某市场写入失败：任务终态 PARTIAL 并带失败项', async (t) =
   t.mock.method(TaskRun, 'create', async () => ({ _id: 'r2' }));
   t.mock.method(TaskRun, 'updateOne', async () => ({ modifiedCount: 1 }));
   const store = createMemoryStore({ failOnInsertCall: 1 });
-  const summary = await marketDaySync({ now: new Date('2025-03-03T15:00:00Z'), store });
+  const summary = await marketDaySync({ now: new Date('2025-03-03T15:00:00Z'), store, fetchIndexDays: null });
   assert.equal(summary.status, 'PARTIAL');
   assert.equal(summary.failureCount, 1);
   assert.equal(summary.failures[0].item, 'CN-SH');
@@ -122,4 +122,58 @@ test('默认回看窗口为常量 MARKET_DAY_SYNC_LOOKBACK_DAYS（31 天）', as
   store.seed({ market: 'US', date: '2020-01-01', status: 'OPEN', reason: 'REGULAR', source: 'RULE' });
   const report = await syncMarketDays({ store, now: new Date('2025-03-03T15:00:00Z'), markets: ['US'] });
   assert.equal(report.markets.US.from, '2025-01-31');
+});
+
+// 指数行情模式（日常任务默认）
+const quotes = dates => async () => ({ first: dates[0], last: dates[dates.length - 1], dates: new Set(dates), ref: 'fixture' });
+
+test('指数模式：当天尚无行情的工作日不按规则提前写入；之后的周末照常记休市', async () => {
+  const store = createMemoryStore();
+  // 周三 01:30 多伦多：美股当天未开盘，最后一笔行情是周二
+  await syncMarketDays({ store, markets: ['US'], lookbackDays: 3, now: new Date('2025-03-05T06:30:00Z'),
+    fetchIndexDays: quotes(['2025-02-28', '2025-03-03', '2025-03-04']) });
+  assert.equal(store.rows.get('US|2025-03-04').source, 'INDEX_QUOTE');
+  assert.equal(store.rows.has('US|2025-03-05'), false);
+  // 周六运行，周五行情尚缺：周五待定，周六记周末
+  await syncMarketDays({ store, markets: ['US'], lookbackDays: 3, now: new Date('2025-03-08T18:00:00Z'),
+    fetchIndexDays: quotes(['2025-03-04', '2025-03-05', '2025-03-06']) });
+  assert.equal(store.rows.has('US|2025-03-07'), false);
+  assert.deepEqual([store.rows.get('US|2025-03-08').status, store.rows.get('US|2025-03-08').source], ['CLOSED', 'RULE']);
+});
+
+test('指数模式：假日待下一交易日行情出现后补记休市，即使更晚的周末已入库', async () => {
+  const store = createMemoryStore();
+  store.seed({ market: 'US', date: '2025-07-06', status: 'CLOSED', reason: 'WEEKEND', source: 'RULE' });
+  await syncMarketDays({ store, markets: ['US'], lookbackDays: 5, now: new Date('2025-07-08T06:30:00Z'),
+    fetchIndexDays: quotes(['2025-07-03', '2025-07-07']) });
+  assert.deepEqual([store.rows.get('US|2025-07-04').status, store.rows.get('US|2025-07-04').reason], ['CLOSED', 'HOLIDAY']);
+});
+
+test('指数模式：CA 与 2026 A 股按行情写入；取数失败的市场跳过并计为失败', async (t) => {
+  t.mock.method(TaskRun, 'init', async () => TaskRun);
+  t.mock.method(TaskRun, 'create', async () => ({ _id: 'r3' }));
+  t.mock.method(TaskRun, 'updateOne', async () => ({ modifiedCount: 1 }));
+  const store = createMemoryStore();
+  const ok = quotes(['2026-12-14', '2026-12-15']);
+  const summary = await marketDaySync({ store, markets: ['CN-SH', 'CA', 'US'], lookbackDays: 1, now: new Date('2026-12-15T23:00:00Z'),
+    fetchIndexDays: async (market, range) => { if (market === 'US') throw new Error('boom'); return ok(market, range); } });
+  assert.equal(store.rows.get('CA|2026-12-15').status, 'OPEN');
+  assert.equal(store.rows.get('CN-SH|2026-12-15').status, 'OPEN');
+  assert.equal(store.rows.has('US|2026-12-15'), false);
+  assert.deepEqual([summary.status, summary.failures[0].item], ['PARTIAL', 'US']);
+});
+
+test('AC4：全市场休市且无价格采集，日常任务（指数模式）写入五个市场并按当地日期可读', async () => {
+  const store = createMemoryStore();
+  // 2026-12-12 18:00Z：多伦多/纽约周六 13:00；上海/香港已是周日 12-13 02:00
+  await syncMarketDays({ store, lookbackDays: 1, now: new Date('2026-12-12T18:00:00Z'), fetchIndexDays: quotes(['2026-12-10', '2026-12-11']) });
+  const local = { 'CN-SH': ['2026-12-12', '2026-12-13'], 'CN-SZ': ['2026-12-12', '2026-12-13'], HK: ['2026-12-12', '2026-12-13'], US: ['2026-12-12'], CA: ['2026-12-12'] };
+  for (const [market, days] of Object.entries(local)) {
+    for (const date of days) {
+      const row = store.rows.get(`${market}|${date}`);
+      assert.deepEqual([row.status, row.reason, row.recordedBy], ['CLOSED', 'WEEKEND', 'DAILY_TASK'], `${market} ${date}`);
+    }
+  }
+  assert.equal(store.rows.has('US|2026-12-13'), false);
+  assert.equal(store.rows.has('CA|2026-12-13'), false);
 });

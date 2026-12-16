@@ -21,7 +21,7 @@ function assertDate(name, value) {
 }
 
 function parseArgs(argv) {
-  const args = minimist(argv, { string: ['from', 'to', 'markets', 'batch', 'max-batches'], boolean: ['dry-run', 'json'] });
+  const args = minimist(argv, { string: ['from', 'to', 'markets', 'batch', 'max-batches'], boolean: ['dry-run', 'json', 'index'], default: { index: true } });
   if (args.from) assertDate('from', args.from);
   if (args.to) assertDate('to', args.to);
   const markets = args.markets ? String(args.markets).split(',').map(v => v.trim()).filter(Boolean) : undefined;
@@ -32,7 +32,7 @@ function parseArgs(argv) {
   if (!['month', 'year'].includes(batch)) throw new Error(`Invalid --batch: ${batch}`);
   const maxBatches = args['max-batches'] ? Number(args['max-batches']) : undefined;
   if (maxBatches !== undefined && (!Number.isInteger(maxBatches) || maxBatches < 1)) throw new Error('Invalid --max-batches');
-  return { markets, from: args.from, to: args.to, batch, maxBatches, dryRun: Boolean(args['dry-run']) };
+  return { markets, from: args.from, to: args.to, batch, maxBatches, dryRun: Boolean(args['dry-run']), useIndex: args.index };
 }
 
 function rangesText(ranges) {
@@ -58,6 +58,24 @@ function formatReport(report) {
   return lines.join('\n');
 }
 
+// 取数失败的市场整体跳过：插入式写入无法事后改正，不能悄悄退回推算规则。
+async function loadIndexData({ markets, from, to }) {
+  const { fetchIndexDays } = require('@portomind/shared/fetchers/indexHistoryFetcher');
+  const { DEFAULT_BACKFILL_FROM } = require('@portomind/shared/config/marketCalendar');
+  const result = { indexData: {}, markets: [], indexFailures: [] };
+  for (const market of markets || Object.keys(CALENDAR_MARKETS)) {
+    try {
+      // 起点前移 31 天，使区间开头的休市日也落在行情覆盖内。
+      const start = new Date(Date.parse(from || DEFAULT_BACKFILL_FROM) - 31 * 86400000).toISOString().slice(0, 10);
+      result.indexData[market] = await fetchIndexDays(market, { from: start, to: to || new Date().toISOString().slice(0, 10) });
+      result.markets.push(market);
+    } catch (error) {
+      result.indexFailures.push({ market, message: error.message });
+    }
+  }
+  return result;
+}
+
 async function runFromCommandLine() {
   require('../config/env');
   const mongoose = require('mongoose');
@@ -69,7 +87,13 @@ async function runFromCommandLine() {
   if (!process.env.MONGO_URI) throw new Error('MONGO_URI is required');
   await mongoose.connect(process.env.MONGO_URI);
   try {
-    const report = await backfillMarketDays(options);
+    const { indexData, markets, indexFailures } = options.useIndex
+      ? await loadIndexData(options)
+      : { indexData: undefined, markets: options.markets, indexFailures: [] };
+    for (const failure of indexFailures) console.error(`指数行情获取失败，跳过 ${failure.market}: ${failure.message}`);
+    if (indexFailures.length) process.exitCode = 1;
+    if (markets && !markets.length) return;
+    const report = await backfillMarketDays({ ...options, markets, indexData });
     console.log(argv.includes('--json') ? JSON.stringify(report, null, 2) : formatReport(report));
     if (report.totals.failed > 0) process.exitCode = 1;
   } catch (error) {
