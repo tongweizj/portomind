@@ -165,7 +165,7 @@ TASK-070 起，带 `lockKey` 的任务在 `RUNNING` 期间维护 `progress: {com
 ### 5.4 退出码约定
 
 - `dailySync` 与 `integrityCheck` 在 `PARTIAL` / `FAILED` 时退出码为 `1`；
-- `historySync` 在存在失败资产时退出码为 `1`。
+- `historySync` 在存在失败资产时退出码为 `1`；行情源在区间内没有任何数据的资产记为失败（`NO_DATA`）。
 
 可用于告警脚本判断（例如 CI / cron 的 `|| notify`）。
 
