@@ -6,7 +6,9 @@
 // - run 详情的逐资产明细由服务端归一（assetResults），这里只做展示；
 // - admin 与 member 看到同样的只读记录；缺失值显示「—」，不补 0。
 
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
+import { Link } from 'react-router';
+import { ROUTES } from '../../constants/routes';
 import { EmptyState, ErrorState, LoadingState } from '../DataState';
 import { colors } from '../../constants/design-tokens';
 import { DataTable, TablePager } from '../DataTable';
@@ -111,8 +113,16 @@ function StatusBadge({ view, testid, status }) {
 
 function missingRangesText(row) {
   if (!Array.isArray(row.missingRanges) || row.missingRanges.length === 0) return null;
-  const text = row.missingRanges.map((range) => rangeText(range.from, range.to)).join('、');
-  return row.missingRangesTruncated ? `${text} 等（已截断）` : text;
+  // 有代码时缺口可点击进入历史价格页，预填区间首日供手工补录（#141）。
+  const items = row.missingRanges.map((range, index) => (
+    <Fragment key={`${range.from}-${range.to}`}>
+      {index > 0 && '、'}
+      {row.symbol
+        ? <Link className="underline" to={ROUTES.PRICE_HISTORY(row.symbol, range.from)}>{rangeText(range.from, range.to)}</Link>
+        : rangeText(range.from, range.to)}
+    </Fragment>
+  ));
+  return <>{items}{row.missingRangesTruncated ? ' 等（已截断）' : null}</>;
 }
 
 function RecordDetail({ runId }) {
