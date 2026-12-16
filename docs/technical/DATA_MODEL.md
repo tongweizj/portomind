@@ -184,6 +184,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `source` | String，enum `MANUAL`/`HISTORY`/`DAILY`，可缺省（= 来源不明的旧记录） |
 | `locked` | Boolean，可缺省。锁定后自动写入不得改动 |
 | `updatedAt` / `updatedBy` | 最后写入时间；手工写入的操作人 `{id, username}` |
+| `corrections` | 可缺省。手工改写已有记录时追加 `{previousPrice, previousSource, at, by}`（原价、原来源、修改时间、操作者） |
 
 - 索引：`{symbol: 1, timestamp: 1}` **unique**；`{timestamp: -1, symbol: 1}`（按日取全市场）。
 - `timestamp` 是 **UTC Date**。**业务日** = 价格时刻在资产市场当地的日期；新记录的桶 = 该日期在 `MARKET_TIMEZONE` 的零点。旧记录可能是任意时刻或落在前一日桶，写入时按 `MARKET_TIMEZONE` 日区间识别并就地更新，不搬移。

@@ -15,13 +15,19 @@ import { colors } from '../../constants/design-tokens';
 import { DataTable, TablePager } from '../../components/DataTable';
 import { Card, Input } from '../../components/ui';
 import HistoryRefetchPanel from './HistoryRefetchPanel';
+import { useAuth } from '../../components/auth/authContext';
+import ManualPricePanel from './ManualPricePanel';
+import { manualPriceColumns } from './manualPriceColumns';
 
 export default function History() {
   const { symbol } = useParams();
   const [searchParams] = useSearchParams();
   const today = new Date();
-  const requestedYear = Number(searchParams.get('year'));
-  const requestedMonth = searchParams.get('month');
+  const { isAdmin } = useAuth();
+  // ?date=YYYY-MM-DD（覆盖缺口入口）：预填补录日期并定位到该月。
+  const requestedDate = /^\d{4}-\d{2}-\d{2}$/.test(searchParams.get('date') || '') ? searchParams.get('date') : '';
+  const requestedYear = Number(requestedDate.slice(0, 4) || searchParams.get('year'));
+  const requestedMonth = requestedDate.slice(5, 7) || searchParams.get('month');
   const [year, setYear] = useState(
     Number.isInteger(requestedYear) && requestedYear > 0 ? requestedYear : today.getFullYear()
   );
@@ -35,7 +41,15 @@ export default function History() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [correcting, setCorrecting] = useState(null);
   const reload = useCallback(() => setReloadKey(key => key + 1), []);
+
+  const showDate = (date) => {
+    setYear(Number(date.slice(0, 4)));
+    setMonth(date.slice(5, 7));
+    setPage(1);
+    setReloadKey(key => key + 1);
+  };
 
   // Fetch history whenever filters change
   useEffect(() => {
@@ -88,6 +102,17 @@ export default function History() {
         </label>
       </div>
 
+      {isAdmin && (
+        <ManualPricePanel
+          key={symbol}
+          symbol={symbol}
+          initialDate={requestedDate}
+          correcting={correcting}
+          onCancelCorrect={() => setCorrecting(null)}
+          onChanged={showDate}
+        />
+      )}
+
       {/* Loading / Error */}
       {loading && <p className="text-gray-500">加载中…</p>}
       {error && <p className="text-red-500">{error}</p>}
@@ -116,6 +141,7 @@ export default function History() {
             columns={[
               { key: 'date', title: '日期', nowrap: true },
               { key: 'price', title: '价格', align: 'right' },
+              ...manualPriceColumns({ onCorrect: isAdmin ? setCorrecting : undefined }),
             ]}
             rows={data}
             rowKey="timestamp"

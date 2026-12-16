@@ -46,6 +46,8 @@ export const ROUTES = Object.freeze({
   ACCOUNT_USERS: ROUTE_PATTERNS.ACCOUNT_USERS,
   FAMILY_OVERVIEW: ROUTE_PATTERNS.FAMILY_OVERVIEW,
   TRADING_CALENDAR: ROUTE_PATTERNS.TRADING_CALENDAR,
+  // date（YYYY-MM-DD）预填补录业务日（#141）
+  PRICE_HISTORY: (symbol, date) => `/prices/${encodeURIComponent(symbol)}/history${date ? `?date=${date}` : ''}`,
   PORTFOLIO_LIST: ROUTE_PATTERNS.PORTFOLIO_LIST,
   PORTFOLIO_NEW: ROUTE_PATTERNS.PORTFOLIO_NEW,
   // 「全部交易」：全部券商账户的流水（只读）

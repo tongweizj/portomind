@@ -95,6 +95,7 @@ test('差异列出日期、旧值与新值；采用抓取价后按自动价参�
   assert.equal(resolved.status, 200);
   const price = await stored();
   assert.deepEqual([price.price, price.source, price.locked, price.updatedBy.username], [10, 'HISTORY', false, 'admin']);
+  assert.deepEqual(price.corrections.map(c => [c.previousPrice, c.by.username]), [[7, 'admin']]);
   assert.equal((await PriceDifference.findById(difference._id).lean()).status, 'ACCEPTED');
   assert.equal((await call('GET', '/api/price-differences?symbol=TEST.US')).body.data.length, 0);
   assert.equal((await history(10)).unchanged, 1);

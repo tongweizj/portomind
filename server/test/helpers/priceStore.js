@@ -25,7 +25,10 @@ const query = compute => ({
     return this;
   },
   select() { return this; },
-  lean: async () => compute()
+  skip(count) { return query(() => compute().slice(count)); },
+  limit(count) { return query(() => compute().slice(0, count)); },
+  lean: async () => compute(),
+  then(resolve, reject) { return Promise.resolve(compute()).then(resolve, reject); }
 });
 
 /** 安装替身（随测试结束自动还原）。返回 { prices, differences, seed }。 */
@@ -46,10 +49,12 @@ function stubPriceStore(t) {
   const patch = (row, update) => {
     if (!row) return null;
     Object.assign(row, update.$set || update);
+    for (const [key, value] of Object.entries(update.$push || {})) row[key] = [...(row[key] || []), value];
     return { ...row };
   };
 
   t.mock.method(Price, 'find', filter => query(() => copies(filter)));
+  t.mock.method(Price, 'countDocuments', async filter => copies(filter).length);
   t.mock.method(Price, 'findOne', filter => {
     const single = { sort: () => single, lean: async () => copies(filter).sort((a, b) => b.timestamp - a.timestamp)[0] || null };
     return single;
