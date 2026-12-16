@@ -4,7 +4,7 @@ const { ASSET_MARKETS } = require('../constants/asset.constants');
 const { marketFromSuffix, normalizeSymbol, toStorageSymbol } = require('../utils/symbol');
 const { dateBounds, monthBounds, todayString } = require('../utils/marketTime');
 const { PRICE_SOURCES } = require('../constants/price.constants');
-const { writePrice, priceBusinessDay, findDayRows } = require('./priceStorage.service');
+const { writePrice, priceBusinessDay, findDayRows, correctionOf } = require('./priceStorage.service');
 
 function pagedFind(query, { page, pageSize, sort = { timestamp: -1, symbol: 1 } }) {
   return Promise.all([
@@ -139,16 +139,27 @@ async function updatePrice(id, data, { operator } = {}) {
     }
   }
 
-  return Price.findByIdAndUpdate(id, {
+  const changes = {
     ...update,
     source: PRICE_SOURCES.MANUAL,
     updatedAt: new Date(),
     ...(operator ? { updatedBy: { id: operator.id, username: operator.username } } : {})
-  }, {
-    new: true,
-    runValidators: true,
-    context: 'query'
-  });
+  };
+  const options = { new: true, runValidators: true, context: 'query' };
+  if (changes.price === undefined) return Price.findByIdAndUpdate(id, changes, options);
+
+  // 改价时同步追加更正审计；条件更新保证记下的原价就是被改掉的那个。
+  const previous = await Price.findById(id).select('price source').lean();
+  if (!previous) return null;
+  const saved = await Price.findOneAndUpdate(
+    { _id: id, price: previous.price },
+    { $set: changes, $push: { corrections: correctionOf(previous, changes) } },
+    options
+  );
+  if (!saved) {
+    throw Object.assign(new Error('价格已被其他写入更新，请刷新后重试'), { status: 409, code: 'PRICE_CHANGED' });
+  }
+  return saved;
 }
 const deletePrice = id => Price.findByIdAndDelete(id);
 
