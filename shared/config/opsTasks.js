@@ -43,6 +43,12 @@ const OPS_TASK_CONFIG = Object.freeze({
     lockKeyPrefix: 'ops:asset-backfill:',
     staleAfterMs: envMs('OPS_BACKFILL_STALE_MS', DEFAULT_STALE_MS)
   }),
+  // #142 全历史重抓：与区间补采共用单资产锁键，两者互斥。
+  assetRefetch: Object.freeze({
+    taskName: 'asset-history-refetch',
+    lockKeyPrefix: 'ops:asset-backfill:',
+    staleAfterMs: envMs('OPS_BACKFILL_STALE_MS', DEFAULT_STALE_MS)
+  }),
   assetBackfillBatch: Object.freeze({
     taskName: 'asset-history-backfill-batch',
     lockKey: 'ops:asset-backfill-batch',
