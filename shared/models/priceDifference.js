@@ -13,7 +13,10 @@ const PriceDifferenceSchema = new mongoose.Schema({
   incomingCurrency: String,
   incomingSource: { type: String, required: true },
   reason: { type: String, required: true },
-  status: { type: String, enum: ['PENDING', 'ACCEPTED', 'DISMISSED'], default: 'PENDING' }
+  // ACCEPTED=采用抓取价；DISMISSED=保留并锁定旧价（#142）。
+  status: { type: String, enum: ['PENDING', 'ACCEPTED', 'DISMISSED'], default: 'PENDING' },
+  resolvedBy: { type: { id: String, username: String }, _id: false },
+  resolvedAt: Date
 }, { versionKey: false, timestamps: true });
 
 PriceDifferenceSchema.index(
