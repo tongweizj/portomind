@@ -10,6 +10,7 @@ import { colors } from '../../constants/design-tokens';
 
 const STATUS_LABELS = { OPEN: '交易日', CLOSED: '休市', PENDING: '待核对' };
 const STATUS_TONES = { OPEN: 'success', CLOSED: 'gray', PENDING: 'warning' };
+const EARLIEST_YEAR_FALLBACK = 1980; // 仅首载失败时兜底；正常以服务端 earliestYear 为准
 const CURRENCY_LABELS = { USD: '美元', CAD: '加元', HKD: '港币' };
 
 function StatusChip({ status, prefix }) {
@@ -45,12 +46,14 @@ export default function TradingCalendar() {
   const [year, setYear] = useState('');
   const [month, setMonth] = useState('');
   const filtered = Boolean(year && month);
-  const { data, isLoading, isError, error } = useTradingCalendar({ year, month });
+  const { data, isLoading, isError, error, refetch } = useTradingCalendar({ year, month });
 
   // 可选年月的边界来自服务端（today / earliestYear），客户端只做枚举
-  const todayYear = data ? Number(data.today.slice(0, 4)) : null;
-  const todayMonth = data ? Number(data.today.slice(5, 7)) : null;
-  const years = data ? Array.from({ length: todayYear - data.earliestYear + 1 }, (_, i) => todayYear - i) : [];
+  // 首载失败时无 today：年份用本机当年兜底，保证选择器仍可操作（重试成功后以服务端为准）
+  const todayYear = data ? Number(data.today.slice(0, 4)) : new Date().getFullYear();
+  const todayMonth = data ? Number(data.today.slice(5, 7)) : 12;
+  const earliestYear = data ? data.earliestYear : EARLIEST_YEAR_FALLBACK;
+  const years = Array.from({ length: todayYear - earliestYear + 1 }, (_, i) => todayYear - i);
   const months = Array.from({ length: Number(year) === todayYear ? todayMonth : 12 }, (_, i) => i + 1);
 
   const onYear = (value) => {
@@ -79,7 +82,7 @@ export default function TradingCalendar() {
   const extra = (
     <div className="flex items-center gap-2">
       <label htmlFor="calendar-year" style={{ fontSize: 13, color: colors.textSecondary }}>年份</label>
-      <Select id="calendar-year" size="sm" value={year} onChange={e => onYear(e.target.value)} disabled={!data}>
+      <Select id="calendar-year" size="sm" value={year} onChange={e => onYear(e.target.value)}>
         <option value="">选择年份</option>
         {years.map(y => <option key={y} value={y}>{y} 年</option>)}
       </Select>
@@ -102,7 +105,12 @@ export default function TradingCalendar() {
         aria-live="polite"
       >
         {isLoading && <LoadingState />}
-        {isError && <ErrorState>{getApiErrorMessage(error, '交易日历加载失败，请稍后重试')}</ErrorState>}
+        {isError && (
+          <div className="flex items-center gap-3">
+            <ErrorState>{getApiErrorMessage(error, '交易日历加载失败，请稍后重试')}</ErrorState>
+            <Button size="sm" onClick={() => refetch()}>重试</Button>
+          </div>
+        )}
         {data && (
           <DataTable
             variant="plain"
