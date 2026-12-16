@@ -89,14 +89,23 @@ function decide(rows, data, { assetCurrency }) {
   return overwriteEnabled() ? { outcome: 'updated' } : retained(REASONS.OVERWRITE_DISABLED);
 }
 
+function correctionOf(row, data) {
+  return {
+    previousPrice: row.price,
+    previousSource: row.source ?? null,
+    at: data.updatedAt,
+    ...(data.updatedBy ? { by: data.updatedBy } : {})
+  };
+}
+
 // 条件更新：只在记录仍是读到的那一版时生效，否则返回 null 让调用方重读。
-function updateRow(row, changes) {
+function updateRow(row, changes, correction) {
   return Price.findOneAndUpdate({
     _id: row._id,
     price: row.price,
     source: row.source ?? { $exists: false },
     locked: row.locked ? true : { $ne: true }
-  }, { $set: changes }, { new: true, runValidators: true });
+  }, { $set: changes, ...(correction ? { $push: { corrections: correction } } : {}) }, { new: true, runValidators: true });
 }
 
 async function recordDifference(current, data, businessDay, reason) {
@@ -188,7 +197,8 @@ async function writePrice(input, context = {}) {
     try {
       // 就地更新保留旧记录自身的时间戳桶；新记录写入规范桶。
       const { timestamp, symbol, ...changes } = data;
-      saved = current ? await updateRow(current, changes) : await Price.create(data);
+      const correction = current && source === PRICE_SOURCES.MANUAL ? correctionOf(current, data) : null;
+      saved = current ? await updateRow(current, changes, correction) : await Price.create(data);
     } catch (error) {
       if (error.code !== 11000) throw error;
       continue;
@@ -271,7 +281,8 @@ async function resolveDifference(id, { action, expectedPrice, operator }) {
       price: difference.incomingPrice, source: difference.incomingSource, locked: false,
       ...(difference.incomingCurrency ? { currency: difference.incomingCurrency } : {}), ...audit
     };
-    const saved = current ? await updateRow(current, data) : await Price.create({
+    // 改写已有价与手工更正一样留审计（#141）。
+    const saved = current ? await updateRow(current, data, correctionOf(current, data)) : await Price.create({
       ...data, symbol: difference.symbol, market: difference.market,
       timestamp: dateBounds(difference.businessDay).start
     });
@@ -288,4 +299,4 @@ async function resolveDifference(id, { action, expectedPrice, operator }) {
   return { id: String(difference._id), status };
 }
 
-module.exports = { listPendingDifferences, resolveDifference, writePrice, saveLatest, saveHistory, normalizeDailyRecord, priceBusinessDay, findDayRows };
+module.exports = { listPendingDifferences, resolveDifference, writePrice, saveLatest, saveHistory, normalizeDailyRecord, priceBusinessDay, findDayRows, correctionOf };
