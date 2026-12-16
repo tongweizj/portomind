@@ -12,6 +12,7 @@ const RECORD_TASK_NAMES = Object.freeze([
   OPS_TASK_CONFIG.priceSync.taskName,
   OPS_TASK_CONFIG.assetBackfill.taskName,
   OPS_TASK_CONFIG.assetBackfillBatch.taskName,
+  OPS_TASK_CONFIG.assetRefetch.taskName,
   OPS_TASK_CONFIG.priceIntegrity.taskName
 ]);
 
@@ -267,6 +268,14 @@ const ASSET_RESULT_BUILDERS = Object.freeze({
       reason: failures[0]?.category ?? null,
       message: joinMessages(failures.map((failure) => failure.message).filter(Boolean)),
       missingCount: finiteOr(doc.result.missingAfterCount, null)
+    })];
+  },
+  [OPS_TASK_CONFIG.assetRefetch.taskName]: (doc) => {
+    const failures = failuresOf(doc);
+    return [assetRow(doc.result, {
+      status: RUN_STATUS[doc.status] || 'unknown',
+      reason: failures[0]?.category ?? null,
+      message: joinMessages(failures.map((failure) => failure.message).filter(Boolean))
     })];
   },
   [OPS_TASK_CONFIG.assetBackfillBatch.taskName]: (doc) => entriesOf(doc.result).map((entry) => assetRow(entry, {

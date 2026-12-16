@@ -33,6 +33,7 @@ const Asset = require('@portomind/shared/models/asset');
 | **Transaction** | 交易流水（唯一事实来源） | 无（账户、组合各两条复合查询索引） | [PL-1](../product/lines/PL-1-ledger.md) |
 | **Price** | 标的日价格 | `{symbol, timestamp}` | [PL-2](../product/lines/PL-2-market-data.md) |
 | **PriceDifference** | 待管理员处理的价格差异（#140） | `{symbol, businessDay}`（仅 `PENDING` 部分唯一） | PL-2 市场数据 |
+| **HistoryRefetchJob** | 单资产全历史重抓待办与分段检查点（#142） | `activeKey`（仅活动任务部分唯一） | PL-2 市场数据 |
 | **Valuation** | 指数估值分位 | `{indexCode, metric, date}` | [PL-2](../product/lines/PL-2-market-data.md) |
 | **Portfolio** | 组合（记账单元 + 目标配置） | 无 | [PL-3](../product/lines/PL-3-portfolio.md) |
 | **RebalanceRecord** | 再平衡建议与执行记录 | 无 | [PL-4](../product/lines/PL-4-rebalancing.md) |
@@ -202,7 +203,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 - 开关 `PRICE_OVERWRITE_ENABLED`（默认 `false`）关闭时，历史价与已存自动价不同则保留并记差异。
 - 尚未收盘当日的历史行情按 `DAILY` 对待。自动来值币种与资产原币种不符时不写入（含空白日期）。行情源未返回的日期不改动。
 - 自动写入以读到的价格、来源、锁定状态做条件更新，冲突则重读后重新判定。
-- 差异记录 `PriceDifference`（`shared/models/priceDifference.js`）：每个 `{symbol, businessDay}` 至多一条 `PENDING`，含新旧价、来源与原因。
+- 差异记录 `PriceDifference`（`shared/models/priceDifference.js`）：每个 `{symbol, businessDay}` 至多一条 `PENDING`，含新旧价、来源与原因；管理员处理后为 `ACCEPTED`（采用来价）或 `DISMISSED`（保留并锁定旧价），记 `resolvedBy` / `resolvedAt`。
 - 已保存的估值快照不随价格更新重算。
 - **启用覆盖前**：在数据副本上运行 `server/scripts/inventory-prices.cjs`（只读，列出同日冲突、旧时间戳、休市日记录、旧代码写法）。归并策略为不物理合并、以最新一条为有效价格；在副本上确认后再设开关。
 
@@ -499,6 +500,18 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 - `INDEX_QUOTE`：回填脚本默认按代表指数日线推断（有收盘价为交易日；首末行情之间无行情为休市，相邻行情间隔超过 21 天视为资料缺口），**不是交易所公告**。沪 上证指数、深 深证成指（东方财富）；港 恒生、美 标普 500、加 S&P/TSX（Yahoo）。优先级：公告 > 启用日 > 指数行情 > 常规规则；`--no-index` 关闭。日常任务 `market-day-sync` 用同一来源，每次扫描回看窗口（31 天）：行情未覆盖的工作日留待下次（假日在下一交易日行情出现后记休市），周末直接记休市；沪深在东方财富失败时改用 Yahoo（仅日常任务），仍失败的市场本轮跳过。
 - 历史汇率：`npm run backfill:fx-rates --workspace cron-worker`（默认 1981-01-01 起，美联储 H.10；缺项自 2017-03-01 起按缺失区段查询 Valet），仅缺失时插入；`--json` 输出按币种的缺口报告（NO_SOURCE / NO_QUOTE / SOURCE_FAILED）。
 - 读取入口 `shared/services/marketCalendar.service.js`（`listMarketDays` / `getMarketDay`）；回填 `npm run backfill:market-days --workspace cron-worker`；日常任务 `market-day-sync`。
+
+### 4.19 HistoryRefetchJob（`shared/models/historyRefetchJob.js`，#142）
+
+| 字段 | 定义 |
+|---|---|
+| `assetId` / `symbol` / `market` | 资产与其存储代码、市场；执行时不一致则任务 `FAILED` |
+| `origin` / `requestedBy` | `MANUAL` / `AUTO` / `BATCH` 与提交人 |
+| `status` / `activeKey` | `QUEUED` / `RUNNING` / `SUCCEEDED` / `PARTIAL` / `FAILED`；`activeKey=assetId` 仅活动期间存在 |
+| `from` / `to` / `startVerified` | 请求区间（市场当地业务日）与起点是否来自上市日期 |
+| `segments[]` | 检查点：`from,to,status(PENDING/DONE/NO_DATA/FAILED),attempts,returned,inserted,updated,unchanged,retained,reasons,error` |
+| `nextAttemptAt` / `leaseOwner` / `leaseExpiresAt` / `claimCount` | 领取与租约；租约过期可被重新领取 |
+| `runId` / `coverage` / `error` / `finishedAt` | 最近一次执行的 TaskRun、覆盖结果、任务级错误 |
 
 ## 5. 已知契约缺口（改之前先读这一节）
 

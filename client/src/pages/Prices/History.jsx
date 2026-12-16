@@ -1,5 +1,5 @@
 // client/src/pages/Prices/History.jsx
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { getPriceHistory } from '../../services/price.service';
 import { getApiErrorMessage } from '../../services/api.client';
@@ -14,6 +14,7 @@ import {
 import { colors } from '../../constants/design-tokens';
 import { DataTable, TablePager } from '../../components/DataTable';
 import { Card, Input } from '../../components/ui';
+import HistoryRefetchPanel from './HistoryRefetchPanel';
 
 export default function History() {
   const { symbol } = useParams();
@@ -33,6 +34,8 @@ export default function History() {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+  const reload = useCallback(() => setReloadKey(key => key + 1), []);
 
   // Fetch history whenever filters change
   useEffect(() => {
@@ -59,13 +62,14 @@ export default function History() {
       }
     }
     fetchHistory();
-  }, [symbol, year, month, page, pageSize]);
+  }, [symbol, year, month, page, pageSize, reloadKey]);
 
   const totalPages = Math.max(Math.ceil(total / pageSize), 1);
   const chartData = useMemo(() => [...data].reverse(), [data]);
 
   return (
     <div className="space-y-6">
+      <HistoryRefetchPanel symbol={symbol} onPricesChanged={reload} />
 
       {/* Filters */}
       <div className="flex items-center space-x-4">
