@@ -120,3 +120,16 @@ test('币种不符的来价不可采用；非法动作 400', { skip }, async () 
   const bad = await call('POST', `/api/price-differences/${difference._id}/resolve`, { action: 'X', expectedPrice: 7 });
   assert.equal(bad.status, 400);
 });
+
+test('新增启用资产返回排队任务号，停用资产不返回；响应可据此提示任务入口（#143）', { skip }, async () => {
+  const body = { symbol: 'NEW', name: 'N', market: 'US', currency: 'USD', type: 'stock' };
+  const created = await call('POST', '/api/assets', body);
+  assert.equal(created.status, 201);
+  assert.equal(created.body.data.historyTask.state, 'QUEUED');
+  const located = await call('GET', `/api/history-refetch?assetId=${created.body.data._id}`);
+  assert.equal(located.body.data.job.jobId, created.body.data.historyTask.jobId);
+  assert.equal(located.body.data.job.origin, 'AUTO');
+
+  const inactive = await call('POST', '/api/assets', { ...body, symbol: 'OFF', active: false });
+  assert.equal(inactive.body.data.historyTask, undefined);
+});
