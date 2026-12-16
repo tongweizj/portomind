@@ -10,6 +10,8 @@ const { getAssetById } = require('./asset.service');
 const { isMarketOpenOn, lastOpenDayBefore, marketTimezone } = require('./marketDay.service');
 const { marketLocalDate } = require('./priceCoverage.service');
 const { resolveFetcher } = require('./priceFetch.service');
+const { evaluateHistoryCoverage } = require('./historyCoverage.service');
+const { taskLogger } = require('../config/logger');
 
 function refetchError(message, status, code) {
   return Object.assign(new Error(message), { status, statusCode: status, code });
@@ -135,15 +137,34 @@ async function enqueueHistoryRefetch({
   return { created: false, job: serializeJob(await findActive(id)) };
 }
 
+// 已结束任务的覆盖结果按库内现状（价格、差异、开休市记录）重新评估，不回写任务：
+// 任务内保留结束当时的结果。评估失败时返回该结果。
+async function presentJob(job, now = new Date()) {
+  const view = serializeJob(job);
+  if (!view?.coverage || !job.finishedAt || job.activeKey) return view;
+  try {
+    const asset = await getAssetById(job.assetId);
+    if (asset) {
+      view.coverage = await evaluateHistoryCoverage({
+        asset, from: job.from, to: job.to, startVerified: job.startVerified, now,
+        failedRanges: view.failedRanges
+      });
+    }
+  } catch (error) {
+    taskLogger.warn('HISTORY_COVERAGE_REEVALUATE_FAILED', { jobId: view.jobId, message: error.message });
+  }
+  return view;
+}
+
 async function getHistoryRefetchJob(jobId) {
   if (!mongoose.isValidObjectId(jobId)) return null;
-  return serializeJob(await HistoryRefetchJob.findById(jobId).lean());
+  return presentJob(await HistoryRefetchJob.findById(jobId).lean());
 }
 
 /** 页面刷新后按资产重新定位：活动任务优先，否则最近一次。 */
 async function findHistoryRefetchJobByAsset(assetId) {
   const id = String(assetId);
-  return serializeJob(await findActive(id)
+  return presentJob(await findActive(id)
     || await HistoryRefetchJob.findOne({ assetId: id }).sort({ createdAt: -1, _id: -1 }).lean());
 }
 
