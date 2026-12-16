@@ -35,6 +35,24 @@ async function getMarketDay(market, dateStr, options = {}) {
   return { market: key, date: dateStr, persisted: false, ...resolved };
 }
 
+/** [from, to] 逐个自然日的状态（口径同 getMarketDay），一次读库。返回按日期升序的数组。 */
+async function resolveMarketDays(market, from, to, options = {}) {
+  const key = calendarMarketOf(market);
+  const rows = await listMarketDays({ markets: [key], from, to, store: options.store });
+  const stored = new Map(rows.map(row => [row.date, row]));
+  const days = [];
+  for (let time = Date.parse(`${from}T00:00:00Z`); time <= Date.parse(`${to}T00:00:00Z`); time += 86400000) {
+    const date = new Date(time).toISOString().slice(0, 10);
+    const row = stored.get(date);
+    if (row) { days.push(row); continue; }
+    const resolved = resolveMarketDay(key, date, { announcements: options.announcements });
+    days.push(resolved.kind === 'PENDING'
+      ? { market: key, date, status: null, pending: true, reason: resolved.reason }
+      : { market: key, date, ...resolved });
+  }
+  return days;
+}
+
 // options.cache（Map）：一次运行（如一次 dailySync）内按 (入库市场键, 日期) 缓存结果，
 // 避免逐资产重复查库，同一待核对回退也只记一次 warn。缓存的是 promise，并发安全。
 function isMarketOpenForCollection(market, dateStr, options = {}) {
@@ -72,4 +90,4 @@ async function setManualMarketDay({ market, date, status, reason = 'MANUAL', not
   return record;
 }
 
-module.exports = { calendarMarketOf, listMarketDays, getMarketDay, isMarketOpenForCollection, setManualMarketDay };
+module.exports = { calendarMarketOf, listMarketDays, getMarketDay, resolveMarketDays, isMarketOpenForCollection, setManualMarketDay };
