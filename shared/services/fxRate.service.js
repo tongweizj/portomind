@@ -178,8 +178,14 @@ async function getRateAsOf(currency, instant = new Date()) {
   return picked ? present(picked) : null;
 }
 
+// 历史回填后全表有数万条：先只读近期，任一币种近期没有可信报价时才读全表。
+const RECENT_LOOKBACK_DAYS = 60;
+
 async function latestDocsByCurrency(now) {
-  const docs = await FxRate.find({ date: { $lte: now } }).lean();
+  const since = new Date(new Date(now).getTime() - RECENT_LOOKBACK_DAYS * 86400000);
+  let docs = await FxRate.find({ date: { $gte: since, $lte: now } }).lean();
+  const covered = new Set(docs.filter(doc => basisOf(doc) === FX_DATE_BASIS.QUOTE).map(doc => doc.currency));
+  if (covered.size < SUPPORTED_CURRENCIES.length) docs = await FxRate.find({ date: { $lte: now } }).lean();
   const grouped = new Map();
   for (const doc of docs) {
     if (!grouped.has(doc.currency)) grouped.set(doc.currency, []);
@@ -338,6 +344,7 @@ module.exports = {
   getRateAsOf,
   getLatestRates,
   getLatestRateDocs,
+  convertValetDay,
   collectValetRange,
   collectErApiBackup,
   collectDailyRates,
