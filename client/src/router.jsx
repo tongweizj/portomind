@@ -31,6 +31,7 @@ import List from './pages/Portfolio/List';
 import PortfolioForm from './pages/Portfolio/PortfolioForm';
 import History from './pages/Prices/History';
 import Today from './pages/Prices/Today';
+import TradingCalendar from './pages/Prices/TradingCalendar';
 import ImportTransactions from './pages/Transaction/ImportTransactions';
 import RetiredPortfolioTransaction from './pages/Transaction/RetiredPortfolioTransaction';
 import TransactionList from './pages/Transaction/TransactionList';
@@ -83,6 +84,7 @@ export default function AppRouter() {
               <Route path={ROUTE_PATTERNS.ASSET_DETAIL} element={<AssetDetail />} />
 
               <Route path="/prices" element={<Today />} />
+              <Route path={ROUTE_PATTERNS.TRADING_CALENDAR} element={<TradingCalendar />} />
               <Route path="/prices/:symbol/history" element={<History />} />
 
               <Route path={ROUTE_PATTERNS.PORTFOLIO_LIST} element={<List />} />
