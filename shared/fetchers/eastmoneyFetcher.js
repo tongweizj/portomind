@@ -107,7 +107,7 @@ async function fetchHistory(symbol, from, to, http = axios) {
         fields1: 'f1,f2,f3,f4,f5,f6',
         fields2: 'f51,f52,f53,f54,f55,f56,f57',
         klt: 101,
-        fqt: 1,
+        fqt: 0, // 不复权：存交易当日实际收盘价（#140）
         beg: dayjs(from).format('YYYYMMDD'),
         end: dayjs(to).format('YYYYMMDD')
       },
@@ -130,7 +130,7 @@ async function fetchHistory(symbol, from, to, http = axios) {
         const date = parts[0];
         const close = Number(parts[2]);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(close)) return null;
-        return { symbol, price: close, timestamp: new Date(`${date}T12:00:00.000Z`) };
+        return { symbol, price: close, currency: 'CNY', timestamp: new Date(`${date}T12:00:00.000Z`) };
       })
       .filter(Boolean);
   });

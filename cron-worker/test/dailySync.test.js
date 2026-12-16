@@ -325,3 +325,19 @@ test('日历无该日记录（待核对）时回退既有规则，采集不因�
   }, { trigger: 'MANUAL', now: new Date('1999-03-01T17:00:00Z') });
   assert.equal(summary.successCount, 1);
 });
+
+test('#140：日常同步按资产原币种校验，已存价格被保护时在资产结果中报告原因', async () => {
+  const contexts = [];
+  const summary = await syncActiveAssetPrices({
+    getActiveAssets: async () => [{ symbol: 'VOO.US', market: 'US', currency: 'USD' }],
+    isMarketOpenOn: () => true,
+    fetchLatest: async asset => ({ ...asset, price: 1, timestamp: new Date('2026-11-13T21:00:00Z') }),
+    saveLatest: async (data, context) => {
+      contexts.push(context.assetCurrency);
+      return { outcome: 'retained', reason: 'MANUAL_PROTECTED' };
+    }
+  });
+  assert.deepEqual(contexts, ['USD']);
+  assert.equal(summary.successCount, 1);
+  assert.equal(summary.assets[0].priceRetainedReason, 'MANUAL_PROTECTED');
+});
