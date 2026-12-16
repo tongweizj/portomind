@@ -31,6 +31,33 @@ function coverageKey(config) {
   return config.staticTable || config.rule;
 }
 
+// 相邻两笔行情相隔超过该天数视为数据断档（A 股早年春节连休可达 16～19 天），不据此推断休市。
+const MAX_INDEX_GAP_DAYS = 21;
+
+function indexGapDays(indexData, dateStr) {
+  if (!indexData.sorted) indexData.sorted = [...indexData.dates].sort();
+  const list = indexData.sorted;
+  let low = 0;
+  let high = list.length - 1;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (list[mid] < dateStr) low = mid + 1; else high = mid;
+  }
+  return (Date.parse(list[low]) - Date.parse(list[low - 1])) / 86400000;
+}
+
+// 指数行情推断（#129 补充，经 Human 确认）：有行情 = 交易日；覆盖区间内无行情 = 休市。区间外返回 null。
+function resolveFromIndex(indexData, dateStr) {
+  if (!indexData || dateStr < indexData.first || dateStr > indexData.last) return null;
+  const base = {
+    kind: 'CONFIRMED', source: 'INDEX_QUOTE', sourceRef: indexData.ref,
+    coverage: { from: indexData.first, to: indexData.last }
+  };
+  if (indexData.dates.has(dateStr)) return { ...base, status: 'OPEN', reason: 'REGULAR' };
+  if (indexGapDays(indexData, dateStr) > MAX_INDEX_GAP_DAYS) return { kind: 'PENDING', reason: 'INDEX_GAP' };
+  return { ...base, status: 'CLOSED', reason: isWeekendDate(dateStr) ? 'WEEKEND' : 'HOLIDAY' };
+}
+
 function resolveMarketDay(market, dateStr, options = {}) {
   const config = CALENDAR_MARKETS[market];
   if (!config) throw new Error(`Unsupported market: ${market}`);
@@ -51,6 +78,16 @@ function resolveMarketDay(market, dateStr, options = {}) {
       sourceRef: `${config.exchange} 正式开业日 ${config.launchDate}`,
       coverage: { to: config.launchDate }
     };
+  }
+
+  const quoted = resolveFromIndex(options.indexData, dateStr);
+  if (quoted) return quoted;
+  // 日常任务（indexOnly）：行情尚未覆盖到的日期不套节假日规则（插入后无法改正）；只有周末可直接记休市。
+  if (options.indexData && options.indexData.indexOnly) {
+    if (dateStr > options.indexData.last && isWeekendDate(dateStr)) {
+      return { kind: 'CONFIRMED', status: 'CLOSED', reason: 'WEEKEND', source: 'RULE', sourceRef: '周末', coverage: { from: dateStr, to: dateStr } };
+    }
+    return { kind: 'PENDING', reason: 'AWAITING_QUOTE' };
   }
 
   const ranges = RULE_COVERAGE[coverageKey(config)] || [];

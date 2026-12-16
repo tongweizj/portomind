@@ -7,9 +7,10 @@ const { createMemoryStore } = require('./helpers/memoryMarketDayStore');
 
 test('parseArgs：市场、区间、批粒度、中断批数、dry-run', () => {
   assert.deepEqual(parseArgs(['--markets', 'CN-SH,US', '--from', '1990-12-01', '--to', '1990-12-31', '--batch', 'year', '--max-batches', '2', '--dry-run']), {
-    markets: ['CN-SH', 'US'], from: '1990-12-01', to: '1990-12-31', batch: 'year', maxBatches: 2, dryRun: true
+    markets: ['CN-SH', 'US'], from: '1990-12-01', to: '1990-12-31', batch: 'year', maxBatches: 2, dryRun: true, useIndex: true
   });
-  assert.deepEqual(parseArgs([]), { markets: undefined, from: undefined, to: undefined, batch: 'month', maxBatches: undefined, dryRun: false });
+  assert.deepEqual(parseArgs([]), { markets: undefined, from: undefined, to: undefined, batch: 'month', maxBatches: undefined, dryRun: false, useIndex: true });
+  assert.equal(parseArgs(['--no-index']).useIndex, false);
 });
 
 test('parseArgs：非法日期、市场或批粒度报错', () => {
