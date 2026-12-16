@@ -10,28 +10,29 @@ const {
   enqueueHistoryRefetch, retryFailedHistoryRefetch, sumCounts
 } = require('../services/historyRefetch.service');
 const { runNextHistoryRefetch } = require('./assetHistoryRefetch');
+const { JOB_STATUS, SEGMENT_STATUS, BATCH_ITEM_STATUS: ITEM } = require('../constants/historyRefetch.constants');
 
 const TASK = OPS_TASK_CONFIG.assetRefetchBatch;
-const OPEN = new Set(['pending', 'running']);
+const OPEN = new Set([ITEM.PENDING, ITEM.RUNNING]);
 const SKIP_CATEGORIES = Object.freeze({ ASSET_NOT_FOUND: 'ASSET_DELETED', ASSET_INACTIVE: 'ASSET_INACTIVE' });
 
-const skipped = (item, reason, message) => ({ ...item, status: 'skipped', reason, message });
+const skipped = (item, reason, message) => ({ ...item, status: ITEM.SKIPPED, reason, message });
 
 /** 已结束任务 → 批次逐资产结果；任务仍活动时返回 null。 */
 function outcomeOf(item, job) {
-  if (!job) return { ...item, status: 'failed', reason: 'JOB_NOT_FOUND', message: '单资产任务记录不存在' };
-  if (job.status === 'QUEUED' || job.status === 'RUNNING') return null;
+  if (!job) return { ...item, status: ITEM.FAILED, reason: 'JOB_NOT_FOUND', message: '单资产任务记录不存在' };
+  if (job.status === JOB_STATUS.QUEUED || job.status === JOB_STATUS.RUNNING) return null;
   const range = { runId: job.runId, from: job.from, to: job.to };
   const category = job.error?.category;
   if (SKIP_CATEGORIES[category]) return skipped({ ...item, ...range }, SKIP_CATEGORIES[category], job.error.message);
-  const failed = job.segments.find(segment => segment.status === 'FAILED');
+  const failed = job.segments.find(segment => segment.status === SEGMENT_STATUS.FAILED);
   const counts = sumCounts(job.segments);
   const written = `新增 ${counts.inserted}，修改 ${counts.updated}，未变 ${counts.unchanged}，保留旧价 ${counts.retained}`;
-  if (job.status === 'SUCCEEDED') return { ...item, ...range, status: 'succeeded', message: written };
+  if (job.status === JOB_STATUS.SUCCEEDED) return { ...item, ...range, status: ITEM.SUCCEEDED, message: written };
   return {
     ...item,
     ...range,
-    status: job.status === 'PARTIAL' ? 'partial' : 'failed',
+    status: job.status === JOB_STATUS.PARTIAL ? ITEM.PARTIAL : ITEM.FAILED,
     reason: category || failed?.error?.category || 'INTERNAL',
     message: job.error?.message || `${failed?.from}..${failed?.to}: ${failed?.error?.message}`
   };
@@ -55,10 +56,10 @@ async function startItem(item, operator, now) {
     if (!asset) return skipped(item, 'ASSET_DELETED', '资产已删除');
     if (asset.active === false) return skipped(item, 'ASSET_INACTIVE', '资产已停用');
     const { job } = await submitItem(item, operator, now);
-    return { ...item, status: 'running', jobId: job.jobId };
+    return { ...item, status: ITEM.RUNNING, jobId: job.jobId };
   } catch (error) {
     taskLogger.warn('HISTORY_REFETCH_BATCH_ITEM_FAILED', { symbol: item.symbol, message: error.message });
-    return { ...item, status: 'failed', reason: error.code || 'INTERNAL', message: error.message };
+    return { ...item, status: ITEM.FAILED, reason: error.code || 'INTERNAL', message: error.message };
   }
 }
 
@@ -69,12 +70,12 @@ async function advanceRun(run, now) {
     { $set: { [`result.assets.${index}`]: items[index] } }
   );
 
-  const jobIds = items.filter(item => item.status === 'running').map(item => item.jobId);
+  const jobIds = items.filter(item => item.status === ITEM.RUNNING).map(item => item.jobId);
   const jobs = new Map((await HistoryRefetchJob.find({ _id: { $in: jobIds } }).lean())
     .map(job => [String(job._id), job]));
   let inFlight = 0;
   for (const [index, item] of items.entries()) {
-    if (item.status !== 'running') continue;
+    if (item.status !== ITEM.RUNNING) continue;
     const outcome = outcomeOf(item, jobs.get(item.jobId));
     if (!outcome) {
       inFlight += 1;
@@ -86,15 +87,15 @@ async function advanceRun(run, now) {
 
   for (const [index, item] of items.entries()) {
     if (inFlight >= config.BATCH_WINDOW) break;
-    if (item.status !== 'pending') continue;
+    if (item.status !== ITEM.PENDING) continue;
     items[index] = await startItem(item, run.result.requestedBy, now);
     // 逐项落库：中断后重做同一项会复用仍在活动的任务。
     await save(index);
-    if (items[index].status === 'running') inFlight += 1;
+    if (items[index].status === ITEM.RUNNING) inFlight += 1;
   }
 
   const done = items.filter(item => !OPEN.has(item.status));
-  const successCount = done.filter(item => item.status === 'succeeded').length;
+  const successCount = done.filter(item => item.status === ITEM.SUCCEEDED).length;
   const set = {
     successCount,
     failureCount: done.length - successCount,
@@ -104,12 +105,12 @@ async function advanceRun(run, now) {
   if (done.length === items.length) {
     let status = 'PARTIAL';
     if (successCount === items.length) status = 'SUCCEEDED';
-    else if (items.every(item => item.status === 'failed')) status = 'FAILED';
+    else if (items.every(item => item.status === ITEM.FAILED)) status = 'FAILED';
     Object.assign(set, {
       status,
       endedAt: now,
       durationMs: Math.max(now.getTime() - run.startedAt.getTime(), 0),
-      failures: items.filter(item => item.status === 'failed' || item.status === 'partial')
+      failures: items.filter(item => item.status === ITEM.FAILED || item.status === ITEM.PARTIAL)
         .map(item => ({ item: item.symbol, category: item.reason, message: item.message }))
     });
     update.$unset = { lockKey: 1 };

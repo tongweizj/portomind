@@ -1,4 +1,5 @@
-// 全仓唯一的价格写入规则（#140）。
+// 价格写入规则（#140）：自动写入、手工补录与差异处理一律经此。
+// 唯一例外是按记录 id 的 PUT 编辑（price.service.updatePrice，可改代码与日期），它只复用审计与差异关闭。
 //
 // 业务日 = 价格时刻在资产市场当地的日期；存储桶 = 该日期在 MARKET_TIMEZONE 的零点。
 // 同一资产同一业务日只有一条有效价格：读者所见的最新一条。
@@ -10,6 +11,7 @@ const { PRICE_SOURCES, PRICE_RETAINED_REASONS: REASONS } = require('../constants
 const { toStorageSymbol } = require('../utils/symbol');
 const { MARKET_TIMEZONE, isDateString, dateBounds, marketDate } = require('../utils/marketTime');
 const { marketTimezone } = require('./marketDay.service');
+const { serviceError } = require('../utils/serviceError');
 
 const MAX_ATTEMPTS = 5;
 // 供应商浮点噪声容差；基金净值精确到 4 位小数。
@@ -20,10 +22,6 @@ const RECORDED_REASONS = new Set([
 
 // 历史价覆盖既有自动价的开关：在数据副本上完成盘点验证后再启用。
 const overwriteEnabled = () => process.env.PRICE_OVERWRITE_ENABLED === 'true';
-
-function priceError(message, statusCode, code) {
-  return Object.assign(new Error(message), { status: statusCode, statusCode, code });
-}
 
 function timezoneOf(market) {
   try {
@@ -37,7 +35,7 @@ function timezoneOf(market) {
 function priceBusinessDay(value, market) {
   if (typeof value === 'string' && isDateString(value)) return value;
   const date = new Date(value ?? Date.now());
-  if (Number.isNaN(date.getTime())) throw priceError('Invalid price timestamp', 400, 'INVALID_PRICE');
+  if (Number.isNaN(date.getTime())) throw serviceError('Invalid price timestamp', 400, 'INVALID_PRICE');
   return marketDate(date, timezoneOf(market));
 }
 
@@ -128,6 +126,15 @@ async function recordDifference(current, data, businessDay, reason) {
   }
 }
 
+/** 手工写入之后，当日待处理差异已过时：关闭，避免之后被采用覆盖手工值。 */
+async function closePendingDifferences(symbol, businessDay, operator) {
+  await PriceDifference.updateMany({ symbol, businessDay, status: 'PENDING' }, { $set: {
+    status: 'SUPERSEDED',
+    resolvedAt: new Date(),
+    ...(operator ? { resolvedBy: { id: operator.id, username: operator.username } } : {})
+  } });
+}
+
 function logWrite(data, previous, context) {
   const audit = {
     symbol: data.symbol, timestamp: data.timestamp.toISOString(), market: data.market,
@@ -157,10 +164,10 @@ async function writePrice(input, context = {}) {
   if (!Object.values(PRICE_SOURCES).includes(context.source)) throw new Error('Price source is required');
   const price = input?.price == null || input.price === '' ? NaN : Number(input.price);
   if (!Number.isFinite(price) || price < 0) {
-    throw priceError('price must be a non-negative number', 400, 'INVALID_PRICE');
+    throw serviceError('price must be a non-negative number', 400, 'INVALID_PRICE');
   }
   const normalized = normalizeDailyRecord(input);
-  if (!normalized.symbol) throw priceError('symbol is required', 400, 'INVALID_PRICE');
+  if (!normalized.symbol) throw serviceError('symbol is required', 400, 'INVALID_PRICE');
   const businessDay = priceBusinessDay(input.timestamp, input.market);
 
   let { source } = context;
@@ -177,7 +184,7 @@ async function writePrice(input, context = {}) {
     const current = rows[0] || null;
     if (context.expected && (context.expected.price === null ? current !== null
       : !current || !samePrice(current.price, context.expected.price))) {
-      throw priceError('价格已被其他写入更新，请刷新后重试', 409, 'PRICE_CHANGED');
+      throw serviceError('价格已被其他写入更新，请刷新后重试', 409, 'PRICE_CHANGED');
     }
 
     const decision = decide(rows, data, context);
@@ -187,6 +194,9 @@ async function writePrice(input, context = {}) {
       return { ...result, reason: decision.reason };
     }
     if (decision.outcome === 'unchanged') {
+      if (source === PRICE_SOURCES.MANUAL) {
+        await closePendingDifferences(data.symbol, businessDay, context.operator);
+      }
       if (!decision.promote) return result;
       const promoted = await updateRow(current, { source: data.source, updatedAt: data.updatedAt });
       if (promoted) return { ...result, record: promoted };
@@ -205,9 +215,10 @@ async function writePrice(input, context = {}) {
     }
     if (!saved) continue;
     logWrite(data, current, context);
+    if (source === PRICE_SOURCES.MANUAL) await closePendingDifferences(data.symbol, businessDay, context.operator);
     return { ...result, record: saved };
   }
-  throw priceError(`Price changed repeatedly during write: ${data.symbol} ${businessDay}`, 409, 'PRICE_CHANGED');
+  throw serviceError(`Price changed repeatedly during write: ${data.symbol} ${businessDay}`, 409, 'PRICE_CHANGED');
 }
 
 /** 日常同步入口。 */
@@ -248,6 +259,7 @@ async function listPendingDifferences(symbol) {
       existingPrice: item.existingPrice ?? null,
       currentPrice: current?.price ?? null,
       currentSource: current?.source ?? null,
+      currentLocked: Boolean(current?.locked),
       incomingPrice: item.incomingPrice,
       incomingCurrency: item.incomingCurrency ?? null,
       incomingSource: item.incomingSource
@@ -261,16 +273,21 @@ async function listPendingDifferences(symbol) {
  */
 async function resolveDifference(id, { action, expectedPrice, operator }) {
   if (!['ADOPT', 'KEEP_AND_LOCK'].includes(action)) {
-    throw priceError('action must be ADOPT or KEEP_AND_LOCK', 400, 'INVALID_ACTION');
+    throw serviceError('action must be ADOPT or KEEP_AND_LOCK', 400, 'INVALID_ACTION');
   }
   const difference = /^[a-f\d]{24}$/i.test(id) ? await PriceDifference.findById(id).lean() : null;
-  if (!difference) throw priceError('Price difference not found', 404, 'DIFFERENCE_NOT_FOUND');
-  if (difference.status !== 'PENDING') throw priceError('该差异已处理', 409, 'DIFFERENCE_RESOLVED');
+  if (!difference) throw serviceError('Price difference not found', 404, 'DIFFERENCE_NOT_FOUND');
+  if (difference.status !== 'PENDING') throw serviceError('该差异已处理', 409, 'DIFFERENCE_RESOLVED');
   if (action === 'ADOPT' && difference.reason === REASONS.CURRENCY_MISMATCH) {
-    throw priceError('来价币种与资产不符，不能直接采用', 409, 'CURRENCY_MISMATCH');
+    throw serviceError('来价币种与资产不符，不能直接采用', 409, 'CURRENCY_MISMATCH');
   }
-  const [current] = await findDayRows(difference.symbol, difference.businessDay);
-  const changed = () => priceError('价格已被其他写入更新，请刷新后重试', 409, 'PRICE_CHANGED');
+  const rows = await findDayRows(difference.symbol, difference.businessDay);
+  const [current] = rows;
+  // 差异记录之后录入的手工价或锁定价同样受保护。
+  if (action === 'ADOPT' && rows.some(row => row.locked || row.source === PRICE_SOURCES.MANUAL)) {
+    throw serviceError('该日价格已手工录入或锁定，不能采用抓取价', 409, 'PRICE_PROTECTED');
+  }
+  const changed = () => serviceError('价格已被其他写入更新，请刷新后重试', 409, 'PRICE_CHANGED');
   if (current ? expectedPrice == null || !samePrice(current.price, Number(expectedPrice)) : expectedPrice != null) {
     throw changed();
   }
@@ -282,10 +299,16 @@ async function resolveDifference(id, { action, expectedPrice, operator }) {
       ...(difference.incomingCurrency ? { currency: difference.incomingCurrency } : {}), ...audit
     };
     // 改写已有价与手工更正一样留审计（#141）。
-    const saved = current ? await updateRow(current, data, correctionOf(current, data)) : await Price.create({
-      ...data, symbol: difference.symbol, market: difference.market,
-      timestamp: dateBounds(difference.businessDay).start
-    });
+    let saved;
+    try {
+      saved = current ? await updateRow(current, data, correctionOf(current, data)) : await Price.create({
+        ...data, symbol: difference.symbol, market: difference.market,
+        timestamp: dateBounds(difference.businessDay).start
+      });
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      throw changed();
+    }
     if (!saved) throw changed();
     logWrite({ ...data, symbol: difference.symbol, market: difference.market, timestamp: saved.timestamp },
       current, { trigger: 'DIFFERENCE_RESOLVE', operator });
@@ -299,4 +322,4 @@ async function resolveDifference(id, { action, expectedPrice, operator }) {
   return { id: String(difference._id), status };
 }
 
-module.exports = { listPendingDifferences, resolveDifference, writePrice, saveLatest, saveHistory, normalizeDailyRecord, priceBusinessDay, findDayRows, correctionOf };
+module.exports = { listPendingDifferences, resolveDifference, writePrice, saveLatest, saveHistory, normalizeDailyRecord, priceBusinessDay, findDayRows, correctionOf, closePendingDifferences };

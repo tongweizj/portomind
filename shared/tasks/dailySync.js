@@ -16,12 +16,19 @@ const { fetchLatest, resolveFetcher } = require('../services/priceFetch.service'
 const { saveLatest } = require('../services/priceStorage.service');
 const { runTrackedTask, startTrackedTask } = require('../services/taskRunner');
 const { OPS_TASK_CONFIG } = require('../config/opsTasks');
+const { PRICE_RETAINED_REASONS } = require('../constants/price.constants');
 const { isMarketOpenForCollection, calendarMarketOf } = require('../services/marketCalendar.service');
 const { CALENDAR_MARKETS } = require('../config/marketCalendar');
 const { MARKET_DATA_ERROR, MarketDataError } = require('../fetchers/errors');
 
 let scheduledBatch = Promise.resolve();
 const PROVIDER_FAILURE_LIMIT = 3;
+// 已存价格照旧保护，但来价需要人处理：不算同步成功。
+const UNRESOLVED_REASONS = new Set([
+  PRICE_RETAINED_REASONS.CURRENCY_MISMATCH,
+  PRICE_RETAINED_REASONS.UNKNOWN_SOURCE,
+  PRICE_RETAINED_REASONS.SAME_DAY_CONFLICT
+]);
 
 async function syncActiveAssetPrices(dependencies = {}, context = {}) {
   const loadAssets = dependencies.getActiveAssets || getActiveAssets;
@@ -97,12 +104,22 @@ async function syncActiveAssetPrices(dependencies = {}, context = {}) {
         }
       }
       const written = await persistPrice(priceData, { ...context, assetCurrency: asset.currency });
-      summary.successCount += 1;
-      summary.assets.push(assetResult(asset, 'fetched', {
+      const unresolved = written?.outcome === 'retained' && UNRESOLVED_REASONS.has(written.reason);
+      if (unresolved) {
+        summary.failureCount += 1;
+        summary.failures.push({
+          item: asset.symbol, category: written.reason, provider, retryable: false,
+          message: '抓取价未写入，已保留原有记录，请在历史价格页处理'
+        });
+      } else {
+        summary.successCount += 1;
+      }
+      summary.assets.push(assetResult(asset, unresolved ? 'failed' : 'fetched', {
+        ...(unresolved ? { reason: written.reason } : {}),
         priceDate: todayString(priceData.timestamp),
         ...(written?.outcome === 'retained' ? { priceRetainedReason: written.reason } : {})
       }));
-      taskLogger.info('PRICE_SYNC_ASSET_SUCCEEDED', {
+      taskLogger.info(unresolved ? 'PRICE_SYNC_ASSET_RETAINED' : 'PRICE_SYNC_ASSET_SUCCEEDED', {
         symbol: asset.symbol,
         timestamp: priceData.timestamp,
         price: priceData.price

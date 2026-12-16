@@ -7,7 +7,7 @@ const HistoryRefetchJob = require('../models/historyRefetchJob');
 const config = require('../config/historyRefetch');
 const { taskLogger } = require('../config/logger');
 const { enqueueHistoryRefetch, planSegments } = require('./historyRefetch.service');
-const { countAssetCoverage, marketLocalDate } = require('./priceCoverage.service');
+const { countAssetCoverage, groupMissingRanges, marketLocalDate } = require('./priceCoverage.service');
 const { resolveFetcher } = require('./priceFetch.service');
 const { historyCalendar } = require('./historyCoverage.service');
 
@@ -17,18 +17,22 @@ const clear = (asset, field, key) => Asset.updateOne(
   { $unset: { [`historyImport.${field}`]: 1 } }
 );
 
-/** 重新评估的抓取范围：只补首个有价日之前新发现的缺口；上次的失败区间原样带过来供重试。 */
+/**
+ * 重新评估的抓取范围：首个有价日之前的缺口，加上之后经日历确认开市却无价的日期（待核对的不抓）；
+ * 上次的失败区间原样带过来供重试。
+ */
 async function planNewGap(plan, asset, previous) {
-  const { expected } = await historyCalendar(asset.market, plan.from, plan.to);
+  const { expected, confirmed } = await historyCalendar(asset.market, plan.from, plan.to);
   const { matchedDates, missingDates } = await countAssetCoverage(asset, plan.from, plan.to, {
     expectedTradingDates: () => expected
   });
-  const gap = matchedDates.length ? missingDates.filter(day => day < matchedDates[0]) : missingDates;
+  const failed = previous.segments.filter(old => old.status === 'FAILED' && old.to >= plan.from);
+  const gap = missingDates.filter(day =>
+    (!matchedDates.length || day < matchedDates[0] || confirmed.has(day)) &&
+    !failed.some(old => day >= old.from && day <= old.to));
   const years = config.SEGMENT_YEARS[resolveFetcher(asset).provider] || 1;
-  const segments = gap.length ? planSegments(gap[0], gap[gap.length - 1], years) : [];
-  const failed = previous.segments
-    .filter(old => old.status === 'FAILED' && old.to >= plan.from)
-    .filter(old => !segments.some(next => next.from <= old.to && next.to >= old.from));
+  // 相隔一周以内的缺口合并为一次请求（跨周末与短假期）。
+  const segments = groupMissingRanges(gap, 7).flatMap(range => planSegments(range.from, range.to, years));
   return { ...plan, segments: [...failed, ...segments] };
 }
 

@@ -192,7 +192,8 @@ for (const [market, symbol, code, listing] of [
     assert.equal(done.from, listing);
     assert.equal(done.coverage.startVerified, true);
     assert.equal(source.calls[0][0], listing);
-    assert.equal(source.calls.at(-1)[1] < '2024-02-08', true);
+    // 首价之前与之后经确认的缺口分开抓，已有价日不重抓。
+    assert.equal(source.calls.some(([from, to]) => from <= '2024-02-08' && to >= '2024-02-08'), false);
     assert.equal((await Asset.findById(_id).lean()).historyImport?.launchKey, undefined);
   });
 }
@@ -208,6 +209,6 @@ test('首个有价日之前只有已知休市日时不再抓取', { skip }, asyn
   await assetService.updateAsset(_id, { launchDate: '2001-10-01' });
   const source = fakeSource([]);
   const done = await work(source);
-  assert.deepEqual(source.calls, []);
+  assert.equal(source.calls.some(([from]) => from < '2001-10-08'), false);
   assert.equal(done.from, '2001-10-01');
 });
