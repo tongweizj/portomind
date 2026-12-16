@@ -80,11 +80,11 @@ exports.getPriceById = asyncHandler(async (req, res) => {
 });
 
 exports.createPrice = asyncHandler(async (req, res) =>
-  success(res, await priceService.createPrice(req.body), { status: 201 })
+  success(res, await priceService.createPrice(req.body, { operator: req.user }), { status: 201 })
 );
 
 exports.updatePrice = asyncHandler(async (req, res) => {
-  const updated = await priceService.updatePrice(req.params.id, req.body);
+  const updated = await priceService.updatePrice(req.params.id, req.body, { operator: req.user });
   if (!updated) return failure(req, res, 404, 'Price not found');
   return success(res, updated);
 });

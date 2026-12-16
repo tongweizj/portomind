@@ -230,7 +230,7 @@ test('TASK-077 MongoDB probe, backup guards, exact writes and crash recovery', {
       task => task.taskName === 'daily-price-sync').dataState;
     const initial = await getPriceState();
     await prices.insertOne(price('SINGLE', dateBounds(initial.byMarket.US.targetMarketDate).start));
-    const collected = await saveLatest({
+    const { record: collected } = await saveLatest({
       ...price('001180', dateBounds(initial.byMarket['CN-FUND'].targetMarketDate).start),
       market: 'CN-FUND', currency: 'CNY'
     });

@@ -23,7 +23,7 @@ async function resolveItems({ symbols, loadAssets, loadBySymbols }) {
     const bySymbol = new Map(assets.map(asset => [asset.symbol, asset]));
     return rawSymbols.map(symbol => bySymbol.get(symbol) || symbol);
   }
-  return (await loadAssets()).map(asset => ({ symbol: asset.symbol, market: asset.market }));
+  return (await loadAssets()).map(({ symbol, market, currency }) => ({ symbol, market, currency }));
 }
 
 async function historySync(from, to, options = {}) {
@@ -54,9 +54,9 @@ async function historySync(from, to, options = {}) {
       const symbol = symbolOf(item);
       try {
         const records = await loadHistory(item, from, to);
-        await persistHistory(records);
-        taskLogger.info('HISTORY_SYNC_ASSET_SUCCEEDED', { symbol, count: records.length });
-        return { symbol, count: records.length };
+        const write = await persistHistory(records, { assetCurrency: item.currency });
+        taskLogger.info('HISTORY_SYNC_ASSET_SUCCEEDED', { symbol, count: records.length, write });
+        return { symbol, count: records.length, write };
       } catch (error) {
         const failure = {
           category: error.category || 'INTERNAL',

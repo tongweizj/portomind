@@ -1,5 +1,6 @@
 const express = require('express');
 const priceController = require('../controllers/price.controller');
+const { requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -8,9 +9,10 @@ router.get('/today', priceController.getTodayPrices);
 router.get('/date/:date', priceController.getPricesByDate);
 router.get('/symbol/:symbol/history', priceController.getPriceHistory);
 
-router.post('/', priceController.createPrice);
+// 查询对全体登录用户开放；写入仅管理员（#140）。
+router.post('/', requireAdmin, priceController.createPrice);
 router.get('/:id', priceController.getPriceById);
-router.put('/:id', priceController.updatePrice);
-router.delete('/:id', priceController.deletePrice);
+router.put('/:id', requireAdmin, priceController.updatePrice);
+router.delete('/:id', requireAdmin, priceController.deletePrice);
 
 module.exports = router;
