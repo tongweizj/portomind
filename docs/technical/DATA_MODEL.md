@@ -99,6 +99,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `launchDate` | 上市 / 成立日期，Date，可空。日期写入按 UTC 正午存储，使现有各市场本地日期相同。**不填会被价格完整性检查跳过**（`SKIPPED_NO_LAUNCH_DATE`） |
 | `active` | Boolean，= `true`。false = 不可用于交易与行情同步 |
 | `watchlist` | Boolean，= `false`。**仅展示偏好，不代表可用于业务** |
+| `historyImport.firstKey` / `launchKey` | String，仅服务端写入（#143）。尚未换成重抓任务的首次导入 / 上市日期重新评估意图，登记后清除；`active=false` 时保留。本功能上线前的资产没有 `firstKey`，不会自动导入 |
 | `createdAt` | Date，= now，**immutable** |
 
 - 索引：`{symbol: 1}` unique（由 `unique: true` 隐式建立，无显式 `index()`）。
@@ -508,6 +509,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 |---|---|
 | `assetId` / `symbol` / `market` | 资产与其存储代码、市场；执行时不一致则任务 `FAILED` |
 | `origin` / `requestedBy` | `MANUAL` / `AUTO` / `BATCH` 与提交人 |
+| `intentKey` | 自动导入的意图标识（#143），部分唯一：一个意图至多一个任务 |
 | `status` / `activeKey` | `QUEUED` / `RUNNING` / `SUCCEEDED` / `PARTIAL` / `FAILED`；`activeKey=assetId` 仅活动期间存在 |
 | `from` / `to` / `startVerified` | 请求区间（市场当地业务日）与起点是否来自上市日期 |
 | `segments[]` | 检查点：`from,to,status(PENDING/DONE/NO_DATA/FAILED),attempts,returned,inserted,updated,unchanged,retained,reasons,error` |
