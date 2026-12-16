@@ -12,10 +12,14 @@ const { marketLocalDate } = require('./priceCoverage.service');
 const { resolveFetcher } = require('./priceFetch.service');
 const { evaluateHistoryCoverage } = require('./historyCoverage.service');
 const { taskLogger } = require('../config/logger');
+const { JOB_STATUS, SEGMENT_STATUS } = require('../constants/historyRefetch.constants');
+const { serviceError: refetchError } = require('../utils/serviceError');
 
-function refetchError(message, status, code) {
-  return Object.assign(new Error(message), { status, statusCode: status, code });
-}
+const isActive = status => status === JOB_STATUS.QUEUED || status === JOB_STATUS.RUNNING;
+
+/** 已结束且还有事可重做：有失败分段，或分段做完但收尾反复失败。 */
+const isRetryable = job => !isActive(job.status) && (job.error?.category === 'ATTEMPTS_EXHAUSTED' ||
+  (job.segments || []).some(segment => segment.status === SEGMENT_STATUS.FAILED));
 
 /** 已可取得收盘价 / 单位净值的最近业务日（市场当地）。 */
 function latestPublishedDay(market, now = new Date()) {
@@ -85,12 +89,13 @@ function serializeJob(job) {
     from: job.from,
     to: job.to,
     startVerified: job.startVerified,
-    progress: { completed: segments.filter(s => s.status !== 'PENDING').length, total: segments.length },
+    progress: { completed: segments.filter(s => s.status !== SEGMENT_STATUS.PENDING).length, total: segments.length },
     counts: sumCounts(segments),
-    failedRanges: segments.filter(s => s.status === 'FAILED')
+    failedRanges: segments.filter(s => s.status === SEGMENT_STATUS.FAILED)
       .map(s => ({ from: s.from, to: s.to, category: s.error?.category, message: s.error?.message })),
     error: job.error ?? null,
     coverage: job.coverage ?? null,
+    retryable: isRetryable(job),
     runId: job.runId ?? null,
     createdAt: job.createdAt,
     finishedAt: job.finishedAt ?? null
@@ -98,6 +103,18 @@ function serializeJob(job) {
 }
 
 const findActive = assetId => HistoryRefetchJob.findOne({ activeKey: assetId }).lean();
+
+// 全历史请求遇到分段不全的活动任务：排队中的直接换成完整计划，执行中的记下、本轮结束后再跑。
+// 状态在读与写之间变化时返回 null。
+function requireFullRefetch(job, plan, requester, now) {
+  const queued = job.status === JOB_STATUS.QUEUED;
+  const set = queued
+    ? { ...plan, ...requester, partial: false, nextAttemptAt: now }
+    : { pendingFull: { ...plan, ...requester } };
+  return HistoryRefetchJob.findOneAndUpdate(
+    { _id: job._id, status: job.status }, { $set: set }, { new: true }
+  ).lean();
+}
 
 /**
  * 提交一次全历史重抓。该资产已有活动任务时返回它（created: false）。
@@ -113,20 +130,30 @@ async function enqueueHistoryRefetch({
   const id = String(asset._id);
   await HistoryRefetchJob.init();
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  const requester = {
+    origin,
+    ...(operator ? { requestedBy: { id: operator.id, username: operator.username } } : {})
+  };
+  for (let attempt = 0; attempt < 3; attempt += 1) {
     const prior = intentKey && await HistoryRefetchJob.findOne({ intentKey }).lean();
-    const existing = prior || await findActive(id);
-    if (existing) return { created: false, job: serializeJob(existing) };
+    if (prior) return { created: false, job: serializeJob(prior) };
+    const active = await findActive(id);
+    if (active) {
+      if (adjustPlan || !active.partial) return { created: false, job: serializeJob(active) };
+      const upgraded = await requireFullRefetch(active, planHistory(asset, now), requester, now);
+      if (upgraded) return { created: false, job: serializeJob(upgraded) };
+      continue;
+    }
     const plan = planHistory(asset, now);
     try {
       const job = await HistoryRefetchJob.create({
         assetId: id,
         activeKey: id,
         market: asset.market,
-        origin,
-        requestedBy: operator ? { id: operator.id, username: operator.username } : undefined,
+        ...requester,
         intentKey,
         nextAttemptAt: now,
+        partial: Boolean(adjustPlan),
         ...(adjustPlan ? await adjustPlan(plan) : plan)
       });
       return { created: true, job: serializeJob(job) };
@@ -134,7 +161,7 @@ async function enqueueHistoryRefetch({
       if (error.code !== 11000) throw error;
     }
   }
-  return { created: false, job: serializeJob(await findActive(id)) };
+  throw refetchError('任务状态频繁变化，请稍后重试', 409, 'TASK_ALREADY_RUNNING');
 }
 
 // 已结束任务的覆盖结果按库内现状（价格、差异、开休市记录）重新评估，不回写任务：
@@ -173,11 +200,15 @@ async function retryFailedHistoryRefetch(jobId, { now = new Date() } = {}) {
   const job = mongoose.isValidObjectId(jobId) ? await HistoryRefetchJob.findById(jobId) : null;
   if (!job) throw refetchError('History refetch job not found', 404, 'JOB_NOT_FOUND');
   if (job.activeKey) return { created: false, job: serializeJob(job) };
-  const failed = job.segments.filter(segment => segment.status === 'FAILED');
-  if (!failed.length) throw refetchError('该任务没有失败区间', 409, 'NOTHING_TO_RETRY');
-  for (const segment of failed) Object.assign(segment, { status: 'PENDING', attempts: 0, error: undefined });
+  if (!isRetryable(job)) throw refetchError('该任务没有失败区间', 409, 'NOTHING_TO_RETRY');
+  for (const segment of job.segments.filter(item => item.status === SEGMENT_STATUS.FAILED)) {
+    Object.assign(segment, { status: SEGMENT_STATUS.PENDING, attempts: 0, error: undefined });
+  }
+  // 暂存的全历史请求未及执行时，重试直接按完整计划做。
+  if (job.pendingFull) job.set({ ...job.pendingFull, partial: false, pendingFull: undefined });
+  else job.partial = job.segments.some(segment => segment.status !== SEGMENT_STATUS.PENDING);
   Object.assign(job, {
-    status: 'QUEUED', activeKey: job.assetId, nextAttemptAt: now, interruptions: 0,
+    status: JOB_STATUS.QUEUED, activeKey: job.assetId, nextAttemptAt: now, interruptions: 0,
     error: undefined, finishedAt: undefined
   });
   try {
