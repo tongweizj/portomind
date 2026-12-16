@@ -46,7 +46,10 @@ const navItems = [
     to: '/prices',
     icon: LineChart,
     label: '行情数据',
-    active: (p) => p.startsWith('/prices') || p.startsWith('/instruments'),
+    children: [
+      { to: '/prices', label: '今日行情', active: (p) => (p.startsWith('/prices') && p !== ROUTES.TRADING_CALENDAR) || p.startsWith('/instruments') },
+      { to: ROUTES.TRADING_CALENDAR, label: '交易日历', active: (p) => p === ROUTES.TRADING_CALENDAR },
+    ],
   },
   { to: '/logs', icon: FileText, label: '运维中心', active: (p) => p.startsWith('/logs') },
 ];
