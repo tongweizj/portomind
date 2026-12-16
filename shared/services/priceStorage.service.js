@@ -225,4 +225,67 @@ async function saveHistory(records, context = {}) {
   return summary;
 }
 
-module.exports = { writePrice, saveLatest, saveHistory, normalizeDailyRecord, priceBusinessDay, findDayRows };
+/** 某代码待处理的差异，附该业务日当前有效价。 */
+async function listPendingDifferences(symbol) {
+  const differences = await PriceDifference.find({ symbol, status: 'PENDING' }).sort({ businessDay: -1 }).lean();
+  return Promise.all(differences.map(async (item) => {
+    const [current] = await findDayRows(item.symbol, item.businessDay);
+    return {
+      id: String(item._id),
+      symbol: item.symbol,
+      businessDay: item.businessDay,
+      reason: item.reason,
+      existingPrice: item.existingPrice ?? null,
+      currentPrice: current?.price ?? null,
+      currentSource: current?.source ?? null,
+      incomingPrice: item.incomingPrice,
+      incomingCurrency: item.incomingCurrency ?? null,
+      incomingSource: item.incomingSource
+    };
+  }));
+}
+
+/**
+ * 管理员处理差异。action: ADOPT 采用抓取价（来源记为该自动来源，后续按自动价规则同步）；
+ * KEEP_AND_LOCK 保留并锁定当前价。expectedPrice 为操作者所见的当前价，不符抛 409。
+ */
+async function resolveDifference(id, { action, expectedPrice, operator }) {
+  if (!['ADOPT', 'KEEP_AND_LOCK'].includes(action)) {
+    throw priceError('action must be ADOPT or KEEP_AND_LOCK', 400, 'INVALID_ACTION');
+  }
+  const difference = /^[a-f\d]{24}$/i.test(id) ? await PriceDifference.findById(id).lean() : null;
+  if (!difference) throw priceError('Price difference not found', 404, 'DIFFERENCE_NOT_FOUND');
+  if (difference.status !== 'PENDING') throw priceError('该差异已处理', 409, 'DIFFERENCE_RESOLVED');
+  if (action === 'ADOPT' && difference.reason === REASONS.CURRENCY_MISMATCH) {
+    throw priceError('来价币种与资产不符，不能直接采用', 409, 'CURRENCY_MISMATCH');
+  }
+  const [current] = await findDayRows(difference.symbol, difference.businessDay);
+  const changed = () => priceError('价格已被其他写入更新，请刷新后重试', 409, 'PRICE_CHANGED');
+  if (current ? expectedPrice == null || !samePrice(current.price, Number(expectedPrice)) : expectedPrice != null) {
+    throw changed();
+  }
+
+  const audit = { updatedAt: new Date(), updatedBy: { id: operator.id, username: operator.username } };
+  if (action === 'ADOPT') {
+    const data = {
+      price: difference.incomingPrice, source: difference.incomingSource, locked: false,
+      ...(difference.incomingCurrency ? { currency: difference.incomingCurrency } : {}), ...audit
+    };
+    const saved = current ? await updateRow(current, data) : await Price.create({
+      ...data, symbol: difference.symbol, market: difference.market,
+      timestamp: dateBounds(difference.businessDay).start
+    });
+    if (!saved) throw changed();
+    logWrite({ ...data, symbol: difference.symbol, market: difference.market, timestamp: saved.timestamp },
+      current, { trigger: 'DIFFERENCE_RESOLVE', operator });
+  } else if (current && !await updateRow(current, { locked: true, ...audit })) {
+    // 该日无价格（来价被拒写）时仅关闭差异。
+    throw changed();
+  }
+  const status = action === 'ADOPT' ? 'ACCEPTED' : 'DISMISSED';
+  await PriceDifference.updateOne({ _id: difference._id, status: 'PENDING' },
+    { $set: { status, resolvedBy: audit.updatedBy, resolvedAt: audit.updatedAt } });
+  return { id: String(difference._id), status };
+}
+
+module.exports = { listPendingDifferences, resolveDifference, writePrice, saveLatest, saveHistory, normalizeDailyRecord, priceBusinessDay, findDayRows };
