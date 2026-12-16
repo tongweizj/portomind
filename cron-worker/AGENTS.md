@@ -12,7 +12,7 @@ PortoMind **唯一的调度进程**（CommonJS、纯 Node、无 Web 框架）。
 | `src/schedulers/priceScheduler.js` | 见[运维配置](../docs/handbook/ops/CRON_WORKER_OPS.md#2-配置环境变量) | `PRICE_SYNC_US_CA_CRON` / `PRICE_SYNC_CN_CRON` | 两组价格同步 |
 | `src/schedulers/healthScheduler.js` | `30 3 * * *` | `HEALTH_CHECK_CRON` | 完整性检查 |
 | `src/schedulers/alertScheduler.js` | `0 4 * * *` | `ALERT_EVAL_CRON` | 提醒评估 |
-| `src/schedulers/fxScheduler.js` | `30 9 * * *` | `FX_SYNC_CRON` | 汇率采集 |
+| `src/schedulers/fxScheduler.js` | `11 4` / `12 12` / `13 20`（多伦多） | `FX_SYNC_CRONS`（分号分隔） | 汇率采集：Valet，缺项用 er-api 备份 |
 | `src/schedulers/rebalanceScheduler.js` | `0 0 * * *` | `REBALANCE_CHECK_CRON` | 再平衡**单日分发** |
 | `src/schedulers/marketDayScheduler.js` | `30 1 * * *` | `MARKET_DAY_SYNC_CRON` | 市场开休市状态入库（`market-day-sync`）；历史回填见 `npm run backfill:market-days --workspace cron-worker -- --from ... --to ... --markets ...` |
 
