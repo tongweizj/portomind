@@ -1,6 +1,6 @@
 // cron-worker/test/scheduler.test.js
 //
-// cron-worker 单进程注册全部 6 类定时任务，共 7 个 cron。
+// cron-worker 单进程注册全部 6 类定时任务，共 9 个 cron。
 // 原先 server 侧的「价格 cron 默认表达式 + 统一时区」断言由本文件接手。
 
 "use strict";
@@ -14,7 +14,7 @@ const {
 } = require('../src/schedulers/priceScheduler');
 const { DEFAULT_HEALTH_CHECK_CRON } = require('../src/schedulers/healthScheduler');
 const { DEFAULT_ALERT_EVAL_CRON } = require('../src/schedulers/alertScheduler');
-const { DEFAULT_FX_SYNC_CRON } = require('../src/schedulers/fxScheduler');
+const { DEFAULT_FX_SYNC_CRONS } = require('../src/schedulers/fxScheduler');
 const { DEFAULT_REBALANCE_CHECK_CRON } = require('../src/schedulers/rebalanceScheduler');
 const { DEFAULT_MARKET_DAY_SYNC_CRON } = require('../src/schedulers/marketDayScheduler');
 
@@ -23,12 +23,12 @@ test('单一调度器：6 类定时任务的默认 cron 表达式固定', () => 
   assert.equal(DEFAULT_PRICE_SYNC_CN_CRON, '0 12 * * *');   // CN 价格同步
   assert.equal(DEFAULT_HEALTH_CHECK_CRON, '30 3 * * *');    // 完整性检查（价格之后半小时）
   assert.equal(DEFAULT_ALERT_EVAL_CRON, '0 4 * * *');       // 提醒评估
-  assert.equal(DEFAULT_FX_SYNC_CRON, '30 9 * * *');         // 汇率同步（央行中间价公布后）
+  assert.deepEqual(DEFAULT_FX_SYNC_CRONS, ['11 4 * * *', '12 12 * * *', '13 20 * * *']); // 汇率每日三次
   assert.equal(DEFAULT_REBALANCE_CHECK_CRON, '0 0 * * *');  // 再平衡分发
   assert.equal(DEFAULT_MARKET_DAY_SYNC_CRON, '30 1 * * *');  // 市场开休市状态入库（价格同步之前）
 });
 
-test('startSchedulers：一次注册全部 7 个 cron，且使用统一时区', async (t) => {
+test('startSchedulers：一次注册全部 9 个 cron，且使用统一时区', async (t) => {
   const created = [];
   t.mock.method(cron, 'schedule', (expression, callback, options) => {
     created.push({ expression, options });
@@ -41,11 +41,11 @@ test('startSchedulers：一次注册全部 7 个 cron，且使用统一时区', 
     const scheduler = await startSchedulers();
 
     assert.equal(scheduler.enabled, true);
-    assert.equal(created.length, 7);
+    assert.equal(created.length, 9); // 汇率一个任务占 3 个 cron
     assert.equal(scheduler.jobs.length, 7);
     assert.deepEqual(
       created.map(item => item.expression).sort(),
-      ['0 0 * * *', '0 3 * * *', '0 12 * * *', '0 4 * * *', '30 3 * * *', '30 9 * * *', '30 1 * * *'].sort()
+      ['0 0 * * *', '0 3 * * *', '0 12 * * *', '0 4 * * *', '30 3 * * *', '11 4 * * *', '12 12 * * *', '13 20 * * *', '30 1 * * *'].sort()
     );
     for (const item of created) {
       assert.equal(item.options.timezone, 'America/Toronto');

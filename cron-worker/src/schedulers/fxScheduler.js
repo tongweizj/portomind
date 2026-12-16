@@ -1,52 +1,26 @@
 // cron-worker/src/schedulers/fxScheduler.js
-// 汇率采集 cron（PRD §3 家庭层前置）：默认每日 09:30（FX_SYNC_CRON，央行中间价公布后）
-// 同步最新 USD/CAD/HKD → CNY 汇率。失败仅记日志，不阻塞其他调度。
-// 由 TASK-005（统一调度器）自 server/tasks/fxScheduler.js 迁入——
-// 业务引擎仍来自 @portomind/shared（server 的 POST /api/family/fx/sync 手动入口共用同一实现）。
+// 参考汇率采集 cron（#130）：默认多伦多每日 04:11、12:12、20:13（FX_SYNC_CRONS，分号分隔）。
+// 业务与 taskName/runKey（fx-rate-sync / daily:<日期>:<时段>）由共享任务持有。
+// 旧变量 FX_SYNC_CRON（单次）不再读取，避免沿用旧 .env 时只跑一次。
 
-const { createCronScheduler, resolveTimezone } = require('./cronScheduler');
-const { taskLogger } = require('@portomind/shared/config/logger');
-const { runTrackedTask } = require('@portomind/shared/services/taskRunner');
-const { syncLatestRates } = require('@portomind/shared/services/fxRate.service');
-const { marketDate } = require('@portomind/shared/utils/marketTime');
+const { createCronScheduler } = require('./cronScheduler');
 
-const DEFAULT_FX_SYNC_CRON = '30 9 * * *';
+const DEFAULT_FX_SYNC_CRONS = Object.freeze(['11 4 * * *', '12 12 * * *', '13 20 * * *']);
+// 时点按多伦多当地定义，不随 SCHEDULER_TIMEZONE 变化。
+const FX_SYNC_TIMEZONE = 'America/Toronto';
 
-// runKey 保持与迁移前一致（daily:<调度时区当日日期>），避免 taskruns 历史断代。
-async function syncLatestRatesTracked(options = {}) {
-  const timezone = options.timezone || resolveTimezone();
-  const trigger = options.trigger || 'SCHEDULED';
-  const runKey = options.runKey || `daily:${marketDate(new Date(), timezone)}`;
-  return runTrackedTask({
-    taskName: 'fx-rate-sync',
-    runKey,
-    trigger,
-    execute: async () => {
-      const records = await syncLatestRates(options.syncOptions || {});
-      taskLogger.info('FX_SYNC_DONE', { count: records.length });
-      const currencies = {};
-      for (const record of records || []) {
-        if (!record || !record.currency) continue;
-        currencies[record.currency] = {
-          ok: true,
-          rateToCny: Number(record.rateToCny)
-        };
-      }
-      return {
-        totalCount: 1,
-        successCount: 1,
-        failureCount: 0,
-        result: { fxCount: (records || []).length, currencies }
-      };
-    }
-  });
-}
-
-const startFxScheduler = createCronScheduler({
-  envKey: 'FX_SYNC_CRON',
-  defaultCron: DEFAULT_FX_SYNC_CRON,
+const startOne = createCronScheduler({
+  envKey: 'FX_SYNC_CRONS',
+  defaultCron: DEFAULT_FX_SYNC_CRONS[0],
   taskName: 'fx-rate-sync',
-  run: syncLatestRatesTracked
+  run: () => require('@portomind/shared/tasks/fxDailySync')({ trigger: 'SCHEDULED' })
 });
 
-module.exports = { DEFAULT_FX_SYNC_CRON, startFxScheduler, syncLatestRatesTracked };
+function startFxScheduler(options = {}) {
+  const configured = options.cronExpression || process.env.FX_SYNC_CRONS;
+  const expressions = configured ? configured.split(';').map(item => item.trim()).filter(Boolean) : DEFAULT_FX_SYNC_CRONS;
+  const jobs = expressions.map(cronExpression => startOne({ ...options, cronExpression, timezone: FX_SYNC_TIMEZONE }));
+  return { stop() { for (const job of jobs) job.stop(); } };
+}
+
+module.exports = { DEFAULT_FX_SYNC_CRONS, startFxScheduler };
