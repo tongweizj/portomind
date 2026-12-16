@@ -32,6 +32,7 @@ const Asset = require('@portomind/shared/models/asset');
 | **Asset** | 标的（资产）主数据 | `symbol` | [PL-1](../product/lines/PL-1-ledger.md) |
 | **Transaction** | 交易流水（唯一事实来源） | 无（账户、组合各两条复合查询索引） | [PL-1](../product/lines/PL-1-ledger.md) |
 | **Price** | 标的日价格 | `{symbol, timestamp}` | [PL-2](../product/lines/PL-2-market-data.md) |
+| **PriceDifference** | 待管理员处理的价格差异（#140） | `{symbol, businessDay}`（仅 `PENDING` 部分唯一） | PL-2 市场数据 |
 | **Valuation** | 指数估值分位 | `{indexCode, metric, date}` | [PL-2](../product/lines/PL-2-market-data.md) |
 | **Portfolio** | 组合（记账单元 + 目标配置） | 无 | [PL-3](../product/lines/PL-3-portfolio.md) |
 | **RebalanceRecord** | 再平衡建议与执行记录 | 无 | [PL-4](../product/lines/PL-4-rebalancing.md) |
@@ -179,11 +180,31 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `currency` | String，trim，uppercase |
 | `market` | String，trim，uppercase |
 | `timestamp` | Date，required，= now |
+| `source` | String，enum `MANUAL`/`HISTORY`/`DAILY`，可缺省（= 来源不明的旧记录） |
+| `locked` | Boolean，可缺省。锁定后自动写入不得改动 |
+| `updatedAt` / `updatedBy` | 最后写入时间；手工写入的操作人 `{id, username}` |
 
-- 索引：`{symbol: 1, timestamp: 1}` **unique**（同一标的同一时刻只留一条）；`{timestamp: -1, symbol: 1}`（按日取全市场）。
-- `timestamp` 是 **UTC Date**；「属于哪个交易日」由 `MARKET_TIMEZONE` 在业务层解释，**不在模型里存市场日字段**。
-- **唯一键是 `(symbol, timestamp)` 而不是 `(symbol, 交易日)`**：同一交易日抓两次且时间戳不同，会落成两条。按日查询必须按区间取并自行取最新，不能假设一天一条。
+- 索引：`{symbol: 1, timestamp: 1}` **unique**；`{timestamp: -1, symbol: 1}`（按日取全市场）。
+- `timestamp` 是 **UTC Date**。**业务日** = 价格时刻在资产市场当地的日期；新记录的桶 = 该日期在 `MARKET_TIMEZONE` 的零点。旧记录可能是任意时刻或落在前一日桶，写入时按 `MARKET_TIMEZONE` 日区间识别并就地更新，不搬移。
+- 价格口径：股票 / ETF 存交易当日**实际收盘价**（东财 `fqt=0`；Yahoo 按拆股事件还原），场外基金存**单位净值**，币种为资产原币种。
 - **无 `change` / `prevClose` 字段**：涨跌幅全部由客户端派生（相邻两条对比），这是有意设计，不是缺字段。
+
+**写入规则**（唯一实现 `shared/services/priceStorage.service`）：同一资产同一业务日只有一条有效价格，即读者所见的最新一条。
+
+| 已存价格 | 日常同步 `DAILY` | 历史行情 `HISTORY` | 管理员 `MANUAL` |
+|---|---|---|---|
+| 无 | 写入 | 写入 | 写入 |
+| `DAILY` | 覆盖 | 覆盖（须开关）；同值则升级为 `HISTORY` | 覆盖 |
+| `HISTORY` | 保留 | 覆盖（须开关） | 覆盖 |
+| `MANUAL` 或 `locked` | 保留 | 保留 | 覆盖 |
+| 来源不明 / 同日多条 | 保留，记差异 | 保留，记差异 | 覆盖最新一条 |
+
+- 开关 `PRICE_OVERWRITE_ENABLED`（默认 `false`）关闭时，历史价与已存自动价不同则保留并记差异。
+- 尚未收盘当日的历史行情按 `DAILY` 对待。自动来值币种与资产原币种不符时不写入（含空白日期）。行情源未返回的日期不改动。
+- 自动写入以读到的价格、来源、锁定状态做条件更新，冲突则重读后重新判定。
+- 差异记录 `PriceDifference`（`shared/models/priceDifference.js`）：每个 `{symbol, businessDay}` 至多一条 `PENDING`，含新旧价、来源与原因。
+- 已保存的估值快照不随价格更新重算。
+- **启用覆盖前**：在数据副本上运行 `server/scripts/inventory-prices.cjs`（只读，列出同日冲突、旧时间戳、休市日记录、旧代码写法）。归并策略为不物理合并、以最新一条为有效价格；在副本上确认后再设开关。
 
 ### 4.5 FxRate（`shared/models/fxRate.js`）
 
