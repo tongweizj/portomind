@@ -19,7 +19,7 @@ const MarketDayStatusSchema = new mongoose.Schema({
   source: {
     type: String,
     required: true,
-    enum: ['EXCHANGE_NOTICE', 'STATIC_TABLE', 'RULE', 'MARKET_LAUNCH', 'MANUAL']
+    enum: ['EXCHANGE_NOTICE', 'STATIC_TABLE', 'RULE', 'MARKET_LAUNCH', 'INDEX_QUOTE', 'MANUAL']
   },
   sourceRef: { type: String, trim: true },
   // 来源能证明的日期覆盖范围，用于区分「已核实休市」与「资料缺口」。
