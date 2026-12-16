@@ -347,3 +347,18 @@ test('认证闸门：未登录请求交易日历返回 401', async () => {
   const response = await fetch(`${baseUrl}/api/trading-calendar`);
   assert.equal(response.status, 401);
 });
+
+test('内部查询入口在调用时才解析底层实现：替换底层函数后经入口调用可见（#128 AC-1）', async (t) => {
+  const entry = require('@portomind/shared/services/tradingCalendar.service');
+  const seen = [];
+  t.mock.method(calendarService, 'getMarketDay', async (...args) => { seen.push(['day', ...args]); return 'STUB-DAY'; });
+  t.mock.method(calendarService, 'isMarketOpenForCollection', async (...args) => { seen.push(['open', ...args]); return 'STUB-OPEN'; });
+  t.mock.method(fxRateService, 'getRateForDate', async (...args) => { seen.push(['rate', ...args]); return 'STUB-RATE'; });
+  t.mock.method(fxRateService, 'getRateAsOf', async (...args) => { seen.push(['asof', ...args]); return 'STUB-ASOF'; });
+  assert.equal(await entry.getMarketDay('US', '2026-12-01'), 'STUB-DAY');
+  assert.equal(await entry.isMarketOpenForCollection('US', '2026-12-01'), 'STUB-OPEN');
+  assert.equal(await entry.getRateForDate('USD', '2026-12-01'), 'STUB-RATE');
+  assert.equal(await entry.getRateAsOf('USD', '2026-12-01'), 'STUB-ASOF');
+  assert.deepEqual(seen.map(s => s[0]), ['day', 'open', 'rate', 'asof']);
+  assert.deepEqual(seen[0].slice(1), ['US', '2026-12-01']);
+});
