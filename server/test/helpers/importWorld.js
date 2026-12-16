@@ -14,6 +14,7 @@ const TransferLeg = require('@portomind/shared/models/transferLeg');
 const LedgerLock = require('@portomind/shared/models/ledgerLock');
 const LedgerWriteBoundary = require('@portomind/shared/models/ledgerWriteBoundary');
 const LedgerMigration = require('@portomind/shared/models/ledgerMigration');
+const historyImport = require('@portomind/shared/services/historyImport.service');
 
 let sequence = 0;
 function nextId() {
@@ -135,6 +136,8 @@ function installImportWorld(t, world = {}, hooks = {}) {
     const doc = assets.find(item => matches(item, filter));
     return doc ? { _id: doc._id } : null;
   });
+  // 新建标的触发的历史导入（#143）需要 MongoDB，内存世界里不登记。
+  t.mock.method(historyImport, 'settleHistoryImport', async () => null);
   t.mock.method(Asset, 'create', async (doc) => {
     if (assets.some(item => item.symbol === doc.symbol)) throw duplicateKeyError();
     const created = { _id: nextId(), active: true, watchlist: false, createdAt: new Date(), updatedAt: new Date(), ...clone(doc) };

@@ -207,6 +207,7 @@ test('Asset 主要 CRUD 都遵循统一契约', async () => {
 
 test('鉴权后的资产更新入口保存并清空 launchDate，拒绝无效日期', async (t) => {
   t.mock.method(assetService, 'updateAsset', updateAsset);
+  t.mock.method(Asset, 'findById', async () => ({ symbol: 'VTI.US', market: 'US' }));
   const update = t.mock.method(Asset, 'findByIdAndUpdate', async (id, data) => ({ _id: id, ...data }));
   const send = launchDate => request(`/api/assets/${assetId}`, {
     method: 'PUT', body: JSON.stringify({ launchDate })
