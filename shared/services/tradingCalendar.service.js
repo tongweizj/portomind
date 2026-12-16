@@ -4,7 +4,9 @@
 //  - 汇率只取同日可信报价，优先级 Valet → er-api（备份）→ H.10 → 人工（见 fxRate.service），
 //    没有同日可信报价为 null（页面「无当日报价」），不借前后日期；
 //  - 「家庭时区今天」= marketDate(now)（调度时区 → MARKET_TIMEZONE → America/Toronto），不取 UTC；
-//  - 系统内部查询入口一并从这里转出：按市场+当地日期读状态、按币种读指定日/最近有效日汇率。
+//  - 系统内部查询入口（#128 AC-1）一并从这里提供：按市场+当地日期读状态、按币种读指定日/最近有效日汇率。
+//    这里只是调用时才解析底层模块的薄委托（不缓存函数引用，底层的 mock/日志/缓存照常生效）；
+//    唯一实现仍在 marketCalendar.service / fxRate.service，不要在此复制规则。
 
 const dayjs = require('dayjs');
 const { CALENDAR_MARKETS } = require('../config/marketCalendar');
@@ -118,9 +120,9 @@ module.exports = {
   EARLIEST_YEAR,
   TradingCalendarQueryError,
   getTradingCalendar,
-  // 系统内部查询入口（估值、行情采集共用）
-  getMarketDay: marketCalendar.getMarketDay,
-  isMarketOpenForCollection: marketCalendar.isMarketOpenForCollection,
-  getRateForDate: fxRate.getRateForDate,
-  getRateAsOf: fxRate.getRateAsOf
+  // 系统内部查询入口（估值、行情采集共用）：调用时才解析底层函数的薄委托
+  getMarketDay: (...args) => marketCalendar.getMarketDay(...args),
+  isMarketOpenForCollection: (...args) => marketCalendar.isMarketOpenForCollection(...args),
+  getRateForDate: (...args) => fxRate.getRateForDate(...args),
+  getRateAsOf: (...args) => fxRate.getRateAsOf(...args)
 };
