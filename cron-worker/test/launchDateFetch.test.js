@@ -116,7 +116,10 @@ test('预览不写库，应用仅填仍缺失的日期并保留未知原因', as
   const applied = await backfillLaunchDates({ apply: true, dependencies });
   assert.deepEqual(applied.results.map(row => row.status), ['UPDATED', 'UNKNOWN', 'PRESERVED']);
   assert.equal(applied.results[1].reason, 'DATE_NOT_FOUND');
-  assert.deepEqual(write.mock.calls[0].arguments, [
-    { _id: 'found', symbol: 'VOO.US', market: 'US', active: true, launchDate: null }, { $set: { launchDate: date } }
-  ]);
+  const [filter, update] = write.mock.calls[0].arguments;
+  assert.deepEqual(filter, { _id: 'found', symbol: 'VOO.US', market: 'US', active: true, launchDate: null });
+  assert.equal(update.$set.launchDate, date);
+  // 同一次写入带上重新评估意图（#143）。
+  assert.ok(update.$set['historyImport.launchKey']);
+  assert.deepEqual(Object.keys(update.$set), ['launchDate', 'historyImport.launchKey']);
 });
