@@ -27,6 +27,8 @@ const HistoryRefetchJobSchema = new mongoose.Schema({
   status: { type: String, enum: JOB_STATUSES, default: 'QUEUED' },
   // 仅 QUEUED / RUNNING 时等于 assetId：同一资产至多一个活动任务。
   activeKey: String,
+  // 自动导入的意图标识（#143），保证一个意图只建一个任务。
+  intentKey: String,
   from: { type: String, required: true },
   to: { type: String, required: true },
   startVerified: { type: Boolean, required: true },
@@ -44,6 +46,10 @@ const HistoryRefetchJobSchema = new mongoose.Schema({
 HistoryRefetchJobSchema.index(
   { activeKey: 1 },
   { unique: true, partialFilterExpression: { activeKey: { $type: 'string' } } }
+);
+HistoryRefetchJobSchema.index(
+  { intentKey: 1 },
+  { unique: true, partialFilterExpression: { intentKey: { $type: 'string' } } }
 );
 HistoryRefetchJobSchema.index({ assetId: 1, createdAt: -1 });
 HistoryRefetchJobSchema.index({ status: 1, nextAttemptAt: 1 });

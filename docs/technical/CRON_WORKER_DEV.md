@@ -224,6 +224,7 @@ mongosh 'mongodb://127.0.0.1:27017/portomind_dev' \
 - 领取是条件更新，带 2 分钟租约并在执行中续租。Worker 中断后租约过期即被重新领取：遗留的 TaskRun 记 `FAILED`（`INTERRUPTED`），只续做 `PENDING` 分段。写价后、登记检查点前中断时该分段整段重放，结果幂等。
 - 分段按自然年（天天基金 1 年，东财 / Yahoo 5 年）。行情层重试耗尽后，可重试错误整段再试至多 3 次（间隔 30 秒、2 分钟），之后记为失败区间，可经 API 只重试失败区间。
 - 资产锁被区间补采占用时保持排队，1 分钟后再领取。
+- 自动导入（#143）：每轮领取前先处理启用资产上的 `Asset.historyImport` 意图（`shared/services/historyImport.service`），补上保存后中断的登记和 `launchDateFetch` CLI 写入日期后的重新评估。重新评估只抓首个有价日之前新发现的缺口（可能为 0 分段，仅重算覆盖），并带上上次的失败区间；资产有其他活动任务时等其结束；从未导入过的存量资产只清除意图。
 - 回退：`HISTORY_REFETCH_ENABLED=false` 停止领取新任务，检查点、价格与采集记录保留。历史价覆盖仍受本进程的 `PRICE_OVERWRITE_ENABLED` 控制。
 
 ---

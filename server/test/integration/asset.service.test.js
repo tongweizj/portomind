@@ -188,6 +188,7 @@ test('updateAsset 冻结 market 和 symbol，并允许表单回传同键', async
 });
 
 test('launchDate 接受真实日历日期和显式清空，省略时保留原值', async (t) => {
+  t.mock.method(Asset, 'findById', async () => ({ symbol: 'VTI.US', market: 'US' }));
   const update = t.mock.method(Asset, 'findByIdAndUpdate', async (_id, data) => data);
   const updated = await assetService.updateAsset('asset', { launchDate: '2024-02-29' });
   assert.equal(updated.launchDate.toISOString(), '2024-02-29T12:00:00.000Z');
