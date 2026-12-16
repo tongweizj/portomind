@@ -41,9 +41,18 @@ const AssetSchema = new mongoose.Schema({
   active: { type: Boolean, default: true },
   // watchlist: 是否被用户关注，仅用于展示偏好，不代表资产可用于业务流程。
   watchlist: { type: Boolean, default: false },
+  // historyImport（#143）：尚未换成全历史重抓任务的意图，仅由服务端写入，见 historyImport.service。
+  historyImport: { firstKey: String, launchKey: String },
   createdAt: { type: Date, default: Date.now, immutable: true }
 }, {
-  versionKey: false
+  versionKey: false,
+  // 本次保存触发的导入任务（$locals.historyTask）随响应返回，不落库。
+  toJSON: {
+    transform(doc, ret) {
+      if (doc.$locals?.historyTask) ret.historyTask = doc.$locals.historyTask;
+      return ret;
+    }
+  }
 });
 
 module.exports = mongoose.model('Asset', AssetSchema);
