@@ -341,3 +341,19 @@ test('#140：日常同步按资产原币种校验，已存价格被保护时在�
   assert.equal(summary.successCount, 1);
   assert.equal(summary.assets[0].priceRetainedReason, 'MANUAL_PROTECTED');
 });
+
+test('来价因币种不符或旧价来源不明而未写入：计失败并给出原因，不计成功', async () => {
+  const reasons = { 'A.US': 'CURRENCY_MISMATCH', 'B.US': 'UNKNOWN_SOURCE', 'C.US': 'SAME_DAY_CONFLICT', 'D.US': 'LOCKED' };
+  const summary = await syncActiveAssetPrices({
+    getActiveAssets: async () => Object.keys(reasons).map(symbol => ({ symbol, market: 'US', currency: 'USD' })),
+    isMarketOpenOn: () => true,
+    fetchLatest: async asset => ({ ...asset, price: 1, timestamp: new Date('2026-11-13T21:00:00Z') }),
+    saveLatest: async data => ({ outcome: 'retained', reason: reasons[data.symbol] })
+  });
+  assert.deepEqual([summary.successCount, summary.failureCount], [1, 3]);
+  assert.deepEqual(summary.failures.map(f => [f.item, f.category]),
+    [['A.US', 'CURRENCY_MISMATCH'], ['B.US', 'UNKNOWN_SOURCE'], ['C.US', 'SAME_DAY_CONFLICT']]);
+  assert.deepEqual(summary.assets.map(a => [a.status, a.priceRetainedReason]), [
+    ['failed', 'CURRENCY_MISMATCH'], ['failed', 'UNKNOWN_SOURCE'], ['failed', 'SAME_DAY_CONFLICT'], ['fetched', 'LOCKED']
+  ]);
+});
