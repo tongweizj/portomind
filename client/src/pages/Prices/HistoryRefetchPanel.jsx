@@ -1,20 +1,14 @@
 // #142 历史页的全历史重抓：提交、进度、覆盖结果与旧价差异处理。
 // 任务按价格代码回查，刷新或离开页面后可重新定位。
-import { useEffect, useRef } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router';
 import { useAuth } from '../../components/auth/authContext';
 import { Banner, Button, Card, Chip } from '../../components/ui';
 import { DataTable } from '../../components/DataTable';
+import { isActiveRefetch, useHistoryRefetch } from '../../hooks/useHistoryRefetch';
 import { getApiErrorMessage } from '../../services/api.client';
-import {
-  getHistoryRefetch,
-  listPriceDifferences,
-  resolvePriceDifference,
-  retryHistoryRefetch,
-  submitHistoryRefetch,
-} from '../../services/history-refetch.service';
+import { ROUTES } from '../../constants/routes';
+import { priceSourceLabel } from './priceSource';
 
-const ACTIVE = new Set(['QUEUED', 'RUNNING']);
 const STATUS = {
   QUEUED: ['排队中', 'gray'],
   RUNNING: ['抓取中', 'brand'],
@@ -46,7 +40,28 @@ const rangeText = ({ from, to }) => (from === to ? from : `${from} 至 ${to}`);
 const rangesText = ({ count, ranges, truncated }) =>
   `${count} 天：${ranges.map(rangeText).join('、')}${truncated ? ' 等' : ''}`;
 
-function Coverage({ coverage }) {
+const PROTECTED_HINT = '该日价格已手工录入或锁定';
+const isProtected = row => row.currentSource === 'MANUAL' || row.currentLocked;
+
+// 缺口日期链到历史页的补录表单（#141）。
+function GapDates({ symbol, gap: { count, ranges, truncated } }) {
+  const link = day => <Link className="underline" to={ROUTES.PRICE_HISTORY(symbol, day)}>{day}</Link>;
+  return (
+    <>
+      {count} 天：
+      {ranges.map(({ from, to }, index) => (
+        <span key={from}>
+          {index > 0 && '、'}
+          {link(from)}
+          {from !== to && <> 至 {link(to)}</>}
+        </span>
+      ))}
+      {truncated && ' 等'}
+    </>
+  );
+}
+
+function Coverage({ symbol, coverage }) {
   const { gaps, pendingPublication } = coverage;
   return (
     <ul className="space-y-1 text-sm">
@@ -63,7 +78,7 @@ function Coverage({ coverage }) {
       ))}
       {pendingPublication.count > 0 && <li>待发布：{rangesText(pendingPublication)}</li>}
       {Object.entries(gaps).filter(([, gap]) => gap.count > 0).map(([key, gap]) => (
-        <li key={key}>{GAP_LABELS[key] ?? key}：{rangesText(gap)}</li>
+        <li key={key}>{GAP_LABELS[key] ?? key}：<GapDates symbol={symbol} gap={gap} /></li>
       ))}
     </ul>
   );
@@ -87,7 +102,7 @@ function JobResult({ job }) {
       {job.failedRanges.map(range => (
         <p key={range.from} className="text-sm text-red-500">{rangeText(range)}：{range.message}</p>
       ))}
-      {job.coverage && <Coverage coverage={job.coverage} />}
+      {job.coverage && <Coverage symbol={job.symbol} coverage={job.coverage} />}
       <p className="text-xs text-gray-500">任务号 {job.jobId}</p>
     </div>
   );
@@ -95,41 +110,8 @@ function JobResult({ job }) {
 
 export default function HistoryRefetchPanel({ symbol, onPricesChanged }) {
   const { isAdmin } = useAuth();
-  const queryClient = useQueryClient();
-  const jobKey = ['history-refetch', symbol];
-  const differenceKey = ['price-differences', symbol];
-
-  const located = useQuery({
-    queryKey: jobKey,
-    queryFn: () => getHistoryRefetch(symbol),
-    retry: false,
-    refetchInterval: query => (ACTIVE.has(query.state.data?.job?.status) ? 3000 : false),
-  });
-  const differences = useQuery({ queryKey: differenceKey, queryFn: () => listPriceDifferences(symbol), retry: false });
-
-  const refresh = () => {
-    queryClient.invalidateQueries({ queryKey: jobKey });
-    queryClient.invalidateQueries({ queryKey: differenceKey });
-  };
-  const submit = useMutation({ mutationFn: submitHistoryRefetch, onSettled: refresh });
-  const retry = useMutation({ mutationFn: retryHistoryRefetch, onSettled: refresh });
-  const resolve = useMutation({
-    mutationFn: ({ id, ...body }) => resolvePriceDifference(id, body),
-    onSuccess: () => onPricesChanged?.(),
-    onSettled: refresh,
-  });
-
+  const { located, differences, submit, retry, resolve } = useHistoryRefetch(symbol, { onPricesChanged });
   const job = located.data?.job;
-  const status = job?.status;
-  const previousStatus = useRef(status);
-  useEffect(() => {
-    // 任务由进行中转为结束时，价格与差异已更新。
-    const finished = ACTIVE.has(previousStatus.current) && status && !ACTIVE.has(status);
-    previousStatus.current = status;
-    if (!finished) return;
-    queryClient.invalidateQueries({ queryKey: ['price-differences', symbol] });
-    onPricesChanged?.();
-  }, [status, symbol, queryClient, onPricesChanged]);
 
   // 代码未关联资产时不提供重抓入口。
   if (located.error?.status === 404) return null;
@@ -142,13 +124,13 @@ export default function HistoryRefetchPanel({ symbol, onPricesChanged }) {
       title="全历史重抓"
       extra={isAdmin && located.data && (
         <div className="flex gap-2">
-          {job && !ACTIVE.has(job.status) && job.failedRanges.length > 0 && (
-            <Button size="sm" disabled={retry.isPending} onClick={() => retry.mutate(job.jobId)}>重试失败区间</Button>
+          {job?.retryable && (
+            <Button size="sm" disabled={retry.isPending} onClick={() => retry.mutate(job.jobId)}>重试失败项</Button>
           )}
           <Button
             size="sm"
             variant="primary"
-            disabled={submit.isPending || ACTIVE.has(job?.status)}
+            disabled={submit.isPending || isActiveRefetch(job?.status)}
             onClick={() => submit.mutate(located.data.assetId)}
           >
             全历史重抓
@@ -164,6 +146,14 @@ export default function HistoryRefetchPanel({ symbol, onPricesChanged }) {
             columns={[
               { key: 'businessDay', title: '日期', nowrap: true },
               { key: 'currentPrice', title: '旧值', align: 'right', render: row => row.currentPrice ?? '—' },
+              {
+                key: 'currentSource',
+                title: '当前来源',
+                nowrap: true,
+                render: row => (row.currentPrice == null
+                  ? '—'
+                  : `${priceSourceLabel(row.currentSource)}${row.currentLocked ? '（已锁定）' : ''}`),
+              },
               { key: 'incomingPrice', title: '抓取值', align: 'right' },
               { key: 'reason', title: '原因', render: row => REASONS[row.reason] ?? row.reason },
               ...(isAdmin ? [{
@@ -173,7 +163,8 @@ export default function HistoryRefetchPanel({ symbol, onPricesChanged }) {
                   <div className="flex gap-2">
                     <Button
                       size="sm"
-                      disabled={resolve.isPending || row.reason === 'CURRENCY_MISMATCH'}
+                      disabled={resolve.isPending || row.reason === 'CURRENCY_MISMATCH' || isProtected(row)}
+                      title={isProtected(row) ? PROTECTED_HINT : undefined}
                       onClick={() => resolve.mutate({ id: row.id, action: 'ADOPT', expectedPrice: row.currentPrice })}
                     >
                       采用抓取价

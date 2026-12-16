@@ -44,6 +44,18 @@ export default function History() {
   const [correcting, setCorrecting] = useState(null);
   const reload = useCallback(() => setReloadKey(key => key + 1), []);
 
+  // 页内点击缺口链接只改查询参数：跳到该月。
+  const [followedDate, setFollowedDate] = useState(requestedDate);
+  if (followedDate !== requestedDate) {
+    setFollowedDate(requestedDate);
+    if (requestedDate) {
+      setYear(requestedYear);
+      setMonth(requestedMonth);
+      setPage(1);
+      setCorrecting(null);
+    }
+  }
+
   const showDate = (date) => {
     setYear(Number(date.slice(0, 4)));
     setMonth(date.slice(5, 7));
