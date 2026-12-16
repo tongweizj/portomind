@@ -204,8 +204,9 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 
 - 开关 `PRICE_OVERWRITE_ENABLED`（默认 `false`）关闭时，历史价与已存自动价不同则保留并记差异。
 - 尚未收盘当日的历史行情按 `DAILY` 对待。自动来值币种与资产原币种不符时不写入（含空白日期）。行情源未返回的日期不改动。
+- 按记录 id 的 `PUT /api/prices/:id`（可改代码与日期）是唯一不经该实现的写入，只复用更正审计与差异关闭。
 - 自动写入以读到的价格、来源、锁定状态做条件更新，冲突则重读后重新判定。
-- 差异记录 `PriceDifference`（`shared/models/priceDifference.js`）：每个 `{symbol, businessDay}` 至多一条 `PENDING`，含新旧价、来源与原因；管理员处理后为 `ACCEPTED`（采用来价）或 `DISMISSED`（保留并锁定旧价），记 `resolvedBy` / `resolvedAt`。
+- 差异记录 `PriceDifference`（`shared/models/priceDifference.js`）：每个 `{symbol, businessDay}` 至多一条 `PENDING`，含新旧价、来源与原因；管理员处理后为 `ACCEPTED`（采用来价）或 `DISMISSED`（保留并锁定旧价）；当日之后有手工写入则为 `SUPERSEDED`。均记 `resolvedBy` / `resolvedAt`。
 - 已保存的估值快照不随价格更新重算。
 - **启用覆盖前**：在数据副本上运行 `server/scripts/inventory-prices.cjs`（只读，列出同日冲突、旧时间戳、休市日记录、旧代码写法）。归并策略为不物理合并、以最新一条为有效价格；在副本上确认后再设开关。
 
@@ -513,6 +514,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `status` / `activeKey` | `QUEUED` / `RUNNING` / `SUCCEEDED` / `PARTIAL` / `FAILED`；`activeKey=assetId` 仅活动期间存在 |
 | `from` / `to` / `startVerified` | 请求区间（市场当地业务日）与起点是否来自上市日期 |
 | `segments[]` | 检查点：`from,to,status(PENDING/DONE/NO_DATA/FAILED),attempts,returned,inserted,updated,unchanged,retained,reasons,error` |
+| `partial` / `pendingFull` | 分段未覆盖全部历史；执行中收到全历史请求时暂存的完整计划，本轮结束后重新排队 |
 | `nextAttemptAt` / `leaseOwner` / `leaseExpiresAt` / `claimCount` | 领取与租约；租约过期可被重新领取 |
 | `interruptions` | 上一个检查点之后租约过期的次数；达 3 次记 `FAILED` |
 | `runId` / `coverage` / `error` / `finishedAt` | 最近一次执行的 TaskRun、覆盖结果、任务级错误 |
