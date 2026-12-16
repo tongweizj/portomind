@@ -14,9 +14,17 @@ const { startTrackedTask, findActiveRunByLockKey, isStaleRun } = require('../ser
 const { sumCounts, serializeJob } = require('../services/historyRefetch.service');
 const { evaluateHistoryCoverage } = require('../services/historyCoverage.service');
 const { toStorageSymbol } = require('../utils/symbol');
+const { JOB_STATUS, SEGMENT_STATUS } = require('../constants/historyRefetch.constants');
 
 const TASK = OPS_TASK_CONFIG.assetRefetch;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+const TRANSIENT_DB_ERRORS = new Set([
+  'MongoNetworkError', 'MongoNetworkTimeoutError', 'MongoServerSelectionError',
+  'MongooseServerSelectionError', 'MongoNotConnectedError', 'MongoPoolClearedError'
+]);
+const isTransientDbError = error => TRANSIENT_DB_ERRORS.has(error.name) ||
+  Boolean(error.hasErrorLabel?.('RetryableWriteError')) || /buffering timed out/.test(error.message);
 
 // 先领排队任务，再领租约过期的任务：反复中断的任务不会一直排在其他资产之前。
 async function claimNext({ owner, at, leaseMs }) {
@@ -38,10 +46,22 @@ async function updateOwned(job, owner, update) {
   if (result.matchedCount !== 1) throw Object.assign(new Error('History refetch lease lost'), { code: 'LEASE_LOST' });
 }
 
-const release = (job, owner, set) => updateOwned(job, owner, {
+const releaseUpdate = set => ({
   $set: set,
-  $unset: { leaseOwner: 1, leaseExpiresAt: 1, ...(set.status === 'QUEUED' ? {} : { activeKey: 1 }) }
+  $unset: { leaseOwner: 1, leaseExpiresAt: 1, ...(set.status === JOB_STATUS.QUEUED ? { pendingFull: 1 } : { activeKey: 1 }) }
 });
+const release = (job, owner, set) => updateOwned(job, owner, releaseUpdate(set));
+
+// 执行完毕：期间收到过全历史请求则按其计划重新排队，否则记终态。
+async function finish(job, owner, set, at) {
+  const owned = { _id: job._id, leaseOwner: owner, status: JOB_STATUS.RUNNING };
+  const done = await HistoryRefetchJob.updateOne({ ...owned, pendingFull: null }, releaseUpdate(set));
+  if (done.matchedCount === 1) return;
+  const { pendingFull } = await HistoryRefetchJob.findOne(owned).lean() || {};
+  await release(job, owner, pendingFull
+    ? { ...pendingFull, status: JOB_STATUS.QUEUED, partial: false, nextAttemptAt: at }
+    : set);
+}
 
 // 租约过期即上一执行者已中断：结束它遗留的 TaskRun，释放资产锁。
 async function closeInterruptedRuns(job, lockKey, endedAt) {
@@ -82,9 +102,10 @@ async function processSegment(job, index, asset, context) {
       break;
     } catch (error) {
       attempts += 1;
+      const transient = isTransientDbError(error);
       const failure = {
-        category: error.category || 'INTERNAL', provider: error.provider,
-        retryable: Boolean(error.retryable), message: error.message
+        category: error.category || (transient ? 'DATABASE' : 'INTERNAL'), provider: error.provider,
+        retryable: transient || Boolean(error.retryable), message: error.message
       };
       taskLogger.warn('HISTORY_REFETCH_SEGMENT_FAILED', {
         jobId: String(job._id), symbol: job.symbol, from: segment.from, to: segment.to, attempts, ...failure
@@ -130,7 +151,7 @@ async function execute(job, asset, context, reportProgress) {
     asset, from: job.from, to: job.to, startVerified: job.startVerified, failedRanges, now: context.now()
   });
   const status = !failed.length ? 'SUCCEEDED' : failed.length === total ? 'FAILED' : 'PARTIAL';
-  await release(job, context.owner, { status, coverage, finishedAt: context.now() });
+  await finish(job, context.owner, { status, coverage, finishedAt: context.now() }, context.now());
 
   return {
     totalCount: total,

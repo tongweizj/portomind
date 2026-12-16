@@ -1,13 +1,11 @@
 // #142 单资产全历史重抓的待办与分段检查点。Cron Worker 领取执行；每次执行另记一条 TaskRun。
 const mongoose = require('mongoose');
-
-const JOB_STATUSES = ['QUEUED', 'RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED'];
-const SEGMENT_STATUSES = ['PENDING', 'DONE', 'NO_DATA', 'FAILED'];
+const { JOB_STATUS, SEGMENT_STATUS } = require('../constants/historyRefetch.constants');
 
 const SegmentSchema = new mongoose.Schema({
   from: { type: String, required: true },
   to: { type: String, required: true },
-  status: { type: String, enum: SEGMENT_STATUSES, default: 'PENDING' },
+  status: { type: String, enum: Object.values(SEGMENT_STATUS), default: SEGMENT_STATUS.PENDING },
   attempts: { type: Number, default: 0 },
   returned: Number,
   inserted: Number,
@@ -24,7 +22,7 @@ const HistoryRefetchJobSchema = new mongoose.Schema({
   market: { type: String, required: true },
   origin: { type: String, enum: ['MANUAL', 'AUTO', 'BATCH'], default: 'MANUAL' },
   requestedBy: { type: { id: String, username: String }, _id: false },
-  status: { type: String, enum: JOB_STATUSES, default: 'QUEUED' },
+  status: { type: String, enum: Object.values(JOB_STATUS), default: JOB_STATUS.QUEUED },
   // 仅 QUEUED / RUNNING 时等于 assetId：同一资产至多一个活动任务。
   activeKey: String,
   // 自动导入的意图标识（#143），保证一个意图只建一个任务。
@@ -33,6 +31,10 @@ const HistoryRefetchJobSchema = new mongoose.Schema({
   to: { type: String, required: true },
   startVerified: { type: Boolean, required: true },
   segments: [SegmentSchema],
+  // 分段没有覆盖全部历史（按缺口收窄，或只重做失败分段）：全历史请求不能直接沿用。
+  partial: Boolean,
+  // 执行中收到全历史请求时暂存的计划，本轮结束后按它重新排队。
+  pendingFull: mongoose.Schema.Types.Mixed,
   nextAttemptAt: { type: Date, required: true },
   leaseOwner: String,
   leaseExpiresAt: Date,
