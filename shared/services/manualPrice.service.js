@@ -3,8 +3,9 @@ const Asset = require('../models/asset');
 const { PRICE_SOURCES } = require('../constants/price.constants');
 const { isDateString } = require('../utils/marketTime');
 const { writePrice, priceBusinessDay } = require('./priceStorage.service');
+const { serviceError } = require('../utils/serviceError');
 
-const invalid = message => Object.assign(new Error(message), { status: 400, code: 'INVALID_PRICE' });
+const invalid = message => serviceError(message, 400, 'INVALID_PRICE');
 const isPrice = value => typeof value === 'number' && Number.isFinite(value) && value > 0;
 
 /**
