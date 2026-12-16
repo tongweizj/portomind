@@ -24,9 +24,16 @@ const STATUS = {
 };
 const GAP_LABELS = {
   UPSTREAM_GAP: '上游覆盖不足',
-  CALENDAR_UNVERIFIED: '待核对（日历未复核）',
+  CALENDAR_UNVERIFIED: '待核对（日历资料不足）',
   PENDING_REVIEW: '待核对（价格差异）',
   FETCH_FAILED: '抓取失败区间',
+};
+// 周末只计数；其他休市原因列出日期。行情源未提供停牌信息。
+const CLOSED_LABELS = {
+  HOLIDAY: '节假日休市',
+  ANNOUNCED_CLOSURE: '公告休市',
+  MANUAL: '人工登记休市',
+  PRE_LAUNCH: '市场开业前',
 };
 const REASONS = {
   UNKNOWN_SOURCE: '旧价来源不明',
@@ -47,7 +54,13 @@ function Coverage({ coverage }) {
         实际起止：{coverage.actualFrom ? `${coverage.actualFrom} 至 ${coverage.actualTo}` : '无价格'}
         {!coverage.startVerified && <Chip tone="warning" className="ml-2">起点未验证</Chip>}
       </li>
-      <li>待处理价格差异：{coverage.pendingDifferenceCount}；区间内已知休市日：{coverage.knownClosedDays}</li>
+      <li>
+        待处理价格差异：{coverage.pendingDifferenceCount}；区间内已知休市日：{coverage.knownClosedDays}
+        {coverage.closed?.WEEKEND && `（其中周末 ${coverage.closed.WEEKEND.count} 天）`}
+      </li>
+      {Object.entries(coverage.closed ?? {}).filter(([reason]) => reason !== 'WEEKEND').map(([reason, dates]) => (
+        <li key={reason}>{CLOSED_LABELS[reason] ?? reason}：{rangesText(dates)}</li>
+      ))}
       {pendingPublication.count > 0 && <li>待发布：{rangesText(pendingPublication)}</li>}
       {Object.entries(gaps).filter(([, gap]) => gap.count > 0).map(([key, gap]) => (
         <li key={key}>{GAP_LABELS[key] ?? key}：{rangesText(gap)}</li>
