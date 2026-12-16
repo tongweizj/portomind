@@ -94,10 +94,11 @@ function LogoMark() {
 
 export default function Sidebar() {
   const { pathname } = useLocation();
-  // OQ4 / AC11：子项默认收起，由 chevron 切换；展开态**不持久化**（仅组件内 useState，
-  // 不写 localStorage/sessionStorage），刷新即回到收起态。
+  // OQ4 / AC11：子项默认收起，由 chevron 切换；展开态按父项（label）各自记录，互不影响，
+  // **不持久化**（仅组件内 useState，不写 localStorage/sessionStorage），刷新即回到收起态。
   // 注：3.0 原型在组合频道内自动展开子项，与 AC11 冲突，此处保留 AC11。
-  const [expanded, setExpanded] = useState(false);
+  const [expandedItems, setExpandedItems] = useState({});
+  const toggleItem = (key) => setExpandedItems(prev => ({ ...prev, [key]: !prev[key] }));
 
   return (
     <aside
@@ -134,6 +135,7 @@ export default function Sidebar() {
           }
 
           // 含二级子项的父项：文本区跳落点，右侧 chevron 单独切换展开
+          const expanded = Boolean(expandedItems[label]);
           return (
             <div key={label} className="flex flex-col" style={{ gap: 4 }}>
               <div className="flex items-center" style={{ ...itemStyle(isActive), padding: 0 }}>
@@ -146,7 +148,7 @@ export default function Sidebar() {
                 </Link>
                 <button
                   type="button"
-                  onClick={() => setExpanded(value => !value)}
+                  onClick={() => toggleItem(label)}
                   aria-expanded={expanded}
                   aria-label={expanded ? `收起${label}` : `展开${label}`}
                   style={{
