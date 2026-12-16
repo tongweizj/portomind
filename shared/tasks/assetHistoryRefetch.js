@@ -18,18 +18,18 @@ const { toStorageSymbol } = require('../utils/symbol');
 const TASK = OPS_TASK_CONFIG.assetRefetch;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// 先领排队任务，再领租约过期的任务：反复中断的任务不会一直排在其他资产之前。
 async function claimNext({ owner, at, leaseMs }) {
-  return HistoryRefetchJob.findOneAndUpdate(
-    { $or: [
-      { status: 'QUEUED', nextAttemptAt: { $lte: at } },
-      { status: 'RUNNING', leaseExpiresAt: { $lt: at } }
-    ] },
+  const claim = (filter, inc) => HistoryRefetchJob.findOneAndUpdate(
+    filter,
     {
       $set: { status: 'RUNNING', leaseOwner: owner, leaseExpiresAt: new Date(at.getTime() + leaseMs) },
-      $inc: { claimCount: 1 }
+      $inc: { claimCount: 1, ...inc }
     },
     { new: true, sort: { nextAttemptAt: 1, _id: 1 } }
   ).lean();
+  return await claim({ status: 'QUEUED', nextAttemptAt: { $lte: at } })
+    || claim({ status: 'RUNNING', leaseExpiresAt: { $lt: at } }, { interruptions: 1 });
 }
 
 // 检查点与终态只允许当前租约持有者写入。
@@ -97,7 +97,20 @@ async function processSegment(job, index, asset, context) {
       await context.sleep(backoff[Math.min(attempts, backoff.length) - 1]);
     }
   }
-  await updateOwned(job, context.owner, { $set: { [path]: segment } });
+  await updateOwned(job, context.owner, { $set: { [path]: segment, interruptions: 0 } });
+}
+
+// 连续中断达到上限：未完成分段记为失败区间，之后可经重试重新排队。
+async function abandon(job, owner, at) {
+  const error = {
+    category: 'ATTEMPTS_EXHAUSTED', retryable: false,
+    message: `执行连续中断 ${job.interruptions} 次，已停止自动重试`
+  };
+  const segments = job.segments.map(segment => (
+    segment.status === 'PENDING' ? { ...segment, status: 'FAILED', error } : segment
+  ));
+  taskLogger.error('HISTORY_REFETCH_ABANDONED', { jobId: String(job._id), symbol: job.symbol });
+  await release(job, owner, { status: 'FAILED', error, segments, finishedAt: at });
 }
 
 async function execute(job, asset, context, reportProgress) {
@@ -162,12 +175,20 @@ async function runNextHistoryRefetch(options = {}) {
 
   const lockKey = `${TASK.lockKeyPrefix}${job.assetId}`;
   await closeInterruptedRuns(job, lockKey, context.now());
+  if (job.interruptions >= config.MAX_INTERRUPTIONS) {
+    await abandon(job, context.owner, context.now());
+    return snapshot();
+  }
 
   const asset = await getAssetById(job.assetId);
-  if (!asset || asset.market !== job.market || toStorageSymbol(asset.symbol, asset.market) !== job.symbol) {
-    const error = asset
-      ? { category: 'ASSET_CHANGED', message: '资产代码或市场已变更，请重新提交' }
-      : { category: 'ASSET_NOT_FOUND', message: '资产已删除' };
+  const changed = asset
+    && (asset.market !== job.market || toStorageSymbol(asset.symbol, asset.market) !== job.symbol);
+  // 批量任务只覆盖启用资产；手工与自动任务不看启用状态。
+  const inactive = job.origin === 'BATCH' && asset?.active === false;
+  if (!asset || changed || inactive) {
+    let error = { category: 'ASSET_NOT_FOUND', message: '资产已删除' };
+    if (changed) error = { category: 'ASSET_CHANGED', message: '资产代码或市场已变更，请重新提交' };
+    else if (inactive) error = { category: 'ASSET_INACTIVE', message: '资产已停用' };
     await release(job, context.owner, { status: 'FAILED', error, finishedAt: context.now() });
     return snapshot();
   }
