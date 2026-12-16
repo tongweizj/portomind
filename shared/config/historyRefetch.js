@@ -9,6 +9,10 @@ module.exports = Object.freeze({
   SEGMENT_BACKOFF_MS: Object.freeze([30 * 1000, 2 * MINUTE_MS]),
   // 资产锁被区间补采占用时的重新领取间隔。
   LOCK_DEFER_MS: MINUTE_MS,
+  // 执行进程连续中断（未正常结束且没有新检查点）达到此次数即记失败，不再领取。
+  MAX_INTERRUPTIONS: 3,
+  // 批量重抓同时在队列中的资产数：分批入队，手工提交的单资产任务不必排在整批之后。
+  BATCH_WINDOW: 5,
   // 分段年数：天天基金每页 20 条、整段一起重试，分段要小。
   SEGMENT_YEARS: Object.freeze({ TIANTIAN: 1, EASTMONEY: 5, YAHOO: 5 }),
   // 起点未知时的最早抓取日。

@@ -13,6 +13,7 @@ const RECORD_TASK_NAMES = Object.freeze([
   OPS_TASK_CONFIG.assetBackfill.taskName,
   OPS_TASK_CONFIG.assetBackfillBatch.taskName,
   OPS_TASK_CONFIG.assetRefetch.taskName,
+  OPS_TASK_CONFIG.assetRefetchBatch.taskName,
   OPS_TASK_CONFIG.priceIntegrity.taskName
 ]);
 
@@ -195,6 +196,8 @@ const INTEGRITY_STATUS = Object.freeze({
 });
 const RUN_STATUS = Object.freeze({ SUCCEEDED: 'succeeded', PARTIAL: 'partial', FAILED: 'failed' });
 const BATCH_STATUSES = new Set(['succeeded', 'partial', 'failed', 'skipped']);
+// #144 批量重抓运行中即可逐项回查，比批量补缺多「待处理 / 抓取中」。
+const REFETCH_BATCH_STATUSES = new Set([...BATCH_STATUSES, 'pending', 'running']);
 
 function assetRow(entry, overrides) {
   return {
@@ -278,6 +281,12 @@ const ASSET_RESULT_BUILDERS = Object.freeze({
       message: joinMessages(failures.map((failure) => failure.message).filter(Boolean))
     })];
   },
+  [OPS_TASK_CONFIG.assetRefetchBatch.taskName]: (doc) => entriesOf(doc.result).map((entry) => assetRow(entry, {
+    status: REFETCH_BATCH_STATUSES.has(entry.status) ? entry.status : 'unknown',
+    reason: entry.reason ?? null,
+    message: entry.message ?? null,
+    childRunId: stringOrNull(entry.runId)
+  })),
   [OPS_TASK_CONFIG.assetBackfillBatch.taskName]: (doc) => entriesOf(doc.result).map((entry) => assetRow(entry, {
     status: BATCH_STATUSES.has(entry.status) ? entry.status : 'unknown',
     reason: entry.reason ?? null,

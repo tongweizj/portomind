@@ -20,3 +20,16 @@ export async function listPriceDifferences(symbol) {
 export async function resolvePriceDifference(id, { action, expectedPrice }) {
   return (await api.post(`/price-differences/${id}/resolve`, { action, expectedPrice })).data;
 }
+
+// #144 重抓全部启用资产。名单由服务端固定。
+export async function previewHistoryRefetchBatch() {
+  return (await api.get('/history-refetch-batches/preview')).data;
+}
+
+export async function submitHistoryRefetchBatch() {
+  return (await api.post('/history-refetch-batches', {})).data;
+}
+
+export async function retryHistoryRefetchBatch(runId) {
+  return (await api.post(`/history-refetch-batches/${runId}/retry`)).data;
+}

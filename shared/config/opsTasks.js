@@ -49,6 +49,12 @@ const OPS_TASK_CONFIG = Object.freeze({
     lockKeyPrefix: 'ops:asset-backfill:',
     staleAfterMs: envMs('OPS_BACKFILL_STALE_MS', DEFAULT_STALE_MS)
   }),
+  // #144 全部启用资产重抓：一次批量运行一条父记录，同时至多一个。
+  assetRefetchBatch: Object.freeze({
+    taskName: 'asset-history-refetch-batch',
+    lockKey: 'ops:asset-refetch-batch',
+    staleAfterMs: envMs('OPS_BATCH_BACKFILL_STALE_MS', 60 * MINUTE_MS)
+  }),
   assetBackfillBatch: Object.freeze({
     taskName: 'asset-history-backfill-batch',
     lockKey: 'ops:asset-backfill-batch',

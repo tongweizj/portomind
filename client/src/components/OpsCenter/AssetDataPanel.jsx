@@ -25,6 +25,7 @@ import { usePriceSync } from '../../hooks/usePriceSync';
 import { getAllFilteredAssetIds } from '../../services/ops-center.service';
 import AssetBackfillControl from './AssetBackfillControl';
 import BatchBackfillControl from './BatchBackfillControl';
+import RefetchAllControl from './RefetchAllControl';
 import { getApiErrorMessage } from '../../services/api.client';
 import { Button, Card, Input, Select } from '../ui';
 
@@ -483,6 +484,8 @@ export default function AssetDataPanel() {
           <BatchBackfillControl assetIds={[...selectedIds]} />
         </div>
       )}
+
+      {isAdmin && <RefetchAllControl />}
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm" style={{ color: colors.textSecondary }}>
         <span>

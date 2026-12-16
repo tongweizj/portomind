@@ -512,6 +512,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `from` / `to` / `startVerified` | 请求区间（市场当地业务日）与起点是否来自上市日期 |
 | `segments[]` | 检查点：`from,to,status(PENDING/DONE/NO_DATA/FAILED),attempts,returned,inserted,updated,unchanged,retained,reasons,error` |
 | `nextAttemptAt` / `leaseOwner` / `leaseExpiresAt` / `claimCount` | 领取与租约；租约过期可被重新领取 |
+| `interruptions` | 上一个检查点之后租约过期的次数；达 3 次记 `FAILED` |
 | `runId` / `coverage` / `error` / `finishedAt` | 最近一次执行的 TaskRun、覆盖结果、任务级错误 |
 
 ## 5. 已知契约缺口（改之前先读这一节）
