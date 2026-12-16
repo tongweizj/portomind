@@ -27,7 +27,74 @@ test('按实际网页字段读取正确标的的成立日或上市日', async ()
     assert.equal((await fetchLaunchDate({ symbol, market }, { http })).launchDate.toISOString(), `${day}T12:00:00.000Z`);
   }
   assert.equal((await fetchLaunchDate({ symbol: '0701.HK', market: 'HK' }, { http })).reason, 'DATE_NOT_FOUND');
-  assert.equal((await fetchLaunchDate({ symbol: '600519.SS', market: 'CN-SH' }, { http })).reason, 'SOURCE_UNSUPPORTED');
+  assert.equal((await fetchLaunchDate({ symbol: 'BTC', market: 'CRYPTO' }, { http })).reason, 'SOURCE_UNSUPPORTED');
+});
+
+// 按请求的 secid 返回东方财富报价接口的实际响应结构；未登记的 secid 视为无此证券。
+function eastmoneyHttp(quotes) {
+  return { get: async (url, { params }) => ({ data: { rc: 0, data: quotes[params.secid] ?? null } }) };
+}
+
+test('沪深股票按市场和代码读取首次上市日期', async () => {
+  const http = eastmoneyHttp({
+    '1.600519': { f57: '600519', f58: '贵州茅台', f107: 1, f189: 20010827 },
+    '0.000001': { f57: '000001', f58: '平安银行', f107: 0, f189: 19910403 }
+  });
+  for (const [symbol, market, day] of [['600519.SS', 'CN-SH', '2001-08-27'], ['000001.SZ', 'CN-SZ', '1991-04-03']]) {
+    const found = await fetchLaunchDate({ symbol, market }, { http });
+    assert.equal(found.launchDate?.toISOString(), `${day}T12:00:00.000Z`);
+    assert.equal(found.provider, 'EASTMONEY');
+  }
+});
+
+test('沪深返回的代码或市场与资产不一致时不取日期', async () => {
+  const http = eastmoneyHttp({
+    '1.600519': { f57: '600000', f107: 1, f189: 19991110 },
+    '0.000001': { f57: '000001', f107: 1, f189: 19910403 }
+  });
+  for (const [symbol, market] of [['600519.SS', 'CN-SH'], ['000001.SZ', 'CN-SZ']]) {
+    assert.deepEqual(await fetchLaunchDate({ symbol, market }, { http }), { provider: 'EASTMONEY', reason: 'SYMBOL_MISMATCH' });
+  }
+});
+
+test('沪深无此证券、缺日期或日期无效时保留为空并给出原因', async () => {
+  const asset = { symbol: '600519.SS', market: 'CN-SH' };
+  const now = new Date('2026-12-16T12:00:00Z');
+  for (const [quote, reason] of [
+    [null, 'DATE_NOT_FOUND'],
+    [{ f57: '600519', f107: 1, f189: '-' }, 'DATE_NOT_FOUND'],
+    [{ f57: '600519', f107: 1, f189: 0 }, 'DATE_NOT_FOUND'],
+    [{ f57: '600519', f107: 1 }, 'DATE_NOT_FOUND'],
+    [{ f57: '600519', f107: 1, f189: 20011327 }, 'DATE_INVALID'],
+    [{ f57: '600519', f107: 1, f189: 20270101 }, 'DATE_INVALID']
+  ]) {
+    const http = eastmoneyHttp({ '1.600519': quote });
+    assert.deepEqual(await fetchLaunchDate(asset, { http, now }), { provider: 'EASTMONEY', reason }, JSON.stringify(quote));
+  }
+});
+
+test('沪深主报价地址失败时改用备用地址；全部失败时记录原因且不写库', async (t) => {
+  const write = t.mock.method(Asset, 'updateOne', async () => ({ modifiedCount: 1 }));
+  const quotes = eastmoneyHttp({ '1.600519': { f57: '600519', f107: 1, f189: 20010827 } });
+  const notFound = () => Object.assign(new Error('Request failed'), { response: { status: 404 } });
+  const fallback = {
+    get: async (url, options) => {
+      if (url.startsWith('https://push2.')) throw notFound();
+      return quotes.get(url, options);
+    }
+  };
+  const asset = { symbol: '600519.SS', market: 'CN-SH' };
+  assert.equal((await fetchLaunchDate(asset, { http: fallback })).launchDate?.toISOString(), '2001-08-27T12:00:00.000Z');
+
+  const down = { get: async () => { throw notFound(); } };
+  const report = await backfillLaunchDates({
+    apply: true,
+    dependencies: { listAssets: async () => [asset], fetchDate: row => fetchLaunchDate(row, { http: down }) }
+  });
+  assert.deepEqual(report.results, [
+    { symbol: '600519.SS', market: 'CN-SH', status: 'FAILED', provider: 'EASTMONEY', reason: 'NOT_FOUND' }
+  ]);
+  assert.equal(write.mock.callCount(), 0);
 });
 
 test('预览不写库，应用仅填仍缺失的日期并保留未知原因', async (t) => {
