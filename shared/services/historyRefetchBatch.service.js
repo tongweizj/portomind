@@ -7,12 +7,11 @@ const { OPS_TASK_CONFIG } = require('../config/opsTasks');
 const { getActiveAssets } = require('./asset.service');
 const { findActiveRunByLockKey } = require('./taskRunner');
 const { toStorageSymbol } = require('../utils/symbol');
+const { BATCH_ITEM_STATUS: ITEM } = require('../constants/historyRefetch.constants');
+const { serviceError: batchError } = require('../utils/serviceError');
 
 const TASK = OPS_TASK_CONFIG.assetRefetchBatch;
 
-function batchError(message, status, code) {
-  return Object.assign(new Error(message), { status, statusCode: status, code });
-}
 
 const accepted = (run, created) => ({ created, runId: String(run._id), assetCount: run.totalCount });
 
@@ -55,7 +54,7 @@ async function submitHistoryRefetchBatch({ operator, now = new Date() } = {}) {
     assetId: String(asset._id),
     symbol: toStorageSymbol(asset.symbol, asset.market),
     market: asset.market,
-    status: 'pending'
+    status: ITEM.PENDING
   }));
   if (!assets.length) throw batchError('没有启用资产', 400, 'NO_ACTIVE_ASSETS');
   return createRun({ assets, operator, now });
@@ -69,9 +68,9 @@ async function retryHistoryRefetchBatch(runId, { operator, now = new Date() } = 
   if (!source) throw batchError('Batch run not found', 404, 'BATCH_NOT_FOUND');
   if (source.status === 'RUNNING') throw batchError('批次仍在进行', 409, 'BATCH_RUNNING');
   const assets = source.result.assets
-    .filter(item => item.status === 'failed' || item.status === 'partial')
+    .filter(item => item.status === ITEM.FAILED || item.status === ITEM.PARTIAL)
     .map(({ assetId, symbol, market, jobId }) => ({
-      assetId, symbol, market, status: 'pending', ...(jobId ? { previousJobId: jobId } : {})
+      assetId, symbol, market, status: ITEM.PENDING, ...(jobId ? { previousJobId: jobId } : {})
     }));
   if (!assets.length) throw batchError('该批次没有失败项', 409, 'NOTHING_TO_RETRY');
   const result = await createRun({ assets, operator, retryOf: String(source._id), now });
