@@ -79,11 +79,12 @@ test('手动新建可省略 market，采用标准后缀或唯一资产市场', a
 });
 
 test('手动更新仅改数值时保留旧键，部分身份更新对不存在的记录返回 null', async (t) => {
-  const read = t.mock.method(Price, 'findById', () => ({ select: () => ({ lean: async () => null }) }));
-  const update = t.mock.method(Price, 'findByIdAndUpdate', async (_id, data) => data);
+  let current = { price: 20 };
+  t.mock.method(Price, 'findById', () => ({ select: () => ({ lean: async () => current }) }));
+  const update = t.mock.method(Price, 'findOneAndUpdate', async (_filter, data) => data.$set);
   const saved = await priceService.updatePrice('legacy', { price: 25 });
   assert.deepEqual([saved.price, saved.source, saved.symbol], [25, 'MANUAL', undefined]);
-  assert.equal(read.mock.callCount(), 0);
+  current = null;
   assert.equal(await priceService.updatePrice('missing', { market: 'US' }), null);
   assert.equal(update.mock.callCount(), 1);
 });
