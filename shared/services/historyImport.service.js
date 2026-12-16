@@ -9,6 +9,7 @@ const { taskLogger } = require('../config/logger');
 const { enqueueHistoryRefetch, planSegments } = require('./historyRefetch.service');
 const { countAssetCoverage, marketLocalDate } = require('./priceCoverage.service');
 const { resolveFetcher } = require('./priceFetch.service');
+const { historyCalendar } = require('./historyCoverage.service');
 
 // 仅当意图仍是本次处理的那一个时清除，期间的新写入保留到下一轮。
 const clear = (asset, field, key) => Asset.updateOne(
@@ -18,7 +19,10 @@ const clear = (asset, field, key) => Asset.updateOne(
 
 /** 重新评估的抓取范围：只补首个有价日之前新发现的缺口；上次的失败区间原样带过来供重试。 */
 async function planNewGap(plan, asset, previous) {
-  const { matchedDates, missingDates } = await countAssetCoverage(asset, plan.from, plan.to);
+  const { expected } = await historyCalendar(asset.market, plan.from, plan.to);
+  const { matchedDates, missingDates } = await countAssetCoverage(asset, plan.from, plan.to, {
+    expectedTradingDates: () => expected
+  });
   const gap = matchedDates.length ? missingDates.filter(day => day < matchedDates[0]) : missingDates;
   const years = config.SEGMENT_YEARS[resolveFetcher(asset).provider] || 1;
   const segments = gap.length ? planSegments(gap[0], gap[gap.length - 1], years) : [];
