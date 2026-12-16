@@ -1,10 +1,9 @@
 // #144 重抓全部启用资产：预览数量 → 确认（服务端固定名单）→ 轮询批次进度。
 // 进度与逐资产结果在「采集记录」回查，刷新页面不丢失。
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { useOpsTaskRun } from '../../hooks/useOpsTaskRun';
 import { getApiErrorMessage } from '../../services/api.client';
-import { previewHistoryRefetchBatch, submitHistoryRefetchBatch } from '../../services/history-refetch.service';
+import { useHistoryRefetchBatch } from '../../hooks/useHistoryRefetch';
 import { ASSET_VIEW_PARAM, ASSET_VIEW_RECORDS, LOG_TAB_ASSETS, LOG_TAB_PARAM } from '../../constants/logTabs';
 import { colors } from '../../constants/design-tokens';
 import { Button, Card } from '../ui';
@@ -17,15 +16,7 @@ const RESULT_LABELS = Object.freeze({
 });
 
 export default function RefetchAllControl() {
-  const queryClient = useQueryClient();
-  const preview = useMutation({ mutationFn: previewHistoryRefetchBatch });
-  const submit = useMutation({
-    mutationFn: submitHistoryRefetchBatch,
-    onSuccess: () => {
-      preview.reset();
-      queryClient.invalidateQueries({ queryKey: ['ops-center-task-records'] });
-    }
-  });
+  const { preview, submit } = useHistoryRefetchBatch();
   const runId = submit.data?.runId ?? preview.data?.activeRunId ?? null;
   const { run } = useOpsTaskRun(runId);
   const error = preview.error || submit.error;

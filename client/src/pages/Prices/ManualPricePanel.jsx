@@ -1,6 +1,6 @@
 // 历史价格页的管理员补录 / 更正表单（#141）。
-import { useEffect, useState } from 'react';
-import { findAssetBySymbol, saveManualPrice } from '../../services/manualPrice.service';
+import { useState } from 'react';
+import { useManualPrice } from '../../hooks/useManualPrice';
 import { getPriceHistory } from '../../services/price.service';
 import { getApiErrorMessage } from '../../services/api.client';
 import { colors } from '../../constants/design-tokens';
@@ -12,19 +12,11 @@ import { priceSourceLabel } from './priceSource';
  * onChanged(date)：该业务日价格已变化（本次写入或他人先写入），页面应刷新到该日。
  */
 export default function ManualPricePanel({ symbol, initialDate = '', correcting, onCancelCorrect, onChanged }) {
-  const [asset, setAsset] = useState();
+  const { asset, loadError, save } = useManualPrice(symbol);
   const [date, setDate] = useState(initialDate);
   const [price, setPrice] = useState('');
-  const [pending, setPending] = useState(false);
   const [message, setMessage] = useState(null); // { ok, text }
-
-  useEffect(() => {
-    let cancelled = false;
-    findAssetBySymbol(symbol)
-      .then(found => { if (!cancelled) setAsset(found); })
-      .catch(error => { if (!cancelled) setMessage({ ok: false, text: getApiErrorMessage(error, '资产信息加载失败') }); });
-    return () => { cancelled = true; };
-  }, [symbol]);
+  const pending = save.isPending;
 
   // 进入或退出更正时重置表单。
   const [target, setTarget] = useState(correcting);
@@ -33,6 +25,13 @@ export default function ManualPricePanel({ symbol, initialDate = '', correcting,
     setDate(correcting ? correcting.date : '');
     setPrice(correcting ? String(correcting.price) : '');
     if (correcting) setMessage(null);
+  }
+
+  // 从覆盖缺口链接进入另一日期时预填。
+  const [prefill, setPrefill] = useState(initialDate);
+  if (prefill !== initialDate) {
+    setPrefill(initialDate);
+    if (initialDate) setDate(initialDate);
   }
 
   const describeExisting = async () => {
@@ -50,10 +49,11 @@ export default function ManualPricePanel({ symbol, initialDate = '', correcting,
     if (!date) return setMessage({ ok: false, text: '请选择业务日' });
     if (!Number.isFinite(value) || value <= 0) return setMessage({ ok: false, text: '价格必须大于 0' });
 
-    setPending(true);
     setMessage(null);
     try {
-      await saveManualPrice(asset._id, { date, price: value, expectedPrice: correcting ? correcting.price : null });
+      await save.mutateAsync({
+        assetId: asset.assetId, date, price: value, expectedPrice: correcting ? correcting.price : null
+      });
       setMessage({ ok: true, text: `已保存 ${date} 的手工价格 ${value}` });
       setPrice('');
       onCancelCorrect();
@@ -72,8 +72,6 @@ export default function ManualPricePanel({ symbol, initialDate = '', correcting,
       } else {
         setMessage({ ok: false, text: getApiErrorMessage(error, '保存失败') });
       }
-    } finally {
-      setPending(false);
     }
   };
 
@@ -101,6 +99,11 @@ export default function ManualPricePanel({ symbol, initialDate = '', correcting,
           </Button>
           {correcting && <Button onClick={onCancelCorrect}>取消更正</Button>}
         </form>
+      )}
+      {loadError && (
+        <p role="alert" className="mt-2 text-sm" style={{ color: colors.statusWarn }}>
+          {getApiErrorMessage(loadError, '资产信息加载失败')}
+        </p>
       )}
       {message && (
         <p role={message.ok ? 'status' : 'alert'} data-testid="manual-price-message" className="mt-2 text-sm"
