@@ -69,6 +69,10 @@ function stubPriceStore(t) {
     Object.assign(row, update.$set);
     return { acknowledged: true };
   });
+  t.mock.method(PriceDifference, 'updateMany', async (filter, update) => {
+    for (const row of differences.filter(item => matches(item, filter))) Object.assign(row, update.$set);
+    return { acknowledged: true };
+  });
   return { prices, differences, seed: doc => insert({ ...doc, timestamp: new Date(doc.timestamp) }) };
 }
 

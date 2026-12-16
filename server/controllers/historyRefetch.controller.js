@@ -5,17 +5,7 @@ const { getAssetById } = require('@portomind/shared/services/asset.service');
 const { listPendingDifferences, resolveDifference } = require('@portomind/shared/services/priceStorage.service');
 const { normalizeSymbol, toStorageSymbol } = require('@portomind/shared/utils/symbol');
 const { success, failure } = require('../utils/apiResponse');
-
-const handle = fn => async (req, res, next) => {
-  try {
-    return await fn(req, res);
-  } catch (error) {
-    if (error.status && error.status < 500) {
-      return failure(req, res, error.status, error.message, undefined, { code: error.code });
-    }
-    return next(error);
-  }
-};
+const handle = require('../utils/handleServiceError');
 
 const notFound = (req, res) => failure(req, res, 404, 'Asset not found', undefined, { code: 'ASSET_NOT_FOUND' });
 
@@ -29,6 +19,7 @@ exports.locate = handle(async (req, res) => {
   return success(res, {
     assetId: String(asset._id),
     symbol: toStorageSymbol(asset.symbol, asset.market),
+    currency: asset.currency,
     job: await jobs.findHistoryRefetchJobByAsset(asset._id)
   });
 });

@@ -8,9 +8,8 @@
 
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/authContext';
-import { retryHistoryRefetchBatch } from '../../services/history-refetch.service';
+import { useRetryHistoryRefetchBatch } from '../../hooks/useHistoryRefetch';
 import { ROUTES } from '../../constants/routes';
 import { EmptyState, ErrorState, LoadingState } from '../DataState';
 import { colors } from '../../constants/design-tokens';
@@ -137,11 +136,7 @@ function missingRangesText(row) {
 // #144 只把失败与部分失败的资产开成一个新批次，原记录保留。
 function RetryFailedBatch({ runId }) {
   const { isAdmin } = useAuth();
-  const queryClient = useQueryClient();
-  const retry = useMutation({
-    mutationFn: retryHistoryRefetchBatch,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ops-center-task-records'] })
-  });
+  const retry = useRetryHistoryRefetchBatch();
   if (!isAdmin) return null;
   return (
     <div className="flex flex-wrap items-center gap-3">

@@ -285,3 +285,38 @@ test('领取调度：默认开启；HISTORY_REFETCH_ENABLED=false 停止领取�
   await jobs[0].callback();
   assert.equal((await service.getHistoryRefetchJob(job.jobId)).status, 'SUCCEEDED');
 });
+
+test('分段全部完成但收尾持续失败：任务记失败后仍可重试并完成', { skip }, async (t) => {
+  const { job } = await submit();
+  const broken = t.mock.method(require('@portomind/shared/models/priceDifference'), 'find', () => { throw new Error('down'); });
+  const source = fakeSource();
+  let last;
+  for (let i = 0; i < 4; i += 1) {
+    last = await run(source, { now: new Date(NOW.getTime() + i * 3 * 60 * 1000) }).catch(() => last);
+  }
+  assert.deepEqual([last.status, last.failedRanges, last.retryable], ['FAILED', [], true]);
+  broken.mock.restore();
+
+  const fetched = source.calls.length;
+  await service.retryFailedHistoryRefetch(job.jobId, { now: NOW });
+  const done = await run(source);
+  assert.deepEqual([done.status, done.retryable, source.calls.length], ['SUCCEEDED', false, fetched]);
+  assert.ok(done.coverage);
+});
+
+test('写库时的瞬时数据库错误按可重试处理，分段不立即失败', { skip }, async () => {
+  await submit();
+  const { saveHistory } = require('@portomind/shared/services/priceStorage.service');
+  let writes = 0;
+  const done = await runNextHistoryRefetch({
+    fetchHistory: fakeSource().fetchHistory,
+    saveHistory: (...args) => {
+      writes += 1;
+      if (writes === 1) throw new mongoose.mongo.MongoNetworkError('connection reset');
+      return saveHistory(...args);
+    },
+    now: () => NOW,
+    sleep: async () => {}
+  });
+  assert.deepEqual([done.status, done.failedRanges], ['SUCCEEDED', []]);
+});
