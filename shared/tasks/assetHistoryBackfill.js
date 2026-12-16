@@ -118,6 +118,7 @@ async function runAssetBackfill(asset, from, to, options = {}) {
   // 抓取规划只合并连续缺失日；报告区间仍按 3 天容差合并。
   const ranges = groupMissingRanges(before.missingDates, 1);
   const failures = [];
+  const priceRetainedReasons = {};
   let completed = 0;
   await reportProgress(0, ranges.length);
 
@@ -129,6 +130,9 @@ async function runAssetBackfill(asset, from, to, options = {}) {
         { symbols: [asset.symbol], concurrency: 1 }
       );
       for (const result of results || []) {
+        for (const [reason, count] of Object.entries(result?.write?.reasons || {})) {
+          priceRetainedReasons[reason] = (priceRetainedReasons[reason] || 0) + count;
+        }
         if (result && result.error) {
           const error = new Error(result.error.message || 'history sync failed');
           Object.assign(error, result.error);
@@ -168,7 +172,8 @@ async function runAssetBackfill(asset, from, to, options = {}) {
     requestedRangesTruncated: requested.truncated,
     missingRanges: remaining.ranges,
     missingRangesTruncated: remaining.truncated,
-    failureRanges: failures.slice(0, MAX_MISSING_RANGES)
+    failureRanges: failures.slice(0, MAX_MISSING_RANGES),
+    priceRetainedReasons
   };
 
   return {

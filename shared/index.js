@@ -21,6 +21,7 @@ lazy(models, 'fxRate', './models/fxRate');
 lazy(models, 'db', './models/index');
 lazy(models, 'portfolio', './models/portfolio');
 lazy(models, 'price', './models/price');
+lazy(models, 'PriceDifference', './models/priceDifference');
 lazy(models, 'rebalanceRecord', './models/rebalanceRecord');
 lazy(models, 'taskRun', './models/taskRun');
 lazy(models, 'transaction', './models/transaction');

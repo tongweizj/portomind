@@ -96,10 +96,11 @@ async function syncActiveAssetPrices(dependencies = {}, context = {}) {
           );
         }
       }
-      await persistPrice(priceData, context);
+      const written = await persistPrice(priceData, { ...context, assetCurrency: asset.currency });
       summary.successCount += 1;
       summary.assets.push(assetResult(asset, 'fetched', {
-        priceDate: todayString(priceData.timestamp)
+        priceDate: todayString(priceData.timestamp),
+        ...(written?.outcome === 'retained' ? { priceRetainedReason: written.reason } : {})
       }));
       taskLogger.info('PRICE_SYNC_ASSET_SUCCEEDED', {
         symbol: asset.symbol,
