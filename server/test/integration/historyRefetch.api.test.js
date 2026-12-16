@@ -57,7 +57,7 @@ test('提交、重试与处理差异仅管理员', async () => {
 test('提交返回任务标识；按代码或任务号可回查，重复提交返回同一任务', { skip }, async () => {
   const asset = await Asset.create({ symbol: 'TEST.US', name: 'T', market: 'US', currency: 'USD', type: 'stock', active: false });
   const before = await call('GET', '/api/history-refetch?symbol=TEST.US');
-  assert.deepEqual(before.body.data, { assetId: String(asset._id), symbol: 'TEST.US', job: null });
+  assert.deepEqual(before.body.data, { assetId: String(asset._id), symbol: 'TEST.US', currency: 'USD', job: null });
 
   const created = await call('POST', '/api/history-refetch', { assetId: String(asset._id) });
   assert.equal(created.status, 202);
@@ -132,4 +132,51 @@ test('新增启用资产返回排队任务号，停用资产不返回；响应�
 
   const inactive = await call('POST', '/api/assets', { ...body, symbol: 'OFF', active: false });
   assert.equal(inactive.body.data.historyTask, undefined);
+});
+
+test('旧裸代码资产按价格代码可定位，返回 assetId 与原币种（供补录表单）', { skip }, async () => {
+  const asset = await Asset.create({ symbol: 'OLD', name: 'O', market: 'US', currency: 'USD', type: 'stock' });
+  const located = await call('GET', '/api/history-refetch?symbol=OLD.US');
+  assert.deepEqual([located.body.data.assetId, located.body.data.currency], [String(asset._id), 'USD']);
+});
+
+const resolveAdopt = (difference, expectedPrice) =>
+  call('POST', `/api/price-differences/${difference._id}/resolve`, { action: 'ADOPT', expectedPrice });
+
+test('差异记录后手工录入或锁定的价格不可被采用覆盖，列表给出当前来源', { skip }, async () => {
+  for (const [day, patch] of [['2026-08-10', { source: 'MANUAL' }], ['2026-08-11', { locked: true }]]) {
+    const difference = await seedDifference(day);
+    await Price.updateOne({ timestamp: new Date(`${day}T04:00:00Z`) }, { $set: patch });
+    const listed = (await call('GET', '/api/price-differences?symbol=TEST.US')).body.data
+      .find(item => item.id === String(difference._id));
+    assert.deepEqual([listed.currentSource, listed.currentLocked], [patch.source ?? null, Boolean(patch.locked)]);
+
+    const adopt = await resolveAdopt(difference, 7);
+    assert.deepEqual([adopt.status, adopt.body.code], [409, 'PRICE_PROTECTED']);
+    assert.equal((await Price.findOne({ timestamp: new Date(`${day}T04:00:00Z`) }).lean()).price, 7);
+  }
+});
+
+test('手工写入（补录端点与按 id 编辑）关闭当日待处理差异', { skip }, async () => {
+  const asset = await Asset.create({ symbol: 'TEST.US', name: 'T', market: 'US', currency: 'USD', type: 'stock', active: false });
+  const first = await seedDifference('2026-08-10');
+  const second = await seedDifference('2026-08-11');
+  await call('POST', `/api/assets/${asset._id}/manual-prices`, { date: '2026-08-10', price: 8, expectedPrice: 7 });
+  const row = await Price.findOne({ timestamp: new Date('2026-08-11T04:00:00Z') }).lean();
+  await call('PUT', `/api/prices/${row._id}`, { price: 9 });
+  assert.equal((await call('GET', '/api/price-differences?symbol=TEST.US')).body.data.length, 0);
+  for (const [difference, expected] of [[first, 8], [second, 9]]) {
+    const adopt = await resolveAdopt(difference, expected);
+    assert.deepEqual([adopt.status, adopt.body.code], [409, 'DIFFERENCE_RESOLVED']);
+  }
+});
+
+test('采用抓取价新建记录时与并发写入冲突返回 409 PRICE_CHANGED', { skip }, async (t) => {
+  const difference = await PriceDifference.create({
+    symbol: 'TEST.US', businessDay: '2026-08-12', market: 'US', incomingPrice: 10,
+    incomingSource: 'HISTORY', reason: 'UNKNOWN_SOURCE'
+  });
+  t.mock.method(Price, 'create', async () => { throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 }); });
+  const adopt = await resolveAdopt(difference, null);
+  assert.deepEqual([adopt.status, adopt.body.code], [409, 'PRICE_CHANGED']);
 });
