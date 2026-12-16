@@ -122,6 +122,7 @@ module.exports = { startXxxScheduler };
 | `asset-history-backfill` | 单资产历史补采（TASK-072） |
 | `asset-history-backfill-batch` | 批量补缺失父任务（TASK-074） |
 | `asset-history-refetch` | 单资产全历史重抓的一次执行（#142） |
+| `asset-history-refetch-batch` | 全部启用资产重抓的父记录（#144） |
 | `rebalance-check` | 再平衡分发的**父任务**（TASK-057；记录 due / skipped / perPortfolio） |
 
 ### 5.2 runKey（防重键）
@@ -136,6 +137,7 @@ module.exports = { startXxxScheduler };
 | 再平衡 自动（父任务 `rebalance-check`） | `marketDate(now, timezone)`（如 `2026-10-01`） |
 | 单资产历史补采 手动 | `manual:<assetId>:<ISO 时间>`（按资产区分，允许不同资产并行） |
 | 全历史重抓 | `full:<jobId>:<领取次数>`；与单资产补采共用 `lockKey`（`ops:asset-backfill:<assetId>`） |
+| 全部启用资产重抓 | `batch:<runId>`；运行中持有 `lockKey`（`ops:asset-refetch-batch`），同时至多一个批次 |
 | 批量补缺失 手动 | `manual:<ISO 时间>`（父任务；子任务沿用单资产格式） |
 
 `price-integrity-check` 的手动与定时触发共享同一 `lockKey`，因此 `runKey` 不同也不能并发；手动触发冲突返回 `409 TASK_ALREADY_RUNNING`，定时触发写 `taskskips` 后跳过。
@@ -183,6 +185,7 @@ TASK-070 起，带 `lockKey` 的任务在 `RUNNING` 期间维护 `progress: {com
 | `asset-history-backfill` | `{assetId,symbol,market,from,to,expectedCount,missingBeforeCount,missingAfterCount,fetchedCount,requestedRanges[],requestedRangesTruncated,missingRanges[],missingRangesTruncated,failureRanges[]}`；同步等待端点返回同一摘要的关键字段。 |
 | `asset-history-backfill-batch` | `{assetCount,successCount,failureCount,skippedCount,allFailed,missingBeforeCount,missingAfterCount,fetchedCount,assets:[{assetId,symbol,market,status:'succeeded'\|'partial'\|'failed'\|'skipped',runId,from,to,missingBeforeCount,missingAfterCount,fetchedCount,reason?,message?}]}`；父任务只聚合，子任务为单资产结果。`failureCount = assetCount - successCount`（含 skipped），因此存在跳过资产时父任务终态为 `PARTIAL`。父任务终态：全部资产 `succeeded` → `SUCCEEDED`；全部资产实际执行后未成功（每项 `failed`/`partial`）→ `FAILED`，此时 `allFailed: true`；其余（含成功与失败混合、存在 `skipped`、全部 `skipped`）→ `PARTIAL`。空批次被入口 400 拦截。`FAILED` 终态仍完整写入 `result.assets` 与 `failures[]`，与任务异常抛出的 `FAILED`（`failures[0].item` 为任务名、无 `result`）可用 `result` 是否存在区分。 |
 | `asset-history-refetch` | `{jobId,assetId,symbol,market,from,to,startVerified,counts,failureRanges[],coverage}`，字段见 [API_CONTRACT.md](./API_CONTRACT.md) 「全历史重抓」；`totalCount` 为分段数 |
+| `asset-history-refetch-batch` | `{assetCount,retryOf?,requestedBy,assets:[{assetId,symbol,market,status,jobId?,runId?,from?,to?,reason?,message?}]}`；运行中持续更新。`failureCount` 含 skipped；全部成功 → `SUCCEEDED`，全部 `failed` → `FAILED`，其余 `PARTIAL`。 |
 | `rebalance-check` | `{ totalPortfolios, dueCount, skippedCount, perPortfolio:[{portfolioId,due,needsRebalance,suggestionsCount,recordId,status,failureReason?,skipReason?}] }` |
 
 价格完整性检查在资产总数大于零且全部跳过时记录 `allSkipped: true`、`checkedCount: 0` 和 `completenessRatio: null`。这些字段表示本次未检查，同样用于结束日志。TaskRun 运行状态沿用现有判定。TASK-070 起 `skippedCount` 是未检查总数（无 `launchDate` + 样本不足）；看板的 `skippedNoLaunchDate` 从 `result.assets[].status` 派生，不再用 `skippedCount` 代替。
@@ -224,7 +227,16 @@ mongosh 'mongodb://127.0.0.1:27017/portomind_dev' \
 - 领取是条件更新，带 2 分钟租约并在执行中续租。Worker 中断后租约过期即被重新领取：遗留的 TaskRun 记 `FAILED`（`INTERRUPTED`），只续做 `PENDING` 分段。写价后、登记检查点前中断时该分段整段重放，结果幂等。
 - 分段按自然年（天天基金 1 年，东财 / Yahoo 5 年）。行情层重试耗尽后，可重试错误整段再试至多 3 次（间隔 30 秒、2 分钟），之后记为失败区间，可经 API 只重试失败区间。
 - 资产锁被区间补采占用时保持排队，1 分钟后再领取。
+- 分段之外抛错或进程反复崩溃：同一任务在没有新检查点的情况下连续 3 次租约过期后记 `FAILED`（`ATTEMPTS_EXHAUSTED`），未完成分段可重试。排队任务先于过期任务领取。
+- 批量重抓（#144）在同一轮领取中推进：按固定名单分批入队（同时至多 5 只，复用该资产的活动任务），提交后停用或删除的资产记跳过，结果汇总回批次记录；`HISTORY_REFETCH_ENABLED=false` 一并停止。
 - 自动导入（#143）：每轮领取前先处理启用资产上的 `Asset.historyImport` 意图（`shared/services/historyImport.service`），补上保存后中断的登记和 `launchDateFetch` CLI 写入日期后的重新评估。重新评估只抓首个有价日之前新发现的缺口（可能为 0 分段，仅重算覆盖），并带上上次的失败区间；资产有其他活动任务时等其结束；从未导入过的存量资产只清除意图。
+
+### 首轮上线步骤（人工验收）
+
+1. 确认 cron-worker 运行中且 `HISTORY_REFETCH_ENABLED`、`PRICE_OVERWRITE_ENABLED` 为预期值。
+2. 选一只已有多年历史的资产，在历史价格页执行「全历史重抓」：抽查若干日期与交易所收盘价 / 基金单位净值一致；处理价格差异列表；确认手工价与锁定价未变。
+3. 结果符合预期后，管理员在运维中心「资产数据」执行「重抓所有启用资产」，核对预览数量后确认。
+4. 在「采集记录」查看逐资产结果，对失败项执行「重试失败项」，记录试跑与首轮结果到 #144。
 - 回退：`HISTORY_REFETCH_ENABLED=false` 停止领取新任务，检查点、价格与采集记录保留。历史价覆盖仍受本进程的 `PRICE_OVERWRITE_ENABLED` 控制。
 
 ---
