@@ -21,10 +21,13 @@ export const OPS_CENTER_DEFAULT_FILTERS = Object.freeze({
 export const OPS_RECORDS_DEFAULT_PAGE_SIZE = 20;
 export const OPS_PRICE_SYNC_TASK_NAME = 'daily-price-sync';
 
+export const OPS_REFETCH_BATCH_TASK_NAME = 'asset-history-refetch-batch';
+
 export const OPS_RECORD_TYPES = Object.freeze([
   { value: OPS_PRICE_SYNC_TASK_NAME, label: '今日同步' },
   { value: 'asset-history-backfill', label: '单资产补采' },
   { value: 'asset-history-backfill-batch', label: '批量补缺失' },
   { value: 'asset-history-refetch', label: '全历史重抓' },
+  { value: OPS_REFETCH_BATCH_TASK_NAME, label: '全部启用资产重抓' },
   { value: 'price-integrity-check', label: '完整性刷新' }
 ]);
