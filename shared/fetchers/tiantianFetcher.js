@@ -42,7 +42,7 @@ function toRecord(symbol, item) {
   const date = item && item.FSRQ;
   const price = Number(item && item.DWJZ);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(price)) return null;
-  return { symbol, price, timestamp: new Date(`${date}T12:00:00.000Z`) };
+  return { symbol, price, currency: 'CNY', timestamp: new Date(`${date}T12:00:00.000Z`) };
 }
 
 // 最新净值：不传日期区间取最近一期已发布单位净值；查无净值视为证券不存在。

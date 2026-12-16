@@ -225,3 +225,68 @@ test('Tiantian：fetchHistory 超出单页(20 条)时分页取全', async () => 
   assert.equal(http.calls.length, 2);
   assert.equal(http.callsOptions[1].params.pageIndex, 2);
 });
+
+// ---- #140：价格口径（实际收盘价 / 单位净值、原币种、当地业务日） ----
+
+test('Eastmoney：历史 K 线请求不复权，记录带人民币币种', async () => {
+  let params;
+  const http = mockHttp((url, options) => {
+    params = options.params;
+    return { data: { data: { klines: ['2024-01-02,1715.00,1685.01'] } } };
+  });
+  const records = await eastmoneyFetcher.fetchHistory('600519', new Date('2024-01-02'), new Date('2024-01-02'), http);
+  assert.equal(params.fqt, 0);
+  assert.deepEqual([records[0].price, records[0].currency], [1685.01, 'CNY']);
+});
+
+// 样例取自 Yahoo chart API 的 AAPL 2020-08-27/28/31（4:1 拆股于 08-31 生效）。
+test('Yahoo：还原拆股复权，得到交易当日实际收盘价', async () => {
+  const http = mockHttp(() => ({
+    data: { chart: { result: [{
+      meta: { currency: 'USD', priceHint: 2, exchangeTimezoneName: 'America/New_York' },
+      timestamp: [1598535000, 1598621400, 1598880600],
+      events: { splits: { 1598880600: { date: 1598880600, numerator: 4, denominator: 1 } } },
+      indicators: { quote: [{ close: [125.01000213623047, 124.80750274658203, 129.0399932861328] }] }
+    }] } }
+  }));
+  const records = await yahooFetcher.fetchHistory('AAPL', new Date('2020-08-27'), new Date('2020-08-29'), http);
+  // 拆股在区间之后：查询须延伸到当前才能拿到拆股事件，返回值仍裁到请求区间
+  assert.ok(http.callsOptions[0].params.period2 > Date.parse('2026-01-01') / 1000);
+  assert.equal(http.callsOptions[0].params.events, 'split');
+  assert.deepEqual(records.map(r => [r.timestamp.toISOString().slice(0, 10), r.price, r.currency]),
+    [['2020-08-27', 500.04, 'USD'], ['2020-08-28', 499.23, 'USD']]);
+});
+
+test('Yahoo：拆股比例不可用时拒绝整段历史，并说明原因', async () => {
+  const http = mockHttp(() => ({
+    data: { chart: { result: [{
+      meta: { currency: 'USD' }, timestamp: [1598535000],
+      events: { splits: { 1: { date: 1598880600 } } },
+      indicators: { quote: [{ close: [125] }] }
+    }] } }
+  }));
+  await assert.rejects(
+    yahooFetcher.fetchHistory('AAPL', new Date('2020-08-27'), new Date('2020-08-28'), http),
+    { category: 'INVALID_RESPONSE', message: /split/ });
+});
+
+test('Yahoo：历史日期按交易所当地日期', async () => {
+  const http = mockHttp(() => ({
+    data: { chart: { result: [{
+      meta: { currency: 'HKD', exchangeTimezoneName: 'Asia/Hong_Kong' },
+      // 香港 2024-01-02 00:00 = UTC 2024-01-01T16:00Z
+      timestamp: [Date.parse('2024-01-01T16:00:00Z') / 1000],
+      indicators: { quote: [{ close: [290] }] }
+    }] } }
+  }));
+  const [record] = await yahooFetcher.fetchHistory('0700.HK', new Date('2024-01-01'), new Date('2024-01-03'), http);
+  assert.equal(record.timestamp.toISOString().slice(0, 10), '2024-01-02');
+});
+
+test('Tiantian：历史为单位净值（非累计净值），记录带人民币币种', async () => {
+  const http = mockHttp(() => ({
+    data: { Data: { LSJZList: [{ FSRQ: '2024-01-05', DWJZ: '0.7510', LJJZ: '3.3140' }] }, TotalCount: 1 }
+  }));
+  const [record] = await tiantianFetcher.fetchHistory('000001', new Date('2024-01-05'), new Date('2024-01-05'), http);
+  assert.deepEqual([record.price, record.currency], [0.751, 'CNY']);
+});
