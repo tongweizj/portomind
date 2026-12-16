@@ -155,7 +155,10 @@ async function retryFailedHistoryRefetch(jobId, { now = new Date() } = {}) {
   const failed = job.segments.filter(segment => segment.status === 'FAILED');
   if (!failed.length) throw refetchError('该任务没有失败区间', 409, 'NOTHING_TO_RETRY');
   for (const segment of failed) Object.assign(segment, { status: 'PENDING', attempts: 0, error: undefined });
-  Object.assign(job, { status: 'QUEUED', activeKey: job.assetId, nextAttemptAt: now, finishedAt: undefined });
+  Object.assign(job, {
+    status: 'QUEUED', activeKey: job.assetId, nextAttemptAt: now, interruptions: 0,
+    error: undefined, finishedAt: undefined
+  });
   try {
     await job.save();
   } catch (error) {
