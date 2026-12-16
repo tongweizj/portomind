@@ -151,6 +151,25 @@ async function getRatesForDate(currency, date) {
   return docs.filter(doc => basisOf(doc) === FX_DATE_BASIS.QUOTE).sort(byPriority).map(present);
 }
 
+/**
+ * 日期范围（含端点）内各币种、各实际报价日期的全部可信报价，按优先级排序；一次查库。
+ * 返回 Map<'YYYY-MM-DD', { USD?: presented[], CAD?: ..., HKD?: ... }>；与 getRatesForDate 同口径（交易日历批量读取用）。
+ */
+async function getRatesForRange(from, to, currencies = SUPPORTED_CURRENCIES) {
+  const docs = await FxRate.find({
+    currency: { $in: currencies.map(c => String(c).toUpperCase()) },
+    date: { $gte: dayStartOf(from), $lte: dayStartOf(to) }
+  }).lean();
+  const result = new Map();
+  for (const doc of docs.filter(item => basisOf(item) === FX_DATE_BASIS.QUOTE).sort(byPriority)) {
+    const date = dateString(doc.date);
+    if (!result.has(date)) result.set(date, {});
+    const day = result.get(date);
+    (day[doc.currency] = day[doc.currency] || []).push(present(doc));
+  }
+  return result;
+}
+
 /** 截至查询时点最近一个有可信报价的日期，取同日优先级最高的一笔；没有返回 null。 */
 async function getRateAsOf(currency, instant = new Date()) {
   const docs = await FxRate.find({ currency: String(currency).toUpperCase(), date: { $lte: instant } }).lean();
@@ -315,6 +334,7 @@ module.exports = {
   getShadowingSources,
   getRateForDate,
   getRatesForDate,
+  getRatesForRange,
   getRateAsOf,
   getLatestRates,
   getLatestRateDocs,

@@ -70,6 +70,7 @@ export function resolveBreadcrumb(pathname, entityLabel) {
   }
 
   if (section === 'prices') {
+    if (second === 'calendar') return crumb('交易日历', [PRICES_CHANNEL]);
     if (second && third === 'history') return crumb(`价格历史 · ${second}`, [PRICES_CHANNEL, PRICES_TODAY]);
     return crumb('今日行情', [PRICES_CHANNEL]);
   }

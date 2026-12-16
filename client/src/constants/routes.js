@@ -10,6 +10,8 @@ export const ROUTE_PATTERNS = Object.freeze({
   ASSET_DETAIL: '/instruments/:id',
   // TASK-122：「家庭投资」默认页。/family 是 TASK-050 前的旧书签地址，恢复为同一用途
   FAMILY_OVERVIEW: '/family',
+  // TASK-128：行情数据 → 交易日历
+  TRADING_CALENDAR: '/prices/calendar',
   PORTFOLIO_LIST: '/portfolios',
   PORTFOLIO_NEW: '/portfolios/new',
   // ⚠️ 路由歧义约束（TASK-044 / FS §4.2 / AC4）：
@@ -43,6 +45,7 @@ export const ROUTES = Object.freeze({
   ACCOUNT: ROUTE_PATTERNS.ACCOUNT,
   ACCOUNT_USERS: ROUTE_PATTERNS.ACCOUNT_USERS,
   FAMILY_OVERVIEW: ROUTE_PATTERNS.FAMILY_OVERVIEW,
+  TRADING_CALENDAR: ROUTE_PATTERNS.TRADING_CALENDAR,
   PORTFOLIO_LIST: ROUTE_PATTERNS.PORTFOLIO_LIST,
   PORTFOLIO_NEW: ROUTE_PATTERNS.PORTFOLIO_NEW,
   // 「全部交易」：全部券商账户的流水（只读）
