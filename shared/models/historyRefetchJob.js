@@ -35,6 +35,7 @@ const HistoryRefetchJobSchema = new mongoose.Schema({
   leaseOwner: String,
   leaseExpiresAt: Date,
   claimCount: { type: Number, default: 0 },
+  interruptions: { type: Number, default: 0 }, // 上一个检查点之后租约过期的次数
   runId: String, // 最近一次执行的 TaskRun
   coverage: mongoose.Schema.Types.Mixed,
   error: mongoose.Schema.Types.Mixed,

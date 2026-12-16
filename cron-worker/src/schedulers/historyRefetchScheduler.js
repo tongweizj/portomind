@@ -1,5 +1,6 @@
 // 全历史重抓待办领取（#142）：周期性把队列执行到空。待办、分段检查点与
 // taskName/runKey（asset-history-refetch / full:<jobId>:<次数>）由共享层持有。
+// #144 批量重抓的分批入队与结果汇总也在同一轮完成。
 
 const { createCronScheduler } = require('./cronScheduler');
 
@@ -11,9 +12,9 @@ async function drainQueue() {
   if (process.env.HISTORY_REFETCH_ENABLED === 'false' || draining) return;
   draining = true;
   try {
-    const { runNextHistoryRefetch } = require('@portomind/shared/tasks/assetHistoryRefetch');
-    // 每轮重新检查开关，停用后不再领取下一个。
-    while (process.env.HISTORY_REFETCH_ENABLED !== 'false' && await runNextHistoryRefetch()) { /* 继续领取 */ }
+    const { drainHistoryRefetchQueue } = require('@portomind/shared/tasks/assetHistoryRefetchBatch');
+    // 每轮重新检查开关，停用后不再入队或领取下一个。
+    await drainHistoryRefetchQueue({ shouldContinue: () => process.env.HISTORY_REFETCH_ENABLED !== 'false' });
   } finally {
     draining = false;
   }
