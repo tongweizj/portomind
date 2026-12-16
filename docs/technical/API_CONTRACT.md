@@ -16,7 +16,7 @@ API 前缀为 `/api`。客户端只通过 `VITE_API_URL` 配置此前缀；变�
 
 `pagination` 仅用于列表接口。列表查询统一使用 `page`（从 1 开始）和 `pageSize`（1–100；价格列表最多 200）。
 
-价格业务日期统一使用 `MARKET_TIMEZONE`（默认 `America/Toronto`）解释，数据库始终保存 UTC `Date`。价格查询响应携带 `X-Market-Timezone`。Price 响应另含 `source?`/`locked?`/`updatedAt?`/`updatedBy?`。
+价格业务日期统一使用 `MARKET_TIMEZONE`（默认 `America/Toronto`）解释，数据库始终保存 UTC `Date`。价格查询响应携带 `X-Market-Timezone`。Price 响应另含 `source?`/`locked?`/`updatedAt?`/`updatedBy?`/`corrections?`。
 
 ### 价格写入约定
 
@@ -104,6 +104,7 @@ Portfolio 枚举：`type`（风险定位）为 `活钱 | 稳健 | 长期`；`acc
 | `GET /api/assets/:id` | Path: `id` | Asset | `200`; `400`; `404` |
 | `PUT /api/assets/:id` | Path: `id`; Body: Asset 可更新字段。`launchDate` 接受非未来的 `YYYY-MM-DD` 或 `null`（清空）。省略保留原值 | 更新后 Asset | `200`; `400`; `404`; `409` |
 | `DELETE /api/assets/:id` | Path: `id` | 删除的 Asset | `200`; `404` |
+| `POST /api/assets/:id/manual-prices` | **admin**。Body: `{date,price,expectedPrice}`：`date` 为业务日 `YYYY-MM-DD`（不晚于资产市场当地今日），`price` 为大于 0 的数字，`expectedPrice` 为操作者所见的当日价（补录传 `null`）。标识、市场、币种取自资产主数据 | 手工价 Price | 新增 `201`、更正 `200`; `400 INVALID_PRICE`; `404`; 当日价与所见不符 `409 PRICE_CHANGED`; 非 admin `403` |
 | `POST /api/prices` | **admin**。Body: `{symbol,price,name?,currency?,market?,timestamp?,locked?}`；`timestamp` 为 `YYYY-MM-DD`（即业务日）或时刻 | 手工价 Price；该业务日已有价格时就地更正，不新增第二条（见下「价格写入约定」） | `201`; `400`; 非 admin `403 FORBIDDEN` |
 | `GET /api/prices/today` | Query: `page,pageSize` | 当前市场日各 symbol 最新 Price 数组 + 分页 | `200`; `400` |
 | `GET /api/prices/date/:date` | Path: `date` (`YYYY-MM-DD`); Query: `page,pageSize` | 指定市场日 Price 数组 + 分页，返回的 `symbol` 遵循 [ADR-003 存储格式](../../architecture/adr/ADR-003-symbol-suffix-contract.md) | `200`; 日期格式错误 `400` |
@@ -242,7 +243,7 @@ TASK-073 起，`GET /api/cron/status` 不再返回 `assetCompleteness`；`POST /
 
 自 TASK-058 U1（2026-10-27）起 API 已有登录、身份认证与角色授权：
 
-- 全部业务端点默认要求会话 cookie（`401`）；`admin`/`member` 都能读写业务数据；`/api/users/*` 与价格写入端点（`POST/PUT/DELETE /api/prices`、`POST /api/ops-center/price-sync`、两个 `price-backfill`）限 `admin`（`403`）。
+- 全部业务端点默认要求会话 cookie（`401`）；`admin`/`member` 都能读写业务数据；`/api/users/*` 与价格写入端点（`POST/PUT/DELETE /api/prices`、`POST /api/assets/:id/manual-prices`、`POST /api/ops-center/price-sync`、两个 `price-backfill`）限 `admin`（`403`）。
 - 单租户：**所有账号共享同一份家庭数据**，没有 `ownerId`/`tenantId`/资源级隔离；也给不出「按用户分权」的能力。
 - 生产部署必须：TLS + `COOKIE_SECURE=true` + 配置 `CORS_ORIGINS` 白名单；**U1 不得与前端 U2 拆分发布**（否则全站 401）。
 - 其余风险（日志脱敏、备份、MongoDB 访问控制）仍按 §DEPLOYMENT 安全边界执行。
