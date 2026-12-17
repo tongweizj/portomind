@@ -29,7 +29,7 @@ const isPortfolioListPath = (pathname) =>
 // `active` 为显式判定函数，不用 NavLink 的前缀匹配 ——
 // 否则「组合列表」`/portfolios` 会在「全部交易」等子路径上同时高亮。
 const navItems = [
-  { to: '/', icon: LayoutGrid, label: 'Dashboard', active: (p) => p === '/' },
+  { to: ROUTES.DASHBOARD, icon: LayoutGrid, label: 'Dashboard', active: (p) => p === ROUTES.DASHBOARD },
   {
     to: ROUTES.FAMILY_OVERVIEW,
     icon: Layers,
@@ -43,15 +43,15 @@ const navItems = [
   },
   // 行情数据频道：今日行情 + 标的列表 / 标的详情
   {
-    to: '/prices',
+    to: ROUTES.PRICES,
     icon: LineChart,
     label: '行情数据',
     children: [
-      { to: '/prices', label: '今日行情', active: (p) => (p.startsWith('/prices') && p !== ROUTES.TRADING_CALENDAR) || p.startsWith('/instruments') },
+      { to: ROUTES.PRICES, label: '今日行情', active: (p) => (p.startsWith(ROUTES.PRICES) && p !== ROUTES.TRADING_CALENDAR) || p.startsWith(ROUTES.ASSET_LIST) },
       { to: ROUTES.TRADING_CALENDAR, label: '交易日历', active: (p) => p === ROUTES.TRADING_CALENDAR },
     ],
   },
-  { to: '/logs', icon: FileText, label: '运维中心', active: (p) => p.startsWith('/logs') },
+  { to: ROUTES.LOGS, icon: FileText, label: '运维中心', active: (p) => p.startsWith(ROUTES.LOGS) },
 ];
 
 const itemStyle = (isActive) => ({

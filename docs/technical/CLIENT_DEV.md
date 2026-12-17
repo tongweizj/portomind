@@ -53,9 +53,9 @@ client/src/
 | 导出 | 用途 | 特点 |
 |---|---|---|
 | `ROUTE_PATTERNS` | 注册路由用（`<Route path={...} />`） | 含 `:param` 占位符 |
-| `ROUTES` | 生成跳转地址用（`navigate(ROUTES.X(id))`） | 多数是同名函数，接受参数 |
+| `ROUTES` | 生成跳转地址用（`navigate(ROUTES.X(id))`） | 带参数的是同名函数，静态路径是字符串 |
 
-**新增页面必须两边都加**：`ROUTE_PATTERNS` 缺了路由不匹配，`ROUTES` 缺了跳转无处可去。
+**新增页面必须两边都加**：`ROUTE_PATTERNS` 缺了路由不匹配，`ROUTES` 缺了跳转无处可去。页面里不手写路径字符串；`client/test/routes.test.js` 校验每个 `ROUTES` 结果都能命中某个模板。
 
 ### 2.2 路由表
 
@@ -70,8 +70,7 @@ client/src/
 | `/portfolios` | `Portfolio/List` | 组合卡片列表（新建、显示已归档） |
 | `/portfolios/new` | `Portfolio/PortfolioForm` | 新增组合（含目标配置，内联实现） |
 | `/portfolios/edit/:id` | `Portfolio/PortfolioForm` | 编辑组合 |
-| `/portfolios/view/:id` | `Portfolio/Detail` | 组合详情（无 tab 时 redirect 到默认 Tab） |
-| `/portfolios/view/:id/:tab` | `Portfolio/Detail` | 组合详情（非法 tab 也 redirect 到默认 Tab） |
+| `/portfolios/view/:id/:tab?` | `Portfolio/Detail` | 组合详情（省略或非法 tab 时 redirect 到默认 Tab `PORTFOLIO_DEFAULT_TAB`） |
 | `/portfolios/transactions` | `Transaction/TransactionList` | 「全部交易」：全部券商账户（含未分配）的流水，组合 / 账户 / 标的筛选取交集，服务端分页（**只读**） |
 | `/portfolios/:id/transactions/new`、`/portfolios/:id/transactions/edit/:txId` | `Transaction/RetiredPortfolioTransaction` | 已停写（TASK-118），只给出去券商账户操作的引导 |
 | `/brokerage-accounts/:id/transactions/import` | `Transaction/ImportTransactions` | 导入流水（账户由路由锁定，资料待补时引导补齐）；旧 `/portfolios/:id/transactions/import` 只显示引导 |
@@ -105,7 +104,7 @@ client/src/
 | `rebalance` | 再平衡 | `Rebalance`（内部 3 个子 Tab） |
 | `transactions` | 交易记录 | `Transactions` |
 
-Tab 由 URL 参数驱动（`NavLink`），**不是**组件内 `useState` —— 唯一例外是 `Rebalance.jsx` 的子 Tab（内部 state，不读 URL，见 §8.3）。
+Tab 由 URL 参数驱动（`NavLink`），**不是**组件内 `useState` —— 唯一例外是 `Rebalance.jsx` 的子 Tab（内部 state，不读 URL，见 §8.2）。
 
 ### 2.4 三条路由约束（违反会静默出错）
 
@@ -331,21 +330,17 @@ admin / member 的差异只在 UI 可见性（`useAuth().isAdmin`）；权限口
 
 **后端**（TASK-058 U1）：`User`/`Session` + 全站 `401` 闸门 + `admin`/`member` 角色 + `/api/auth/*` + `/api/users/*`；**前端**（U2/U3）：`AuthProvider`（`['session']`）、`RequireAuth`、`/login`、`/account`、`/account/users`、axios 401 拦截、强制改密闸门、顶栏头像下拉，侧栏假「退出登录」已删除。发布约束不变：**U1 与 U2 必须同批上线**（U1 单独上线 = 全站 401，此时唯一回滚手段是移除 `app.js` 的 `app.use('/api', requireAuth)` 一行）。安全语义：强制改密态下 `/api/auth/change-password` **仍要求 `currentPassword`**（服务端硬校验，前端表单已含该字段；首登者可填管理员给的初始密码）。
 
-### 8.2 `ROUTES.PORTFOLIO_VIEW(id)` 是死别名
-
-`ROUTE_PATTERNS.PORTFOLIO_VIEW = '/portfolios/view/:id'`（模式），但 `ROUTES.PORTFOLIO_VIEW(id)` 生成的是 `/portfolios/view/:id/**basic**`，而 `basic` 不在 `TABS` 内 → 靠 `Detail` 的一次 redirect 落回默认 Tab。**卡片点击会多一跳**。新增跳转请用 `ROUTES.PORTFOLIO_TAB(id, 'positions')`。
-
-### 8.3 再平衡子 Tab 不读 URL
+### 8.2 再平衡子 Tab 不读 URL
 
 `components/portfolio/Rebalance.jsx` 的子 Tab 用组件内 `useState`，**不读 URL 参数**。后果：从 Dashboard 的事件卡跳 `/portfolios/view/:id/rebalance` 时，永远落在「最新建议」子 Tab，无法直达某条历史记录。
 
 事件侧已在 `snapshot` 里写了 `recordId`，前端零引用——**缺的不是页面，是 `?record=` 锚点**。
 
-### 8.4 `PortfolioHeader` 的「上次再平衡」恒为空
+### 8.3 `PortfolioHeader` 的「上次再平衡」恒为空
 
 `PortfolioHeader` 读取 `portfolio.lastRebalanceAt`，但该字段在接口返回中**不存在** → Chip 恒显示「暂无」。真实数据需从 `RebalanceRecord` 或 summary 的 `lastExecutedAt` 取（后者当前也未回传）。
 
-### 8.5 组合详情无「概览」Tab
+### 8.4 组合详情无「概览」Tab
 
 4 个 Tab 都是明细视角，缺一个汇总视角（KPI + 目标 vs 实际 + 触发原因 + 最近再平衡）。IA 调整方案已批准但未实施，见 FS-portfolio-ia-cleanup。
 

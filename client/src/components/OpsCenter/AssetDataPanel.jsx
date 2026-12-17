@@ -28,6 +28,7 @@ import BatchBackfillControl from './BatchBackfillControl';
 import RefetchAllControl from './RefetchAllControl';
 import { getApiErrorMessage } from '../../services/api.client';
 import { Button, Card, Input, Select } from '../ui';
+import { ROUTES } from '../../constants/routes';
 
 const TODAY_PRICE_VIEW = Object.freeze({
   priced: { label: '有价', color: colors.statusOk },
@@ -550,7 +551,7 @@ export default function AssetDataPanel() {
                 <div className="flex flex-col gap-1">
                   <Link
                     data-testid="ops-asset-edit"
-                    to={`/instruments/edit/${asset.assetId}`}
+                    to={ROUTES.ASSET_EDIT(asset.assetId)}
                     style={{ color: colors.brand }}
                     className="hover:underline"
                   >
