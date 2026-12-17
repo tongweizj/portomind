@@ -94,16 +94,16 @@ test('结束日期晚于当地今天时被截断；起点晚于终点返回空�
 
 test('最近 100 天：漏入库但有资料（补齐）与无法核实（待核对）可区分', async () => {
   const store = createMemoryStore();
-  // 美股 2026 年内有规则覆盖：整段漏入库；沪市 2026 待复核：无法核实
-  const report = await backfillMarketDays({ store, now: NOW, markets: ['US', 'CN-SH'], from: '2026-09-01', to: '2026-12-31' });
+  // 美股 2026 年内有规则覆盖：整段漏入库；加拿大规则待复核：无法核实
+  const report = await backfillMarketDays({ store, now: NOW, markets: ['US', 'CA'], from: '2026-09-01', to: '2026-12-31' });
   const us = report.markets.US.recent100;
   assert.deepEqual(us.window, { from: '2026-09-07', to: '2026-12-15' });
   assert.equal(us.backfilled.length, 100);
   assert.equal(us.unverifiable.length, 0);
-  const sh = report.markets['CN-SH'].recent100;
-  assert.equal(sh.backfilled.length, 0);
-  assert.equal(sh.unverifiable.length, 100);
-  assert.deepEqual(sh.unverifiable[0], { date: '2026-09-08', reason: 'UNREVIEWED_SOURCE' });
+  const ca = report.markets.CA.recent100;
+  assert.equal(ca.backfilled.length, 0);
+  assert.equal(ca.unverifiable.length, 100);
+  assert.deepEqual(ca.unverifiable[0], { date: '2026-09-07', reason: 'UNREVIEWED_SOURCE' });
   // 补齐后可按日期范围查到正确状态
   const rows = await store.listRange({ markets: ['US'], from: '2026-12-10', to: '2026-12-15' });
   assert.deepEqual(rows.map(r => [r.date, r.status]), [

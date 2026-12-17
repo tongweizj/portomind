@@ -56,11 +56,11 @@ test('沪深状态不同时各自独立保存（公告只覆盖沪市）', async
   assert.equal(store.rows.get('CN-SZ|2025-03-04').status, 'OPEN');
 });
 
-test('待核对日期（2026 待复核的 A 股）不入库，并在报告中列为缺少来源', async () => {
+test('待核对日期（待复核的加拿大规则）不入库，并在报告中列为缺少来源', async () => {
   const store = createMemoryStore();
   const report = await syncMarketDays({ store, now: new Date('2026-12-15T15:00:00Z') });
-  assert.equal(store.rows.has('CN-SH|2026-12-15'), false);
-  assert.equal(report.markets['CN-SH'].counts.missingSource, 1);
+  assert.equal(store.rows.has('CA|2026-12-15'), false);
+  assert.equal(report.markets.CA.counts.missingSource, 1);
   assert.equal(store.rows.get('US|2026-12-15').status, 'OPEN');
 });
 
