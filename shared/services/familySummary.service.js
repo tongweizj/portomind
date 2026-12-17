@@ -25,6 +25,7 @@ const marketData = require('./marketData.service');
 const { aggregateAccounts } = require('./transaction/accountAggregate');
 const { readAccountLedgers, summarizeCash, symbolsOf } = require('./transaction/accountLedger');
 const { visibleQuery } = require('./transaction/visibility');
+const { stalePricesOf } = require('./transaction/positionCalculator');
 
 const RECENT_LIMIT = 10;
 const UNASSIGNED_NAME = '未分配账户';
@@ -120,7 +121,7 @@ function buildFamilySummary({ accounts = [], portfolios = [], rates = {} }) {
 async function valueAccounts(accounts) {
   const ledgers = await readAccountLedgers(accounts.map(account => account._id));
   const symbols = symbolsOf([...ledgers.values()].flat());
-  const latestPrices = symbols.length ? await marketData.getLatestPrices(symbols) : {};
+  const latestPrices = symbols.length ? await marketData.getLatestPriceDetails(symbols) : {};
   return accounts.map(account => {
     const accountId = String(account._id);
     const { positions, issues, cash, buckets } = valueLedger(accountId, ledgers.get(accountId), latestPrices);
@@ -130,6 +131,7 @@ async function valueAccounts(accounts) {
       portfolioId: account.portfolioId ? String(account.portfolioId) : null,
       buckets,
       cash,
+      stalePrices: stalePricesOf(positions),
       unvalued: positions.filter(item => item.marketValue == null).map(({ symbol, currency }) => ({
         symbol, currency: currency || 'UNKNOWN', reason: broken.has(symbol) ? 'LEDGER_INVALID' : 'PRICE_MISSING'
       }))
@@ -180,6 +182,9 @@ async function computeFamilySummary({ now = new Date() } = {}) {
         .map(({ symbol, reason }) => ({ symbol, reason })),
       cashMissing: valuesByAccount.get(item.accountId).cash.some(row => row.currency === item.currency && row.balance === null)
     })),
+    // 按过期价格计入总额的（账户, 标的）：金额照算，总览标明
+    stalePrices: accountValues.flatMap(({ accountId, stalePrices }) => stalePrices
+      .map(row => ({ accountId, accountName: displayName(accountById.get(accountId)), ...row }))),
     // 现金为负的（账户, 币种）：照实计入总额，总览标明
     negativeCash: accountValues.flatMap(({ accountId, cash }) => cash
       .filter(row => row.balance !== null && row.balance < 0)

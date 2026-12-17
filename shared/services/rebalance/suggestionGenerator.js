@@ -58,11 +58,18 @@ function buildSuggestions({ targets = [], positions = [], latestPrices = {}, fee
     const position = positionBySymbol.get(symbol);
     const targetRatio = targetBySymbol.get(symbol) || 0;
     const currentValue = position?.marketValue || 0;
-    const priceValue = position?.latestPrice ?? latestPrices[symbol];
+    const latest = latestPrices[symbol];
+    const priceValue = position?.latestPrice ?? latest?.price ?? latest;
     const price = priceValue == null ? null : Number(priceValue);
     if (!Number.isFinite(price) || price <= 0) {
       if (targetRatio > 0 || currentValue > 0) warnings.push(`MISSING_PRICE:${symbol}`);
       continue;
+    }
+    // 过期价格只警告，不拦截：建议本身不下单，拦住反而看不到结果
+    const stale = position?.latestPrice != null ? position.priceStale : latest?.stale;
+    if (targetRatio > 0 || currentValue > 0) {
+      if (stale === true) warnings.push(`STALE_PRICE:${symbol}`);
+      else if (stale === null) warnings.push(`UNKNOWN_PRICE_AGE:${symbol}`);
     }
     rows.push({
       symbol,
@@ -190,7 +197,7 @@ async function getSuggestions(portfolioId, { feeModel = {}, cashBudget = 0, mode
   }
 
   const targetSymbols = targets.map(target => String(target.symbol).toUpperCase());
-  const latestPrices = targetSymbols.length ? await marketData.getLatestPrices(targetSymbols) : {};
+  const latestPrices = targetSymbols.length ? await marketData.getLatestPriceDetails(targetSymbols) : {};
   const result = buildSuggestions({
     targets,
     positions,

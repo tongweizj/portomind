@@ -174,7 +174,8 @@ test('核对的家庭总额与家庭总览一致（持仓市值 + 现金，含�
   t.mock.method(Transaction, 'find', filter => reads(filter.sourceAccountId ? migrated.transactions : []));
   t.mock.method(RebalanceRecord, 'find', () => reads([]));
   t.mock.method(fxRateService, 'getLatestRates', async () => valuation.rates);
-  t.mock.method(marketData, 'getLatestPrices', async () => valuation.latestPrices);
+  t.mock.method(marketData, 'getLatestPriceDetails', async () => Object.fromEntries(
+    Object.entries(valuation.latestPrices).map(([symbol, price]) => [symbol, price == null ? null : { price, stale: false }])));
   const agrees = async (changed) => {
     const result = reconcile({ mapping, baseline: data, actual: migrated, valuation });
     const shown = await computeFamilySummary({ now: later });

@@ -49,7 +49,8 @@ async function getLatestPriceRecords(symbols) {
         result[symbol] = {
           price: doc.price,
           timestamp: doc.timestamp,
-          market: market ?? doc.market ?? marketFromSuffix(symbol)
+          market: market ?? doc.market ?? marketFromSuffix(symbol),
+          source: doc.source
         };
       } else {
         // 未找到或数据不完整
@@ -94,7 +95,7 @@ async function loadKnownMarketRecords(symbols, markets, now) {
     rows = await Price.aggregate([
       { $match: { symbol: { $in: [...new Set(keys.values())] }, timestamp: { $lte: now } } },
       { $sort: { symbol: 1, timestamp: -1 } },
-      { $group: { _id: '$symbol', price: { $first: '$price' }, timestamp: { $first: '$timestamp' } } }
+      { $group: { _id: '$symbol', price: { $first: '$price' }, timestamp: { $first: '$timestamp' }, source: { $first: '$source' } } }
     ]);
   } catch (error) {
     logger.error('PRICE_DETAILS_DB_ERROR', { error: error.message });
@@ -104,7 +105,7 @@ async function loadKnownMarketRecords(symbols, markets, now) {
   return Object.fromEntries(symbols.map(symbol => {
     const row = prices.get(keys.get(symbol));
     return [symbol, typeof row?.price === 'number'
-      ? { price: row.price, timestamp: row.timestamp, market: markets.get(symbol) }
+      ? { price: row.price, timestamp: row.timestamp, market: markets.get(symbol), source: row.source }
       : null];
   }));
 }
@@ -118,7 +119,12 @@ async function getLatestPriceDetails(symbols, { now = new Date(), markets } = {}
     const timestamp = record.timestamp instanceof Date && Number.isFinite(record.timestamp.getTime())
       ? record.timestamp
       : null;
-    return [symbol, { price: record.price, timestamp, stale: priceIsStale(timestamp, record.market, now) }];
+    return [symbol, {
+      price: record.price,
+      timestamp,
+      stale: priceIsStale(timestamp, record.market, now),
+      ...(record.source && { source: record.source })
+    }];
   }));
 }
 

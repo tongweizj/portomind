@@ -58,8 +58,8 @@ function freshWorld(t, extra = {}, prices = { 'VTI.US': 120 }) {
     ],
     ...extra
   });
-  t.mock.method(marketData, 'getLatestPrices', async symbols =>
-    Object.fromEntries(symbols.map(symbol => [symbol, prices[symbol] ? { price: prices[symbol] } : null])));
+  t.mock.method(marketData, 'getLatestPriceDetails', async symbols =>
+    Object.fromEntries(symbols.map(symbol => [symbol, prices[symbol] ? { price: prices[symbol], stale: false } : null])));
   return world;
 }
 
