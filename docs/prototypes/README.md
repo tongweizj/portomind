@@ -137,3 +137,11 @@ export_nodes(..., format: "pdf", nodeIds: [全部 9 个 Frame])
 
 **data-demo**：登录页演示注记、预填账号、`USERS` 明文口令等节点均带 `data-demo="1"`，落地时按标记**全量剔除**（不是条件渲染），剔除后应 0 处残留。
 
+
+---
+
+## 7. 品牌资产（`portomind-brand/`）
+
+Logo 与 favicon 的设计源（Brand Kit v2，Line mark）。规范见 [PortoMind-Brand-Kit-v2.pdf](./portomind-brand/PortoMind-Brand-Kit-v2.pdf)；根目录的 `C-*.svg` 是方向对照稿，现行文件在 `logo/` 与 `favicon/`。
+
+客户端使用的是拷贝：`client/public/favicon/`（图标与 manifest）和 `client/src/assets/portomind-mark.svg`。设计稿更新后需同步拷贝。

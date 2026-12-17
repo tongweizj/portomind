@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 132" width="200" height="132" role="img" aria-labelledby="t">
+  <title id="t">PortoMind - stacked lockup</title>
+  <g transform="translate(68 4)">
+    <rect x="2" y="2" width="60" height="60" rx="16" fill="#EEEDFF"/>
+    <path d="M14 46 L46 16" fill="none" stroke="#635BFF" stroke-width="9" stroke-linecap="square"/>
+    <path d="M28 46 H50" fill="none" stroke="#1A1F36" stroke-width="9" stroke-linecap="square"/>
+  </g>
+  <text x="100" y="112" text-anchor="middle" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="27" font-weight="700" letter-spacing="-1.1" fill="#1A1F36">PortoMind</text>
+</svg>

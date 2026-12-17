@@ -29,6 +29,9 @@ export const colors = {
   brandSurface: '#E4EDFC', // 浅蓝背景（激活态、tag）
   brandSurfaceHover: '#D8E6FC',
 
+  // 品牌字标深墨色（仅 BrandLogo 使用）
+  brandInk: '#1A1F36',
+
   // 状态色
   up: '#DF1B41', // A 股 涨红
   down: '#0E9F6E', // A 股 跌绿

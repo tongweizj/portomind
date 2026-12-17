@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ROUTE_PATTERNS, ROUTES } from '../../constants/routes';
 import { colors, layout, fontStack, radii } from '../../constants/design-tokens';
+import { BrandLogo } from '../BrandLogo';
 
 // 「组合列表」族：组合增删改查与详情 Tab 都算它的落点。
 // `/portfolios/transactions`（「全部交易」）第二段是字面量 `transactions`，
@@ -69,29 +70,6 @@ const itemStyle = (isActive) => ({
   transition: 'background-color .15s, color .15s',
 });
 
-function LogoMark() {
-  return (
-    <div
-      aria-hidden="true"
-      style={{
-        width: 32,
-        height: 32,
-        borderRadius: radii.md,
-        backgroundColor: colors.brand,
-        color: colors.textInverse,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M4 17v-4m5 4V9m5 8v-6m5 6V5" />
-      </svg>
-    </div>
-  );
-}
-
 export default function Sidebar() {
   const { pathname } = useLocation();
   // OQ4 / AC11：子项默认收起，由 chevron 切换；展开态按父项（label）各自记录，互不影响，
@@ -112,11 +90,8 @@ export default function Sidebar() {
       className="h-screen fixed top-0 left-0 z-30 flex flex-col"
     >
       {/* Logo 块 */}
-      <div className="flex items-center" style={{ gap: 10, padding: '29px 22px 26px' }}>
-        <LogoMark />
-        <span style={{ fontSize: 17, fontWeight: 700, letterSpacing: '-0.04em', color: colors.textPrimary }}>
-          PortoMind
-        </span>
+      <div className="flex items-center" style={{ padding: '29px 22px 26px' }}>
+        <BrandLogo />
       </div>
 
       <nav aria-label="主导航" className="flex-1 flex flex-col" style={{ padding: '0 13px', gap: 5 }}>
