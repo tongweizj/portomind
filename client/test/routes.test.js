@@ -27,7 +27,7 @@ test('每个路径生成器的结果都能命中已声明的路由模板', () =>
 // 页面跳转一律走 ROUTES。`services/` 里是后端 API 路径，不在此列。
 test('源码里不手写页面路径', () => {
   const src = new URL('../src/', import.meta.url);
-  const literal = /(?:\bto=\{?|\b(?:navigate|pick|startsWith)\(|pathname [!=]== |value === |\|\| )\s*['"`]\/(?![\/\\])(?!['"`]\))/;
+  const literal = /(?:\bto=\{?|\b(?:navigate|pick|startsWith)\(|pathname [!=]== |value === |\|\| )\s*['"`]\/(?![/\\])(?!['"`]\))/;
   const offenders = readdirSync(src, { recursive: true })
     .filter((file) => /\.jsx?$/.test(file) && !file.startsWith('services') && file !== 'constants/routes.js')
     .flatMap((file) => readFileSync(new URL(file, src), 'utf8').split('\n')
