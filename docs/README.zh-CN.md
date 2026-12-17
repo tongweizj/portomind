@@ -99,7 +99,7 @@ PortoMind 是一个**家庭 ETF / 基金 / 股票组合账本 + 决策辅助系�
 
 | 层 | 技术 |
 |---|---|
-| **前端** | React 19 · Vite 6 · React Router 7 · TanStack Query 5 · Recharts · Tailwind CSS 4 · lucide-react |
+| **前端** | React 19 · Vite 8 · React Router 7 · TanStack Query 5 · Recharts · Tailwind CSS 4 · lucide-react |
 | **共享内核** | Node.js（CommonJS）· Mongoose 6 · axios · dayjs · winston（+ 按天滚动文件） |
 | **API** | Node.js · Express 4 · cors · express-async-handler · uuid · dotenv |
 | **调度** | Node.js（CommonJS）· node-cron 4 · p-limit · minimist · dotenv |
