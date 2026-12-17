@@ -117,7 +117,7 @@ export function TransactionTable({
         if (!account) return '—';
         if (!account.portfolioId) return portfolioText(account);
         return (
-          <Link to={ROUTES.PORTFOLIO_TX_TAB(account.portfolioId)} className="transaction-table__link">
+          <Link to={ROUTES.PORTFOLIO_TAB(account.portfolioId, 'transactions')} className="transaction-table__link">
             {portfolioText(account)}
           </Link>
         );

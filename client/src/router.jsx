@@ -53,75 +53,68 @@ export default function AppRouter() {
 
           <Route element={<RequireAuth />}>
             <Route element={<AppLayout />}>
-              <Route path="/" element={<Dashboard />} />
-
+              {/* ── 首页与家庭总览 ── */}
+              <Route path={ROUTE_PATTERNS.DASHBOARD} element={<Dashboard />} />
               <Route path={ROUTE_PATTERNS.FAMILY_OVERVIEW} element={<FamilyOverview />} />
 
-              <Route path="/alerts/rules" element={<AlertRules />} />
-
-              {/* TASK-058 U2/U3：账户页与系统设置页（入口在顶栏头像下拉，不占侧栏导航位） */}
+              {/* ── 顶栏入口（铃铛与头像下拉），不占侧栏导航位 ── */}
+              <Route path={ROUTE_PATTERNS.ALERT_RULES} element={<AlertRules />} />
               <Route path={ROUTE_PATTERNS.ACCOUNT} element={<Account />} />
               <Route path={ROUTE_PATTERNS.ACCOUNT_USERS} element={<AccountUsers />} />
 
+              {/* ── 组合：列表、新建/编辑（同一表单）、详情（Tab 由 :tab 区分） ── */}
+              <Route path={ROUTE_PATTERNS.PORTFOLIO_LIST} element={<List />} />
+              <Route path={ROUTE_PATTERNS.PORTFOLIO_NEW} element={<PortfolioForm />} />
+              <Route path={ROUTE_PATTERNS.PORTFOLIO_EDIT} element={<PortfolioForm />} />
+              <Route path={ROUTE_PATTERNS.PORTFOLIO_TAB} element={<Detail />} />
+
               {/*
-                交易已收拢为组合子资源（TASK-044）：
-                - `/portfolios/transactions` = 「全部交易」：全部券商账户的流水（只读，2 段字面量）
-                - 手工写入在 `/brokerage-accounts/:id/transactions/*`（TASK-118）；组合下的 new / edit / import 只给引导
-                - 旧 `/transactions` 路由族已删除，不做重定向（OQ3：命中 `*` 通配落 /portfolios）
-                ⚠️ 字面量路由需先于动态路由声明：将来若新增 2 段 `/portfolios/:id`，聚合页会被吞掉。
+                ── 交易 ──
+                「全部交易」是全部券商账户流水的只读聚合页；手工写入与导入只在券商账户内进行
+                （TASK-118）。组合下的 new / edit / import 只为旧书签保留，页面给出引导。
               */}
               <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_ALL} element={<TransactionList />} />
               <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_NEW} element={<RetiredPortfolioTransaction />} />
               <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_EDIT} element={<RetiredPortfolioTransaction />} />
               <Route path={ROUTE_PATTERNS.PORTFOLIO_TX_IMPORT} element={<RetiredPortfolioTransaction />} />
 
-              {/* 标的：列表从「今日行情」屏底进入，不占顶层导航 */}
-              <Route path={ROUTE_PATTERNS.ASSET_LIST} element={<AssetList />} />
-              <Route path={ROUTE_PATTERNS.ASSET_NEW} element={<AssetForm />} />
-              {/* TASK-073：旧资产信息完整度页退休，保留路径重定向到新资产数据 tab。 */}
-              <Route path={ROUTE_PATTERNS.ASSET_INTEGRITY} element={<Navigate to={`/logs?${LOG_TAB_PARAM}=${LOG_TAB_ASSETS}`} replace />} />
-              <Route path={ROUTE_PATTERNS.ASSET_EDIT} element={<AssetForm />} />
-              <Route path={ROUTE_PATTERNS.ASSET_DETAIL} element={<AssetDetail />} />
-
-              <Route path="/prices" element={<Today />} />
-              <Route path={ROUTE_PATTERNS.TRADING_CALENDAR} element={<TradingCalendar />} />
-              <Route path="/prices/:symbol/history" element={<History />} />
-
-              <Route path={ROUTE_PATTERNS.PORTFOLIO_LIST} element={<List />} />
-              <Route path={ROUTE_PATTERNS.PORTFOLIO_NEW} element={<PortfolioForm />} />
-              <Route path={ROUTE_PATTERNS.PORTFOLIO_EDIT} element={<PortfolioForm />} />
-              <Route path={ROUTE_PATTERNS.PORTFOLIO_VIEW} element={<Detail />} />
-              <Route path={ROUTE_PATTERNS.PORTFOLIO_TAB} element={<Detail />} />
-
+              {/* ── 券商账户：账户本身，以及账户内的流水与划转 ── */}
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_LIST} element={<BrokerageAccountList />} />
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_NEW} element={<BrokerageAccountForm />} />
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_DETAIL} element={<BrokerageAccountDetail />} />
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_EDIT} element={<BrokerageAccountForm />} />
-
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TX_NEW} element={<AccountTransactionForm />} />
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TX_EDIT} element={<AccountTransactionForm />} />
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TX_IMPORT} element={<ImportTransactions />} />
               <Route path={ROUTE_PATTERNS.BROKERAGE_ACCOUNT_TRANSFER_NEW} element={<AccountTransferForm />} />
 
-              <Route path="/logs" element={<LogViewer />} />
+              {/* ── 行情与标的：标的列表从「今日行情」屏底进入，不占顶层导航 ── */}
+              <Route path={ROUTE_PATTERNS.PRICES} element={<Today />} />
+              <Route path={ROUTE_PATTERNS.TRADING_CALENDAR} element={<TradingCalendar />} />
+              <Route path={ROUTE_PATTERNS.PRICE_HISTORY} element={<History />} />
+              <Route path={ROUTE_PATTERNS.ASSET_LIST} element={<AssetList />} />
+              <Route path={ROUTE_PATTERNS.ASSET_NEW} element={<AssetForm />} />
+              <Route path={ROUTE_PATTERNS.ASSET_EDIT} element={<AssetForm />} />
+              <Route path={ROUTE_PATTERNS.ASSET_DETAIL} element={<AssetDetail />} />
+
+              {/* ── 运维中心 ── */}
+              <Route path={ROUTE_PATTERNS.LOGS} element={<LogViewer />} />
 
               {/*
-                ═══════════════ 兼容层（仅旧链接兜底，必须置于实际路由之后）═══════════════
-
-                D-2：`/assets*` 三条重定向**保留一个版本周期**，避免旧书签/历史链接 404。
-                它们指向的是现行 `/instruments*` 路由，本身不承载页面。
-
-                TASK-044：旧 `/transactions` 路由族已删除，由下方 `*` 通配承接落到组合列表页。
+                ═══════════════ 兼容层：只兜底旧链接，不承载页面 ═══════════════
+                匹配按路径的具体程度决定，与这里的声明顺序无关。
+                D-2：`/assets*` 三条重定向保留一个版本周期，避免旧书签 404。
+                TASK-073：资产信息完整度页退休，重定向到运维中心的资产数据 Tab。
+                TASK-044：旧 `/transactions` 路由族不单独重定向，由 `*` 落到组合列表。
               */}
+              <Route
+                path={ROUTE_PATTERNS.ASSET_INTEGRITY}
+                element={<Navigate to={`${ROUTES.LOGS}?${LOG_TAB_PARAM}=${LOG_TAB_ASSETS}`} replace />}
+              />
               <Route path="/assets" element={<Navigate to={ROUTES.ASSET_LIST} replace />} />
               <Route path="/assets/new" element={<Navigate to={ROUTES.ASSET_NEW()} replace />} />
               <Route path="/assets/edit/:id" element={<LegacyAssetEditRedirect />} />
-
-              <Route
-                path="*"
-                element={<Navigate to={ROUTE_PATTERNS.PORTFOLIO_LIST} replace />}
-              />
-              {/* ═══════════════════════ 兼容层结束 ═══════════════════════ */}
+              <Route path="*" element={<Navigate to={ROUTES.PORTFOLIO_LIST} replace />} />
             </Route>
           </Route>
         </Routes>

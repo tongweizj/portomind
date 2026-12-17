@@ -11,6 +11,7 @@ import { colors } from '../../constants/design-tokens';
 import { DataTable, TablePager } from '../../components/DataTable';
 import { launchDateValue } from './launchDate';
 import { Banner, Button, Card, Chip, Input, Select } from '../../components/ui';
+import { ROUTES } from '../../constants/routes';
 
 const typeLabels = Object.fromEntries(ASSET_TYPES.map(option => [option.value, option.label]));
 const assetClassLabels = Object.fromEntries(ASSET_CLASSES.map(option => [option.value, option.label]));
@@ -128,7 +129,7 @@ export default function AssetList() {
             全部投资标的的主数据，共 {total} 个标的。支持增删改与多选（为批量分类预留）。
           </p>
         </div>
-        <Button variant="primary" onClick={() => navigate('/instruments/new')}>
+        <Button variant="primary" onClick={() => navigate(ROUTES.ASSET_NEW())}>
           <Plus className="w-4 h-4" /> 添加标的
         </Button>
       </div>
@@ -230,7 +231,7 @@ export default function AssetList() {
             {
               key: 'symbol', title: '代码', nowrap: true,
               render: asset => (
-                <Link to={`/instruments/${asset._id}`} style={{ color: colors.brand }} className="font-semibold hover:underline">
+                <Link to={ROUTES.ASSET_DETAIL(asset._id)} style={{ color: colors.brand }} className="font-semibold hover:underline">
                   {asset.symbol}
                 </Link>
               ),
@@ -247,7 +248,7 @@ export default function AssetList() {
               key: 'actions', title: '操作', nowrap: true,
               render: asset => (
                 <span className="space-x-3">
-                  <Link to={`/instruments/edit/${asset._id}`} style={{ color: colors.brand }} className="hover:underline">编辑</Link>
+                  <Link to={ROUTES.ASSET_EDIT(asset._id)} style={{ color: colors.brand }} className="hover:underline">编辑</Link>
                   <Button variant="danger-link" onClick={() => handleDelete(asset)}>
                     <Trash2 className="w-4 h-4" /> 删除
                   </Button>

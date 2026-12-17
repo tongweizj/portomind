@@ -10,6 +10,7 @@ import { ChevronDown } from 'lucide-react';
 import { useAuth } from '../auth/authContext';
 import { colors, radii, fontStack, shadows } from '../../constants/design-tokens';
 import { USER_ROLE_LABELS } from '../../constants/enums';
+import { ROUTES } from '../../constants/routes';
 
 const menuItemStyle = {
   display: 'block',
@@ -166,7 +167,7 @@ export default function UserMenu() {
             </button>
           )}
 
-          <button type="button" role="menuitem" style={menuItemStyle} onClick={() => pick('/alerts/rules')}>
+          <button type="button" role="menuitem" style={menuItemStyle} onClick={() => pick(ROUTES.ALERT_RULES)}>
             提醒规则
           </button>
 
