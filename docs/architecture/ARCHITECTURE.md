@@ -42,7 +42,7 @@
 |---|---|---|
 | **前端** `client/` | React 19、Vite 8、React Router 8、TanStack Query 5、axios、Recharts、Tailwind CSS 4、lucide-react | SPA，构建产物 `client/dist/`；**`server` 不托管静态文件**，生产由 Nginx 分发 |
 | **共享内核** `shared/` | Node.js（CommonJS）、Mongoose 6、axios、dayjs、winston + winston-daily-rotate-file | 无进程、无入口服务；被两个后端进程共同 require |
-| **API 服务** `server/` | Node.js、Express 4、body-parser、cors、express-async-handler、uuid、dotenv | 不注册任何 cron |
+| **API 服务** `server/` | Node.js、Express 5、body-parser、cors、express-async-handler、uuid、dotenv | 不注册任何 cron |
 | **调度 Worker** `cron-worker/` | Node.js（CommonJS）、node-cron 4、p-limit、minimist、dotenv | 纯 Node，无 Web 框架，不监听端口 |
 | **包管理** | npm workspaces | 四个 workspace：`shared` / `server` / `cron-worker` / `client` |
 | **测试** | Node.js 内置 `node --test` | `server/test/` = HTTP 集成测试；`cron-worker/test/` = 单元与调度测试 |

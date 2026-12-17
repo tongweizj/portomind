@@ -62,6 +62,10 @@ const allowedOrigins = configuredOrigins.length > 0
 
 const app = express();
 
+// #162：Express 5 默认改用 querystring 解析；保留方括号语法解析为对象/数组的原行为，
+// 让各接口的入参类型校验继续生效（而不是静默忽略该参数）。
+app.set('query parser', 'extended');
+
 // 反向代理支持（TASK-058 / Reviewer MAJOR-2）：经 Nginx 等反代时需让 Express 读取
 // X-Forwarded-For，否则 req.ip 恒为代理地址 → 登录限速与审计 IP 失真。
 // 默认不信任；部署在可信反代后设 TRUST_PROXY=1（或具体跳数）。
@@ -109,6 +113,12 @@ const IMPORT_PATH = /^\/api\/(source-accounts\/[^/]+|transactions)\/import\//i;
 app.use((req, res, next) => (
   IMPORT_PATH.test(req.path) ? importJsonParser : defaultJsonParser
 )(req, res, next));
+// #162：body-parser 2 在无请求体 / 非 JSON 时保留 req.body === undefined；
+// 下游控制器按空对象做字段校验（返回 400，而非读属性抛 500）。
+app.use((req, res, next) => {
+  if (req.body === undefined) req.body = {};
+  next();
+});
 // 不挂 urlencoded：FS §8 要求「仅接受 application/json」（同时消除表单类 CSRF 面）。
 
 app.get('/', (req, res) => success(res, { message: 'Welcome to Portomind API.' }));
