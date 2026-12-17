@@ -17,7 +17,7 @@
   "dependencies": {
     "@portomind/shared": "*",
     "dayjs": "^1.11.23",
-    "dotenv": "^16.6.1",
+    "dotenv": "^18.0.10",
     "minimist": "^1.2.8",
     "mongoose": "^6.13.11",
     "node-cron": "^4.6.0"

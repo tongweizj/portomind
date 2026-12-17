@@ -1,4 +1,4 @@
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 const { logger } = require('@portomind/shared/config/logger');
 const app = require('./app');
 const db = require('@portomind/shared/models');
@@ -16,13 +16,22 @@ async function startServer() {
   // 手动触发入口（POST /api/alerts/evaluate、POST /api/family/fx/sync、再平衡 check/suggestions/execute）
   // 仍由本进程提供，业务引擎来自 @portomind/shared。
   const port = process.env.PORT || 8080;
-  return app.listen(port, () => logger.info('SERVER_STARTED', { port, scheduler: 'none' }));
+  // #162：Express 5 把监听错误（如端口占用）交给回调，必须显式拒绝，否则会被当作启动成功。
+  return new Promise((resolve, reject) => {
+    const server = app.listen(port, (error) => {
+      if (error) return reject(error);
+      logger.info('SERVER_STARTED', { port, scheduler: 'none' });
+      return resolve(server);
+    });
+  });
 }
 
 if (require.main === module) {
-  startServer().catch(error => {
+  startServer().catch(async error => {
     logger.error('SERVER_START_FAILED', { message: error.message, stack: error.stack });
     process.exitCode = 1;
+    // 已建立的数据库连接会让进程存活却不监听；断开后由进程管理器感知失败。
+    await db.mongoose.disconnect();
   });
 }
 

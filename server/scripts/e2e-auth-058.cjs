@@ -16,7 +16,7 @@ const dotenv = require('dotenv');
 const mongoose = require('mongoose');
 
 const SERVER_DIR = path.join(__dirname, '..');
-dotenv.config({ path: path.join(SERVER_DIR, '.env') });
+dotenv.config({ path: path.join(SERVER_DIR, '.env'), quiet: true });
 
 const BASE_URI = process.env.MONGO_URI;
 if (!BASE_URI) throw new Error('server/.env 缺少 MONGO_URI');
