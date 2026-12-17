@@ -3,6 +3,9 @@ const Asset = require('../models/asset');
 const { ASSET_MARKETS } = require('../constants/asset.constants');
 const { marketFromSuffix, normalizeSymbol, toStorageSymbol } = require('../utils/symbol');
 const { dateBounds, monthBounds, todayString } = require('../utils/marketTime');
+const { PRICE_SOURCES } = require('../constants/price.constants');
+const { writePrice, priceBusinessDay, findDayRows, correctionOf, closePendingDifferences } = require('./priceStorage.service');
+const { serviceError } = require('../utils/serviceError');
 
 function pagedFind(query, { page, pageSize, sort = { timestamp: -1, symbol: 1 } }) {
   return Promise.all([
@@ -96,26 +99,74 @@ async function normalizeManualPrice(data) {
   };
 }
 
-async function createPrice(data) {
-  return Price.create(await normalizeManualPrice(data));
+// 请求体可写字段；来源、操作人与时间由服务端决定。
+const MANUAL_FIELDS = ['symbol', 'name', 'price', 'currency', 'market', 'timestamp', 'locked'];
+
+function manualInput(data = {}) {
+  const input = Object.fromEntries(MANUAL_FIELDS.filter(key => data[key] !== undefined).map(key => [key, data[key]]));
+  if (input.locked !== undefined && typeof input.locked !== 'boolean') {
+    throw serviceError('locked must be a boolean', 400, 'INVALID_PRICE');
+  }
+  return input;
 }
 
-async function updatePrice(id, data) {
-  let update = data;
-  if (data.symbol !== undefined || data.market !== undefined) {
-    if (data.symbol === undefined || data.market === undefined) {
-      const current = await Price.findById(id).select('symbol market').lean();
-      if (!current) return null;
-      update = { symbol: current.symbol, market: current.market, ...data };
+/** 手工补录：该业务日已有价格时按手工更正处理，不新增第二条。 */
+async function createPrice(data, { operator } = {}) {
+  const input = await normalizeManualPrice(manualInput(data));
+  const { record } = await writePrice(input, { source: PRICE_SOURCES.MANUAL, operator, trigger: 'MANUAL' });
+  return record;
+}
+
+async function updatePrice(id, data, { operator } = {}) {
+  let update = manualInput(data);
+  if (update.symbol !== undefined || update.market !== undefined || update.timestamp !== undefined) {
+    const current = await Price.findById(id).select('symbol market timestamp').lean();
+    if (!current) return null;
+    if (update.symbol !== undefined || update.market !== undefined) {
+      update = await normalizeManualPrice({ symbol: current.symbol, market: current.market, ...update });
     }
-    update = await normalizeManualPrice(update);
+    const currentDay = todayString(current.timestamp);
+    let day = currentDay;
+    if (update.timestamp !== undefined) {
+      day = priceBusinessDay(update.timestamp, update.market ?? current.market);
+      update.timestamp = dateBounds(day).start;
+    }
+    const symbol = update.symbol ?? current.symbol;
+    if (symbol !== current.symbol || day !== currentDay) {
+      const occupied = await findDayRows(symbol, day);
+      if (occupied.some(row => String(row._id) !== String(id))) {
+        throw serviceError('该业务日已有价格', 409, 'PRICE_DAY_OCCUPIED');
+      }
+    }
   }
 
-  return Price.findByIdAndUpdate(id, update, {
-    new: true,
-    runValidators: true,
-    context: 'query'
-  });
+  const changes = {
+    ...update,
+    source: PRICE_SOURCES.MANUAL,
+    updatedAt: new Date(),
+    ...(operator ? { updatedBy: { id: operator.id, username: operator.username } } : {})
+  };
+  const options = { new: true, runValidators: true, context: 'query' };
+  const closeDifferences = async (saved) => {
+    if (saved?.timestamp) {
+      await closePendingDifferences(saved.symbol, priceBusinessDay(saved.timestamp, saved.market), operator);
+    }
+    return saved;
+  };
+  if (changes.price === undefined) return closeDifferences(await Price.findByIdAndUpdate(id, changes, options));
+
+  // 改价时同步追加更正审计；条件更新保证记下的原价就是被改掉的那个。
+  const previous = await Price.findById(id).select('price source').lean();
+  if (!previous) return null;
+  const saved = await Price.findOneAndUpdate(
+    { _id: id, price: previous.price },
+    { $set: changes, $push: { corrections: correctionOf(previous, changes) } },
+    options
+  );
+  if (!saved) {
+    throw serviceError('价格已被其他写入更新，请刷新后重试', 409, 'PRICE_CHANGED');
+  }
+  return closeDifferences(saved);
 }
 const deletePrice = id => Price.findByIdAndDelete(id);
 

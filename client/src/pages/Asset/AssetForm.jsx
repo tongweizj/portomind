@@ -2,7 +2,7 @@
 // #111：新建时可由 query 预填 symbol / market / currency。from=import（导入预览「去添加」在新标签页打开）时，
 // 保存后不跳转：显示已保存的完整代码与「切回导入页重新预览」提示，并通知导入页（importInstrumentChannel）。
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { createAsset, getAssetById, updateAsset } from '../../services/asset.service';
 import { getApiErrorMessage } from '../../services/api.client';
@@ -36,6 +36,17 @@ function readImportContext(searchParams) {
   return run && key ? { run, key, rows: searchParams.get('rows') } : null;
 }
 
+// #143 本次保存触发了历史价格导入时的提示与任务入口。
+function HistoryTaskBanner({ saved }) {
+  const queued = saved.historyTask.state === 'QUEUED';
+  return (
+    <Banner tone={queued ? 'info' : 'warning'} title={queued ? '历史价格已排队' : '历史价格待排队'}>
+      {queued ? '后台任务会导入历史价格，期间标的可以正常使用。' : '标的已保存，系统稍后会自动补登记导入任务。'}
+      <Link className="ml-2 underline" to={ROUTES.PRICE_HISTORY(saved.symbol)}>查看任务进度</Link>
+    </Banner>
+  );
+}
+
 function ImportSavedPanel({ saved }) {
   const [closeFailed, setCloseFailed] = useState(false);
   const closeTab = () => {
@@ -48,6 +59,7 @@ function ImportSavedPanel({ saved }) {
       <Banner tone="success" title={`已保存 ${saved.symbol}`}>
         关闭此标签页或切回导入页，点击「重新预览」后该标的才会应用到导入流水。
       </Banner>
+      {saved.historyTask && <HistoryTaskBanner saved={saved} />}
       <div className="text-sm text-gray-700">
         {[saved.name, MARKET_LABELS[saved.market] || saved.market, saved.currency].filter(Boolean).join(' · ')}
       </div>
@@ -82,6 +94,7 @@ export default function AssetForm() {
     ...(isEdit ? {} : readPrefill(searchParams))
   }));
   const [savedForImport, setSavedForImport] = useState(null);
+  const [savedWithTask, setSavedWithTask] = useState(null);
   const [launchDate, setLaunchDate] = useState('');
   const [originalLaunchDate, setOriginalLaunchDate] = useState('');
   const [error, setError] = useState(null);
@@ -126,6 +139,10 @@ export default function AssetForm() {
         setSavedForImport(saved);
         return;
       }
+      if (saved.historyTask) {
+        setSavedWithTask(saved);
+        return;
+      }
       navigate(ROUTES.ASSET_LIST);
     } catch (err) {
       console.error('Error saving asset:', err);
@@ -137,6 +154,21 @@ export default function AssetForm() {
     return (
       <div className="max-w-xl mx-auto space-y-6">
         <ImportSavedPanel saved={savedForImport} />
+      </div>
+    );
+  }
+
+  if (savedWithTask) {
+    return (
+      <div className="max-w-xl mx-auto space-y-6">
+        <Card bodyClassName="space-y-3">
+          <Banner tone="success" title={`已保存 ${savedWithTask.symbol}`} />
+          <HistoryTaskBanner saved={savedWithTask} />
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" to={ROUTES.ASSET_LIST}>返回标的列表</Button>
+            <Button to={ROUTES.ASSET_DETAIL(savedWithTask._id)}>查看标的</Button>
+          </div>
+        </Card>
       </div>
     );
   }

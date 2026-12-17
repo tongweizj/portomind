@@ -99,3 +99,27 @@ test('未指定 symbols 时使用全部激活资产并传入资产对象', async
   assert.equal(results.length, 2);
   assert.ok(results.every(result => !result.error));
 });
+
+test('#140：历史写入带资产原币种，保留原因随结果返回', async () => {
+  const seen = [];
+  const results = await historySync(new Date('2026-01-01'), new Date('2026-01-31'), {
+    getActiveAssets: async () => [{ symbol: 'VOO', market: 'US', currency: 'USD' }],
+    fetchHistory: async () => [{ symbol: 'VOO.US', price: 1, timestamp: new Date() }],
+    saveHistory: async (records, context) => {
+      seen.push(context.assetCurrency);
+      return { inserted: 0, updated: 0, unchanged: 0, retained: 1, reasons: { UNKNOWN_SOURCE: 1 } };
+    }
+  });
+  assert.deepEqual(seen, ['USD']);
+  assert.deepEqual(results[0].write.reasons, { UNKNOWN_SOURCE: 1 });
+});
+
+test('行情源区间内无任何行情：报告无数据，不记为成功 0 条', async () => {
+  let written = 0;
+  const [result] = await historySync(new Date('2026-01-01'), new Date('2026-01-31'), {
+    getActiveAssets: async () => [{ symbol: 'VOO.US', market: 'US', currency: 'USD' }],
+    fetchHistory: async () => [],
+    saveHistory: async () => { written += 1; }
+  });
+  assert.deepEqual([result.count, result.error?.category, result.error?.retryable, written], [0, 'NO_DATA', false, 0]);
+});

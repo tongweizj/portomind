@@ -6,13 +6,18 @@
 // - run 详情的逐资产明细由服务端归一（assetResults），这里只做展示；
 // - admin 与 member 看到同样的只读记录；缺失值显示「—」，不补 0。
 
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
+import { Link } from 'react-router';
+import { useAuth } from '../auth/authContext';
+import { useRetryHistoryRefetchBatch } from '../../hooks/useHistoryRefetch';
+import { ROUTES } from '../../constants/routes';
 import { EmptyState, ErrorState, LoadingState } from '../DataState';
 import { colors } from '../../constants/design-tokens';
 import { DataTable, TablePager } from '../DataTable';
 import {
   OPS_PRICE_SYNC_TASK_NAME,
   OPS_RECORD_TYPES,
+  OPS_REFETCH_BATCH_TASK_NAME,
   OPS_RECORDS_DEFAULT_PAGE_SIZE
 } from '../../constants/opsCenter';
 import { useTaskRecords } from '../../hooks/useTaskRecords';
@@ -32,6 +37,8 @@ const RUN_STATUS_VIEW = Object.freeze({
 });
 
 const ASSET_STATUS_VIEW = Object.freeze({
+  pending: { label: '待处理', color: colors.statusIdle },
+  running: { label: '抓取中', color: colors.statusIdle },
   succeeded: { label: '成功', color: colors.statusOk },
   partial: { label: '部分完成', color: colors.statusWarn },
   failed: { label: '失败', color: colors.statusBad },
@@ -46,7 +53,10 @@ const REASON_LABELS = Object.freeze({
   GAP: '存在缺失交易日',
   ERROR: '检查出错',
   INSUFFICIENT_SAMPLE: '样本不足，未检查',
-  SKIPPED_NO_LAUNCH_DATE: '缺少上市日期，未检查'
+  SKIPPED_NO_LAUNCH_DATE: '缺少上市日期，未检查',
+  ASSET_INACTIVE: '提交后已停用',
+  ASSET_DELETED: '提交后已删除',
+  ATTEMPTS_EXHAUSTED: '多次中断后停止'
 });
 
 const MARKET_GROUP_LABELS = Object.freeze({ CN: 'CN-HK', US_CA: 'US-CA' });
@@ -111,8 +121,39 @@ function StatusBadge({ view, testid, status }) {
 
 function missingRangesText(row) {
   if (!Array.isArray(row.missingRanges) || row.missingRanges.length === 0) return null;
-  const text = row.missingRanges.map((range) => rangeText(range.from, range.to)).join('、');
-  return row.missingRangesTruncated ? `${text} 等（已截断）` : text;
+  // 有代码时缺口可点击进入历史价格页，预填区间首日供手工补录（#141）。
+  const items = row.missingRanges.map((range, index) => (
+    <Fragment key={`${range.from}-${range.to}`}>
+      {index > 0 && '、'}
+      {row.symbol
+        ? <Link className="underline" to={ROUTES.PRICE_HISTORY(row.symbol, range.from)}>{rangeText(range.from, range.to)}</Link>
+        : rangeText(range.from, range.to)}
+    </Fragment>
+  ));
+  return <>{items}{row.missingRangesTruncated ? ' 等（已截断）' : null}</>;
+}
+
+// #144 只把失败与部分失败的资产开成一个新批次，原记录保留。
+function RetryFailedBatch({ runId }) {
+  const { isAdmin } = useAuth();
+  const retry = useRetryHistoryRefetchBatch();
+  if (!isAdmin) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button
+        size="sm"
+        data-testid="ops-record-retry-failed"
+        disabled={retry.isPending || retry.isSuccess}
+        onClick={() => retry.mutate(runId)}
+      >
+        重试失败项
+      </Button>
+      {retry.isSuccess && <span style={{ color: colors.textMuted }}>已提交新批次，见记录列表</span>}
+      {retry.error && (
+        <span role="alert" style={{ color: colors.statusBad }}>{getApiErrorMessage(retry.error, '重试失败')}</span>
+      )}
+    </div>
+  );
 }
 
 function RecordDetail({ runId }) {
@@ -126,9 +167,13 @@ function RecordDetail({ runId }) {
   if (!run) return null;
   const rows = run.assetResults;
   const runFailures = Array.isArray(run.failures) ? run.failures : [];
+  const isRefetchBatch = run.taskName === OPS_REFETCH_BATCH_TASK_NAME;
+  const retryable = isRefetchBatch && run.status !== 'RUNNING'
+    && (rows || []).some((row) => row.status === 'failed' || row.status === 'partial');
 
   return (
     <div data-testid="ops-record-detail" className="space-y-2 text-sm">
+      {retryable && <RetryFailedBatch runId={runId} />}
       {!Array.isArray(rows) ? (
         <div data-testid="ops-record-detail-empty" style={{ color: colors.textMuted }}>
           {run.status === 'RUNNING' ? '任务运行中，结束后显示逐资产明细' : '本次运行没有逐资产明细'}
@@ -180,7 +225,7 @@ function RecordDetail({ runId }) {
                 const childOpen = row.childRunId === openChildId;
                 return (
                   <Button variant="link" data-testid="ops-record-child-toggle" onClick={() => setOpenChildId(childOpen ? null : row.childRunId)}>
-                    {childOpen ? '收起' : '缺失区间'}
+                    {childOpen ? '收起' : (isRefetchBatch ? '明细' : '缺失区间')}
                   </Button>
                 );
               },
