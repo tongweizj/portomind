@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="t d">
+  <title id="t">PortoMind mark</title>
+  <desc id="d">A violet diagonal stroke landing on a dark baseline, on a pale violet rounded square.</desc>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="#EEEDFF"/>
+  <path d="M14 46 L46 16" fill="none" stroke="#635BFF" stroke-width="9" stroke-linecap="square"/>
+  <path d="M28 46 H50" fill="none" stroke="#1A1F36" stroke-width="9" stroke-linecap="square"/>
+</svg>
