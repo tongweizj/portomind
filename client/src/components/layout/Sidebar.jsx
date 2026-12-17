@@ -12,7 +12,7 @@ import { Link, useLocation } from 'react-router';
 import {
   LayoutGrid, Layers, LineChart, FileText, ChevronRight
 } from 'lucide-react';
-import { ROUTES } from '../../constants/routes';
+import { ROUTE_PATTERNS, ROUTES } from '../../constants/routes';
 import { colors, layout, fontStack, radii } from '../../constants/design-tokens';
 
 // 「组合列表」族：组合增删改查与详情 Tab 都算它的落点。
@@ -21,9 +21,9 @@ import { colors, layout, fontStack, radii } from '../../constants/design-tokens'
 // TASK-047 M-1：交易写路由族 `/portfolios/:id/transactions/{new,edit/:txId,import}` 也归组合列表。
 const isPortfolioListPath = (pathname) =>
   pathname === ROUTES.PORTFOLIO_LIST
-  || pathname.startsWith('/portfolios/new')
-  || pathname.startsWith('/portfolios/edit')
-  || pathname.startsWith('/portfolios/view')
+  || pathname.startsWith(ROUTES.PORTFOLIO_NEW)
+  || pathname.startsWith(ROUTES.PORTFOLIO_EDIT(''))
+  || pathname.startsWith(`${ROUTE_PATTERNS.PORTFOLIO_TAB.split('/:')[0]}/`)
   || /^\/portfolios\/[^/]+\/transactions/.test(pathname);
 
 // `active` 为显式判定函数，不用 NavLink 的前缀匹配 ——
