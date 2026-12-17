@@ -241,6 +241,17 @@ mongosh 'mongodb://127.0.0.1:27017/portomind_dev' \
 
 ---
 
+## 行情请求限速与熔断（#147）
+
+实现只有一处：`shared/fetchers/providerGate.js`，由 `withMarketDataTimeout` 调用，所以每一次实际请求（天天基金翻页、备用域名、重试、上市日期与指数日线）都经过它。覆盖东方财富、天天基金、Yahoo；状态只在进程内，`server` 与 `cron-worker` 各自计数。
+
+- **限速**：同一数据源相邻请求不小于最小间隔，另加至多一半间隔的随机抖动。排队时间不计入请求超时。
+- **熔断**：连续 `TIMEOUT` / `RATE_LIMIT` / `UPSTREAM` 达到阈值后暂停，请求直接抛 `CIRCUIT_OPEN`（不重试）；冷却结束放行一次试探，成功恢复，失败再等一轮。无此证券、数据无效不计入。开启与恢复记 `MARKET_DATA_CIRCUIT_OPENED` / `MARKET_DATA_CIRCUIT_CLOSED` 日志。
+- **全历史重抓**：任务回到排队，保留未完成分段，不消耗分段尝试与中断次数；任务 `error` 记 `CIRCUIT_OPEN`，已开始的那次运行记 `PARTIAL`。批量重抓中等待熔断数据源的资产不占入队名额。
+- **日常同步与补缺**：受影响资产的结果原因为 `CIRCUIT_OPEN`。
+
+配置项见两个进程的 `.env.example`（`MARKET_DATA_MIN_INTERVAL_MS_<数据源>`、`MARKET_DATA_BREAKER_THRESHOLD`、`MARKET_DATA_BREAKER_COOLDOWN_MS`）；间隔设 0 关闭限速。
+
 ## 7. 如何新增一个调度器
 
 1. 在 `src/schedulers/` 新建文件，复用通用工厂（模板见 [§2](#2-调度引擎通用工厂)）；
