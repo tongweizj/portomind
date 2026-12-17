@@ -12,6 +12,7 @@ const Price = require('@portomind/shared/models/price');
 const TaskRun = require('@portomind/shared/models/taskRun');
 const service = require('@portomind/shared/services/historyRefetch.service');
 const { runNextHistoryRefetch } = require('@portomind/shared/tasks/assetHistoryRefetch');
+const { configureProviderGate, resetProviderGate } = require('@portomind/shared/fetchers/providerGate');
 
 const skip = available ? false : 'mongod 不可用';
 const NOW = new Date('2026-08-25T22:00:00.000Z'); // 周二 18:00 ET，美股当日已收盘
@@ -29,6 +30,9 @@ after(async () => {
   await mongod.stop();
 });
 beforeEach(async () => {
+  // 限速与熔断另有用例；这里不等待，也不让前一用例的故障带到下一个。
+  resetProviderGate();
+  configureProviderGate({ minIntervalMs: { EASTMONEY: 0, TIANTIAN: 0, YAHOO: 0 }, threshold: Infinity });
   if (!mongod) return;
   await mongoose.connection.dropDatabase();
   await Promise.all(Object.values(mongoose.models).map(model => model.syncIndexes()));
