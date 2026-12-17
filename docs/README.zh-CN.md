@@ -2,7 +2,7 @@
 
 > 自托管的家庭投资组合管理系统 —— 投资账本、多市场行情、目标配置、再平衡建议、跨币种家庭汇总。本地运行；以清晰的模块化 monorepo 构建。
 
-![PortoMind Logo](../assets/logo.png)
+<img src="./assets/logo.png" alt="PortoMind Logo" width="268">
 
 PortoMind 把「我买了什么 / 现在值多少 / 离目标差多少 / 该不该调」这几件事——原本散落在表格、券商 App 和行情网站里的手工拼凑——收成**一个每天自动更新、口径唯一、可从家庭层逐层下钻到单只标的的本地系统**。
 
