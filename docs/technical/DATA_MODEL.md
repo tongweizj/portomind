@@ -32,6 +32,8 @@ const Asset = require('@portomind/shared/models/asset');
 | **Asset** | 标的（资产）主数据 | `symbol` | [PL-1](../product/lines/PL-1-ledger.md) |
 | **Transaction** | 交易流水（唯一事实来源） | 无（账户、组合各两条复合查询索引） | [PL-1](../product/lines/PL-1-ledger.md) |
 | **Price** | 标的日价格 | `{symbol, timestamp}` | [PL-2](../product/lines/PL-2-market-data.md) |
+| **PriceDifference** | 待管理员处理的价格差异（#140） | `{symbol, businessDay}`（仅 `PENDING` 部分唯一） | PL-2 市场数据 |
+| **HistoryRefetchJob** | 单资产全历史重抓待办与分段检查点（#142） | `activeKey`（仅活动任务部分唯一） | PL-2 市场数据 |
 | **Valuation** | 指数估值分位 | `{indexCode, metric, date}` | [PL-2](../product/lines/PL-2-market-data.md) |
 | **Portfolio** | 组合（记账单元 + 目标配置） | 无 | [PL-3](../product/lines/PL-3-portfolio.md) |
 | **RebalanceRecord** | 再平衡建议与执行记录 | 无 | [PL-4](../product/lines/PL-4-rebalancing.md) |
@@ -97,6 +99,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `launchDate` | 上市 / 成立日期，Date，可空。日期写入按 UTC 正午存储，使现有各市场本地日期相同。**不填会被价格完整性检查跳过**（`SKIPPED_NO_LAUNCH_DATE`） |
 | `active` | Boolean，= `true`。false = 不可用于交易与行情同步 |
 | `watchlist` | Boolean，= `false`。**仅展示偏好，不代表可用于业务** |
+| `historyImport.firstKey` / `launchKey` | String，仅服务端写入（#143）。尚未换成重抓任务的首次导入 / 上市日期重新评估意图，登记后清除；`active=false` 时保留。本功能上线前的资产没有 `firstKey`，不会自动导入 |
 | `createdAt` | Date，= now，**immutable** |
 
 - 索引：`{symbol: 1}` unique（由 `unique: true` 隐式建立，无显式 `index()`）。
@@ -179,11 +182,33 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `currency` | String，trim，uppercase |
 | `market` | String，trim，uppercase |
 | `timestamp` | Date，required，= now |
+| `source` | String，enum `MANUAL`/`HISTORY`/`DAILY`，可缺省（= 来源不明的旧记录） |
+| `locked` | Boolean，可缺省。锁定后自动写入不得改动 |
+| `updatedAt` / `updatedBy` | 最后写入时间；手工写入的操作人 `{id, username}` |
+| `corrections` | 可缺省。手工改写已有记录时追加 `{previousPrice, previousSource, at, by}`（原价、原来源、修改时间、操作者） |
 
-- 索引：`{symbol: 1, timestamp: 1}` **unique**（同一标的同一时刻只留一条）；`{timestamp: -1, symbol: 1}`（按日取全市场）。
-- `timestamp` 是 **UTC Date**；「属于哪个交易日」由 `MARKET_TIMEZONE` 在业务层解释，**不在模型里存市场日字段**。
-- **唯一键是 `(symbol, timestamp)` 而不是 `(symbol, 交易日)`**：同一交易日抓两次且时间戳不同，会落成两条。按日查询必须按区间取并自行取最新，不能假设一天一条。
+- 索引：`{symbol: 1, timestamp: 1}` **unique**；`{timestamp: -1, symbol: 1}`（按日取全市场）。
+- `timestamp` 是 **UTC Date**。**业务日** = 价格时刻在资产市场当地的日期；新记录的桶 = 该日期在 `MARKET_TIMEZONE` 的零点。旧记录可能是任意时刻或落在前一日桶，写入时按 `MARKET_TIMEZONE` 日区间识别并就地更新，不搬移。
+- 价格口径：股票 / ETF 存交易当日**实际收盘价**（东财 `fqt=0`；Yahoo 按拆股事件还原），场外基金存**单位净值**，币种为资产原币种。
 - **无 `change` / `prevClose` 字段**：涨跌幅全部由客户端派生（相邻两条对比），这是有意设计，不是缺字段。
+
+**写入规则**（唯一实现 `shared/services/priceStorage.service`）：同一资产同一业务日只有一条有效价格，即读者所见的最新一条。
+
+| 已存价格 | 日常同步 `DAILY` | 历史行情 `HISTORY` | 管理员 `MANUAL` |
+|---|---|---|---|
+| 无 | 写入 | 写入 | 写入 |
+| `DAILY` | 覆盖 | 覆盖（须开关）；同值则升级为 `HISTORY` | 覆盖 |
+| `HISTORY` | 保留 | 覆盖（须开关） | 覆盖 |
+| `MANUAL` 或 `locked` | 保留 | 保留 | 覆盖 |
+| 来源不明 / 同日多条 | 保留，记差异 | 保留，记差异 | 覆盖最新一条 |
+
+- 开关 `PRICE_OVERWRITE_ENABLED`（默认 `false`）关闭时，历史价与已存自动价不同则保留并记差异。
+- 尚未收盘当日的历史行情按 `DAILY` 对待。自动来值币种与资产原币种不符时不写入（含空白日期）。行情源未返回的日期不改动。
+- 按记录 id 的 `PUT /api/prices/:id`（可改代码与日期）是唯一不经该实现的写入，只复用更正审计与差异关闭。
+- 自动写入以读到的价格、来源、锁定状态做条件更新，冲突则重读后重新判定。
+- 差异记录 `PriceDifference`（`shared/models/priceDifference.js`）：每个 `{symbol, businessDay}` 至多一条 `PENDING`，含新旧价、来源与原因；管理员处理后为 `ACCEPTED`（采用来价）或 `DISMISSED`（保留并锁定旧价）；当日之后有手工写入则为 `SUPERSEDED`。均记 `resolvedBy` / `resolvedAt`。
+- 已保存的估值快照不随价格更新重算。
+- **启用覆盖前**：在数据副本上运行 `server/scripts/inventory-prices.cjs`（只读，列出同日冲突、旧时间戳、休市日记录、旧代码写法）。归并策略为不物理合并、以最新一条为有效价格；在副本上确认后再设开关。
 
 ### 4.5 FxRate（`shared/models/fxRate.js`）
 
@@ -478,6 +503,21 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 - `INDEX_QUOTE`：回填脚本默认按代表指数日线推断（有收盘价为交易日；首末行情之间无行情为休市，相邻行情间隔超过 21 天视为资料缺口），**不是交易所公告**。沪 上证指数、深 深证成指（东方财富）；港 恒生、美 标普 500、加 S&P/TSX（Yahoo）。优先级：公告 > 启用日 > 指数行情 > 常规规则；`--no-index` 关闭。日常任务 `market-day-sync` 用同一来源，每次扫描回看窗口（31 天）：行情未覆盖的工作日留待下次（假日在下一交易日行情出现后记休市），周末直接记休市；沪深在东方财富失败时改用 Yahoo（仅日常任务），仍失败的市场本轮跳过。
 - 历史汇率：`npm run backfill:fx-rates --workspace cron-worker`（默认 1981-01-01 起，美联储 H.10；缺项自 2017-03-01 起按缺失区段查询 Valet），仅缺失时插入；`--json` 输出按币种的缺口报告（NO_SOURCE / NO_QUOTE / SOURCE_FAILED）。
 - 读取入口 `shared/services/marketCalendar.service.js`（`listMarketDays` / `getMarketDay`）；回填 `npm run backfill:market-days --workspace cron-worker`；日常任务 `market-day-sync`。
+
+### 4.19 HistoryRefetchJob（`shared/models/historyRefetchJob.js`，#142）
+
+| 字段 | 定义 |
+|---|---|
+| `assetId` / `symbol` / `market` | 资产与其存储代码、市场；执行时不一致则任务 `FAILED` |
+| `origin` / `requestedBy` | `MANUAL` / `AUTO` / `BATCH` 与提交人 |
+| `intentKey` | 自动导入的意图标识（#143），部分唯一：一个意图至多一个任务 |
+| `status` / `activeKey` | `QUEUED` / `RUNNING` / `SUCCEEDED` / `PARTIAL` / `FAILED`；`activeKey=assetId` 仅活动期间存在 |
+| `from` / `to` / `startVerified` | 请求区间（市场当地业务日）与起点是否来自上市日期 |
+| `segments[]` | 检查点：`from,to,status(PENDING/DONE/NO_DATA/FAILED),attempts,returned,inserted,updated,unchanged,retained,reasons,error` |
+| `partial` / `pendingFull` | 分段未覆盖全部历史；执行中收到全历史请求时暂存的完整计划，本轮结束后重新排队 |
+| `nextAttemptAt` / `leaseOwner` / `leaseExpiresAt` / `claimCount` | 领取与租约；租约过期可被重新领取 |
+| `interruptions` | 上一个检查点之后租约过期的次数；达 3 次记 `FAILED` |
+| `runId` / `coverage` / `error` / `finishedAt` | 最近一次执行的 TaskRun、覆盖结果、任务级错误 |
 
 ## 5. 已知契约缺口（改之前先读这一节）
 

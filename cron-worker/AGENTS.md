@@ -3,9 +3,9 @@
 PortoMind **唯一的调度进程**（CommonJS、纯 Node、无 Web 框架）。注释与日志字段风格使用简体中文。
 架构决策见 [`docs/architecture/adr/ADR-002-single-scheduler.md`](../docs/architecture/adr/ADR-002-single-scheduler.md)。
 
-## 当前状态：6 类调度全部由本进程注册
+## 当前状态：7 类调度全部由本进程注册
 
-`npm start` → `index.js` → `src/tasks/scheduler.js` 注册 6 类任务，共 7 个 cron。
+`npm start` → `index.js` → `src/tasks/scheduler.js` 注册 7 类任务，共 10 个 cron。
 
 | 调度器 | 默认 cron | 环境变量 | 触发的任务 |
 |---|---|---|---|
@@ -15,6 +15,7 @@ PortoMind **唯一的调度进程**（CommonJS、纯 Node、无 Web 框架）。
 | `src/schedulers/fxScheduler.js` | `11 4` / `12 12` / `13 20`（多伦多） | `FX_SYNC_CRONS`（分号分隔） | 汇率采集：Valet，缺项用 er-api 备份 |
 | `src/schedulers/rebalanceScheduler.js` | `0 0 * * *` | `REBALANCE_CHECK_CRON` | 再平衡**单日分发** |
 | `src/schedulers/marketDayScheduler.js` | `30 1 * * *` | `MARKET_DAY_SYNC_CRON` | 市场开休市状态入库（`market-day-sync`）；历史回填见 `npm run backfill:market-days --workspace cron-worker -- --from ... --to ... --markets ...` |
+| `src/schedulers/historyRefetchScheduler.js` | `*/20 * * * * *` | `HISTORY_REFETCH_CRON`（`HISTORY_REFETCH_ENABLED=false` 停止领取） | 领取全历史重抓待办（`asset-history-refetch`） |
 
 启动自检见[调度运维手册](../docs/handbook/ops/CRON_WORKER_OPS.md#7-监控与巡检)。
 
@@ -48,7 +49,7 @@ node src/tasks/integrityCheck.js [--symbols ...] [--from ...] [--to ...] [--no-r
 
 - 任务函数支持依赖注入（`options.dependencies`，默认回退到真实实现），用于测试。
 - 防重三层：进程内 Map 锁、`TaskRun` 的 `(taskName, runKey)` 唯一索引，以及仅约束 `RUNNING` 的 `lockKey` 部分唯一索引（运维中心任务跨进程互斥，TASK-070）。runKey：SCHEDULED 用市场日期（`marketDate()`），MANUAL 用 `manual:<ISO时间>`。
-- **`taskName` 必须稳定**：`daily-price-sync`、`price-integrity-check`、`alert-evaluate`、`fx-rate-sync`、`market-day-sync`、`rebalance-suggestions:<portfolioId>`。改名会导致 `taskruns` 历史断代。
+- **`taskName` 必须稳定**：`daily-price-sync`、`price-integrity-check`、`alert-evaluate`、`fx-rate-sync`、`market-day-sync`、`asset-history-refetch`、`asset-history-refetch-batch`、`rebalance-suggestions:<portfolioId>`。改名会导致 `taskruns` 历史断代。
 - 结果状态：`SUCCEEDED` / `PARTIAL`（有失败）/ `FAILED` / `SKIPPED`（重复或已在跑）。
 - 逐资产故障隔离：单个资产失败只记录 `{item, category, provider, retryable, message}` 进 `failures`，不中断其余同步，最终返回 `{totalCount, successCount, failureCount, failures}`。
 - 错误对象统一带 `category` / `provider` / `retryable` 字段；任务日志用 `taskLogger` 结构化字段（`TASK_START` / `TASK_END` / `PRICE_SYNC_*`），敏感值会被脱敏。
