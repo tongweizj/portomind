@@ -2,7 +2,7 @@
 
 > Self-hosted, single-family investment portfolio manager — ledger, multi-market quotes, target allocation, rebalancing advice, and cross-currency household roll-up. Runs locally; built as a clean modular monorepo.
 
-![PortoMind Logo](./docs/assets/logo.png)
+<img src="./docs/assets/logo.png" alt="PortoMind Logo" width="268">
 
 PortoMind turns "what did I buy / what is it worth now / how far am I from target / should I rebalance" — normally scattered across spreadsheets, broker apps, and quote websites — into **one local system that updates itself every day, with a single source of truth and drill-down from household → portfolio → position → instrument**.
 

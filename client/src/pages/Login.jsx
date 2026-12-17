@@ -7,8 +7,9 @@ import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { useAuth } from '../components/auth/authContext';
 import { getApiErrorMessage } from '../services/api.client';
 import { safeNext } from '../utils/safeNext';
-import { colors, radii, fontStack } from '../constants/design-tokens';
+import { colors, fontStack } from '../constants/design-tokens';
 import { Banner, Button, Input } from '../components/ui';
+import { BrandLogo } from '../components/BrandLogo';
 import { ROUTES } from '../constants/routes';
 
 export default function Login() {
@@ -74,29 +75,9 @@ export default function Login() {
           overflow: 'hidden',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '28px 28px 8px' }}>
-          <div
-            aria-hidden="true"
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: radii.md,
-              backgroundColor: colors.brand,
-              color: colors.textInverse,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 20,
-              fontWeight: 700,
-              lineHeight: 1,
-            }}
-          >
-            ✦
-          </div>
-          <div>
-            <div style={{ fontSize: 19, fontWeight: 700, color: colors.textPrimary }}>PortoMind</div>
-            <div style={{ fontSize: 12, color: colors.textMuted }}>家庭投资组合 · 登录</div>
-          </div>
+        <div style={{ display: 'flex', padding: '28px 28px 8px' }}>
+          <BrandLogo size={36} />
+          <div style={{ marginTop: 10, fontSize: 12, color: colors.textMuted }}>家庭投资组合 · 登录</div>
         </div>
 
         <form onSubmit={handleSubmit} style={{ padding: '8px 28px 28px' }} noValidate>

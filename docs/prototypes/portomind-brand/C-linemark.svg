@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 244 72" width="244" height="72" role="img" aria-labelledby="t">
+  <title id="t">PortoMind - line mark lockup</title>
+  <g transform="translate(8 4)">
+    <rect x="2" y="2" width="60" height="60" rx="16" fill="#EEEDFF"/>
+    <path d="M14 46 L46 16" fill="none" stroke="#635BFF" stroke-width="9" stroke-linecap="square"/>
+    <path d="M28 46 H50" fill="none" stroke="#1A1F36" stroke-width="9" stroke-linecap="square"/>
+  </g>
+  <text x="82" y="46" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="30" font-weight="700" letter-spacing="-1.2" fill="#1A1F36">PortoMind</text>
+</svg>
