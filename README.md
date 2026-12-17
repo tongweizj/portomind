@@ -98,7 +98,7 @@ Features are organized into 7 product lines, evaluated against three value pilla
 
 | Layer | Technology |
 |---|---|
-| **Frontend** | React 19 · Vite 8 · React Router 7 · TanStack Query 5 · Recharts · Tailwind CSS 4 · lucide-react |
+| **Frontend** | React 19 · Vite 8 · React Router 8 · TanStack Query 5 · Recharts · Tailwind CSS 4 · lucide-react |
 | **Shared kernel** | Node.js (CommonJS) · Mongoose 6 · axios · dayjs · winston (+ daily-rotate-file) |
 | **API** | Node.js · Express 4 · cors · express-async-handler · uuid · dotenv |
 | **Scheduler** | Node.js (CommonJS) · node-cron 4 · p-limit · minimist · dotenv |

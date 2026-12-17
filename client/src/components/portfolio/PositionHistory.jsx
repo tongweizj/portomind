@@ -114,12 +114,12 @@ export default function PositionHistory() {
 
       {error ? <ErrorState /> : loading ? <LoadingState /> : historyData.length === 0 ? <EmptyState /> : (
         <ResponsiveContainer width="100%" height={400}>
-          <LineChart data={chartData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
+          <LineChart data={chartData} accessibilityLayer={false} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" />
             <XAxis dataKey="date" />
             <YAxis />
-            <Tooltip />
-            <Legend />
+            <Tooltip itemSorter={null} />
+            <Legend itemSorter={null} />
             {currencies.map((currency, index) => (
               <Line key={`value-${currency}`} type="monotone" dataKey={`marketValue_${currency}`}
                 name={`市值 (${currency})`} stroke={chartColor(index * 2)} dot={false} />
