@@ -6,6 +6,7 @@ import PortfolioHealthTable from '../components/Dashboard/PortfolioHealthTable';
 import { usePortfolios } from '../hooks/usePortfolios';
 import { useAlertEvents, useMarkAlertEventRead, useEvaluateAlerts } from '../hooks/useAlerts';
 import { Button, Segmented, Select } from '../components/ui';
+import { ROUTES } from '../constants/routes';
 
 const LEVEL_STYLES = {
   info: 'border-blue-400',
@@ -29,9 +30,9 @@ function EventCard({ event, onRead, onDismiss }) {
 
   const handleJump = () => {
     if (event.symbol) {
-      navigate(`/prices/${event.symbol}/history`);
+      navigate(ROUTES.PRICE_HISTORY(event.symbol));
     } else if (event.portfolioId) {
-      navigate(`/portfolios/view/${event.portfolioId}/rebalance`);
+      navigate(ROUTES.PORTFOLIO_TAB(event.portfolioId, 'rebalance'));
     }
   };
 
@@ -95,7 +96,7 @@ export default function Dashboard() {
             <RefreshCw className={`w-4 h-4 ${evaluate.isPending ? 'animate-spin' : ''}`} />
             立即评估
           </Button>
-          <Button onClick={() => navigate('/alerts/rules')}
+          <Button onClick={() => navigate(ROUTES.ALERT_RULES)}
            >
             规则管理
           </Button>

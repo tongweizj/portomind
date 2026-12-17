@@ -1,4 +1,12 @@
+// 前端路径的唯一定义处：
+//   - ROUTE_PATTERNS：`router.jsx` 注册用的模板（含 `:id` 占位）
+//   - ROUTES：页面跳转用的路径与生成器；页面里不要再手写路径字符串
+
+// 组合详情未指定 Tab（或 Tab 名无法识别）时落到的默认 Tab
+export const PORTFOLIO_DEFAULT_TAB = 'positions';
+
 export const ROUTE_PATTERNS = Object.freeze({
+  DASHBOARD: '/',
   // TASK-058 U2/U3：认证与账户（/login 不套 AppLayout；/account/users 是独立管理页）
   LOGIN: '/login',
   ACCOUNT: '/account',
@@ -10,6 +18,11 @@ export const ROUTE_PATTERNS = Object.freeze({
   ASSET_DETAIL: '/instruments/:id',
   // TASK-122：「家庭投资」默认页。/family 是 TASK-050 前的旧书签地址，恢复为同一用途
   FAMILY_OVERVIEW: '/family',
+  ALERT_RULES: '/alerts/rules',
+  LOGS: '/logs',
+  // 行情数据：今日行情 / 单标的价格历史
+  PRICES: '/prices',
+  PRICE_HISTORY: '/prices/:symbol/history',
   // TASK-128：行情数据 → 交易日历
   TRADING_CALENDAR: '/prices/calendar',
   PORTFOLIO_LIST: '/portfolios',
@@ -24,8 +37,8 @@ export const ROUTE_PATTERNS = Object.freeze({
   PORTFOLIO_TX_NEW: '/portfolios/:id/transactions/new',
   PORTFOLIO_TX_EDIT: '/portfolios/:id/transactions/edit/:txId',
   PORTFOLIO_TX_IMPORT: '/portfolios/:id/transactions/import',
-  PORTFOLIO_VIEW: '/portfolios/view/:id',
-  PORTFOLIO_TAB: '/portfolios/view/:id/:tab',
+  // 组合详情：`:tab` 可省略，省略时由 Detail 页落到默认 Tab
+  PORTFOLIO_TAB: '/portfolios/view/:id/:tab?',
   PORTFOLIO_EDIT: '/portfolios/edit/:id',
   // TASK-117：券商账户（与 /account 登录账户设置无关）
   BROKERAGE_ACCOUNT_LIST: '/brokerage-accounts',
@@ -41,6 +54,10 @@ export const ROUTE_PATTERNS = Object.freeze({
 });
 
 export const ROUTES = Object.freeze({
+  DASHBOARD: ROUTE_PATTERNS.DASHBOARD,
+  ALERT_RULES: ROUTE_PATTERNS.ALERT_RULES,
+  LOGS: ROUTE_PATTERNS.LOGS,
+  PRICES: ROUTE_PATTERNS.PRICES,
   LOGIN: ROUTE_PATTERNS.LOGIN,
   ACCOUNT: ROUTE_PATTERNS.ACCOUNT,
   ACCOUNT_USERS: ROUTE_PATTERNS.ACCOUNT_USERS,
@@ -52,10 +69,7 @@ export const ROUTES = Object.freeze({
   PORTFOLIO_NEW: ROUTE_PATTERNS.PORTFOLIO_NEW,
   // 「全部交易」：全部券商账户的流水（只读）
   PORTFOLIO_TX_ALL: ROUTE_PATTERNS.PORTFOLIO_TX_ALL,
-  // 组合详情「交易记录」Tab 的显式别名（等价于 PORTFOLIO_TAB(id, 'transactions')）
-  PORTFOLIO_TX_TAB: id => `/portfolios/view/${id}/transactions`,
-  PORTFOLIO_VIEW: id => `/portfolios/view/${id}/basic`,
-  PORTFOLIO_TAB: (id, tab) => `/portfolios/view/${id}/${tab}`,
+  PORTFOLIO_TAB: (id, tab = PORTFOLIO_DEFAULT_TAB) => `/portfolios/view/${id}/${tab}`,
   PORTFOLIO_EDIT: id => `/portfolios/edit/${id}`,
   BROKERAGE_ACCOUNT_LIST: ROUTE_PATTERNS.BROKERAGE_ACCOUNT_LIST,
   BROKERAGE_ACCOUNT_NEW: ROUTE_PATTERNS.BROKERAGE_ACCOUNT_NEW,

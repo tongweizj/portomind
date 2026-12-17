@@ -20,6 +20,7 @@ import {
   fmtPrice,
 } from '../../utils/priceDisplay';
 import { Banner, Button, Card } from '../../components/ui';
+import { ROUTES } from '../../constants/routes';
 
 const typeLabels = Object.fromEntries(ASSET_TYPES.map(o => [o.value, o.label]));
 
@@ -159,7 +160,7 @@ export default function AssetDetail() {
     return (
       <div className="space-y-3">
         <Banner tone="danger">{assetError || '未找到该标的'}</Banner>
-        <Link to="/prices" style={{ color: colors.brand }}>← 返回今日行情</Link>
+        <Link to={ROUTES.PRICES} style={{ color: colors.brand }}>← 返回今日行情</Link>
       </div>
     );
   }
@@ -177,7 +178,7 @@ export default function AssetDetail() {
 
   return (
     <div className="space-y-4">
-      <Link to="/prices" className="inline-flex items-center gap-1.5 text-sm hover:underline" style={{ color: colors.textSecondary }}>
+      <Link to={ROUTES.PRICES} className="inline-flex items-center gap-1.5 text-sm hover:underline" style={{ color: colors.textSecondary }}>
         <ArrowLeft size={16} /> 返回今日行情
       </Link>
 
@@ -188,7 +189,7 @@ export default function AssetDetail() {
             {metaBits.join(' · ')}
           </div>
         </div>
-        <Button to={`/instruments/edit/${asset._id}`} icon={<Pencil size={15} />}>编辑属性</Button>
+        <Button to={ROUTES.ASSET_EDIT(asset._id)} icon={<Pencil size={15} />}>编辑属性</Button>
       </div>
 
       {/* 价格表现：全宽面板 */}
@@ -252,7 +253,7 @@ export default function AssetDetail() {
             <div style={{ marginTop: 14 }}>
               <div className="flex items-center justify-between" style={{ fontSize: 11, color: colors.textMuted, marginBottom: 6 }}>
                 <span>完整历史走势</span>
-                <Link to={`/prices/${encodeURIComponent(asset.symbol)}/history`} style={{ color: colors.brand }}>
+                <Link to={ROUTES.PRICE_HISTORY(asset.symbol)} style={{ color: colors.brand }}>
                   查看完整历史 →
                 </Link>
               </div>

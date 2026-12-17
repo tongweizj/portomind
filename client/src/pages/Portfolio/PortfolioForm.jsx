@@ -97,7 +97,7 @@ export default function PortfolioForm() {
       const saved = isEdit
         ? await updatePortfolio(id, payload)
         : await createPortfolio(payload);
-      navigate(ROUTES.PORTFOLIO_TAB(saved._id || id, 'basic'));
+      navigate(ROUTES.PORTFOLIO_TAB(saved._id || id));
     } catch (error) {
       setSubmitError(getApiErrorMessage(error, isEdit ? '更新组合失败' : '创建组合失败'));
     } finally {
@@ -220,7 +220,7 @@ export default function PortfolioForm() {
            >
             {saving ? '保存中…' : isEdit ? '更新组合' : '创建组合'}
           </Button>
-          <Button onClick={() => navigate(isEdit ? ROUTES.PORTFOLIO_TAB(id, 'basic') : ROUTES.PORTFOLIO_LIST)}
+          <Button onClick={() => navigate(isEdit ? ROUTES.PORTFOLIO_TAB(id) : ROUTES.PORTFOLIO_LIST)}
            >取消</Button>
         </div>
       </form>

@@ -5,7 +5,7 @@
 //   - 4 个主 Tab：持仓概览 / 持仓历史 / 再平衡 / 交易记录
 //   - 主 Tab 用 ui/Tabs（3.0 原型 .tabs：激活态品牌蓝 + 浅蓝底 + 下划线）
 import { Navigate, useParams } from 'react-router';
-import { ROUTES } from '../../constants/routes';
+import { PORTFOLIO_DEFAULT_TAB, ROUTES } from '../../constants/routes';
 import { colors, fontStack } from '../../constants/design-tokens';
 import { usePortfolio } from '../../hooks/usePortfolio';
 import { usePortfolioMembers } from '../../hooks/usePortfolioMembers';
@@ -24,16 +24,14 @@ const TABS = [
   { key: 'transactions', label: '交易记录', component: Transactions },
 ];
 
-const DEFAULT_TAB = 'positions';
-
 export default function Detail() {
   const { id, tab } = useParams();
   const { data: portfolio } = usePortfolio(id);
   const { members, isSuccess } = usePortfolioMembers(id);
-  if (!tab) return <Navigate to={ROUTES.PORTFOLIO_TAB(id, DEFAULT_TAB)} replace />;
 
+  // 省略 Tab 或 Tab 名无法识别（含旧书签的 /basic、/overview）时，改写到默认 Tab
   const active = TABS.find(item => item.key === tab);
-  if (!active) return <Navigate to={ROUTES.PORTFOLIO_TAB(id, DEFAULT_TAB)} replace />;
+  if (!active) return <Navigate to={ROUTES.PORTFOLIO_TAB(id, PORTFOLIO_DEFAULT_TAB)} replace />;
   const ActiveTab = active.component;
 
   return (

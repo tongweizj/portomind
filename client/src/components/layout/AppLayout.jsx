@@ -16,6 +16,7 @@ import { useAuth } from '../auth/authContext';
 import ForcedChangeScreen from '../auth/ForcedChangeScreen';
 import { resolveBreadcrumb } from '../../constants/breadcrumbs';
 import { colors, layout, fontStack, radii } from '../../constants/design-tokens';
+import { ROUTES } from '../../constants/routes';
 
 function Breadcrumb({ trail }) {
   if (!trail) return <div />;
@@ -110,7 +111,7 @@ export default function AppLayout() {
             {/* 提醒中心入口：未读徽标（PRD AL-07 / FAM-03） */}
             <button
               type="button"
-              onClick={() => navigate('/alerts/rules')}
+              onClick={() => navigate(ROUTES.ALERT_RULES)}
               title="提醒规则"
               aria-label={count > 0 ? `提醒规则，${count} 条未读` : '提醒规则'}
               className="relative flex items-center justify-center transition-colors"
