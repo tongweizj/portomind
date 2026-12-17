@@ -31,6 +31,7 @@ import {
 } from '../../constants/driftLabels';
 import { formatCurrencyAmount, householdCurrencySymbol, daysSince, lastRebalanceDateStr } from '../../utils/priceDisplay';
 import { Button, Card, Chip } from '../ui';
+import { ROUTES } from '../../constants/routes';
 
 /** 币种展示顺序：CNY → USD → CAD → HKD，其余字母序（与 AC-07 一致）。 */
 const CURRENCY_ORDER = ['CNY', 'USD', 'CAD', 'HKD'];
@@ -135,7 +136,7 @@ export default function PortfolioHealthTable({ portfolios = [], isLoading, isErr
                 className="mr-1"
                 onClick={e => {
                   e.stopPropagation();
-                  navigate(`/portfolios/view/${portfolio._id}/rebalance?sub=suggestions`);
+                  navigate(`${ROUTES.PORTFOLIO_TAB(portfolio._id, 'rebalance')}?sub=suggestions`);
                 }}
               >
                 {PENDING_LABELS.pendingRebalance(pending)}
@@ -167,7 +168,7 @@ export default function PortfolioHealthTable({ portfolios = [], isLoading, isErr
     <Card
       title="组合健康"
       bodyPadding={false}
-      extra={<Button variant="link" onClick={() => navigate('/portfolios')}>组合列表 →</Button>}
+      extra={<Button variant="link" onClick={() => navigate(ROUTES.PORTFOLIO_LIST)}>组合列表 →</Button>}
     >
 
       {isLoading ? (
@@ -178,7 +179,7 @@ export default function PortfolioHealthTable({ portfolios = [], isLoading, isErr
         <div className="text-center py-8">
           <p className="mb-3" style={{ color: colors.textMuted }}>暂无组合，先创建一个</p>
           <Button variant="primary"
-            onClick={() => navigate('/portfolios/new')}
+            onClick={() => navigate(ROUTES.PORTFOLIO_NEW)}
           >
             新建组合
           </Button>
@@ -189,7 +190,7 @@ export default function PortfolioHealthTable({ portfolios = [], isLoading, isErr
           label="组合健康"
           rows={sorted}
           rowKey="_id"
-          onRowClick={portfolio => navigate(`/portfolios/view/${portfolio._id}/overview`)}
+          onRowClick={portfolio => navigate(ROUTES.PORTFOLIO_TAB(portfolio._id))}
           columns={HEALTH_TABLE_COLUMNS.map((title, index) => ({ ...HEALTH_COLUMN_DEFS[index], title }))}
         />
       )}

@@ -8,6 +8,7 @@ import { useBackfillRange } from '../../hooks/useBackfillRange';
 import { getApiErrorMessage } from '../../services/api.client';
 import { colors } from '../../constants/design-tokens';
 import { Button, Input, Select } from '../ui';
+import { ROUTES } from '../../constants/routes';
 
 export default function AssetBackfillControl({ asset }) {
   const range = useBackfillRange();
@@ -94,7 +95,7 @@ export default function AssetBackfillControl({ asset }) {
           <span className="block text-xs" style={{ color: colors.textMuted }}>
             <Link
               data-testid={`ops-backfill-history-link-${suffix}`}
-              to={`/prices/${encodeURIComponent(asset.symbol)}/history?year=${range.from.slice(0, 4)}`}
+              to={`${ROUTES.PRICE_HISTORY(asset.symbol)}?year=${range.from.slice(0, 4)}`}
               className="underline"
               style={{ color: colors.brand }}
             >

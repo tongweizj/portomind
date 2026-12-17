@@ -10,6 +10,7 @@ import { ChevronDown } from 'lucide-react';
 import { useAuth } from '../auth/authContext';
 import { colors, radii, fontStack, shadows } from '../../constants/design-tokens';
 import { USER_ROLE_LABELS } from '../../constants/enums';
+import { ROUTES } from '../../constants/routes';
 
 const menuItemStyle = {
   display: 'block',
@@ -145,7 +146,7 @@ export default function UserMenu() {
 
           <div style={{ height: 1, backgroundColor: colors.border, margin: '4px 6px' }} />
 
-          <button type="button" role="menuitem" style={menuItemStyle} onClick={() => pick('/account')}>
+          <button type="button" role="menuitem" style={menuItemStyle} onClick={() => pick(ROUTES.ACCOUNT)}>
             账户设置
           </button>
 
@@ -160,13 +161,13 @@ export default function UserMenu() {
                 opacity: mustChangePassword ? 0.45 : 1,
                 cursor: mustChangePassword ? 'not-allowed' : 'pointer',
               }}
-              onClick={() => pick('/account/users')}
+              onClick={() => pick(ROUTES.ACCOUNT_USERS)}
             >
               系统设置
             </button>
           )}
 
-          <button type="button" role="menuitem" style={menuItemStyle} onClick={() => pick('/alerts/rules')}>
+          <button type="button" role="menuitem" style={menuItemStyle} onClick={() => pick(ROUTES.ALERT_RULES)}>
             提醒规则
           </button>
 

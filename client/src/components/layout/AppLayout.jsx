@@ -16,6 +16,7 @@ import { useAuth } from '../auth/authContext';
 import ForcedChangeScreen from '../auth/ForcedChangeScreen';
 import { resolveBreadcrumb } from '../../constants/breadcrumbs';
 import { colors, layout, fontStack, radii } from '../../constants/design-tokens';
+import { ROUTES } from '../../constants/routes';
 
 function Breadcrumb({ trail }) {
   if (!trail) return <div />;
@@ -57,7 +58,7 @@ export default function AppLayout() {
   const [entityLabel, setEntityLabel] = useState(null);
   // 强制改密期间只放行改密码/登出/查会话，未读徽标轮询会被 403 → 直接停掉，避免噪声请求
   const { count } = useUnreadAlertCount({ enabled: !mustChangePassword });
-  const forcedPasswordChange = mustChangePassword && pathname !== '/account';
+  const forcedPasswordChange = mustChangePassword && pathname !== ROUTES.ACCOUNT;
   const trail = forcedPasswordChange
     ? { title: '需要修改密码', parents: [] }
     : resolveBreadcrumb(pathname, entityLabel);
@@ -110,7 +111,7 @@ export default function AppLayout() {
             {/* 提醒中心入口：未读徽标（PRD AL-07 / FAM-03） */}
             <button
               type="button"
-              onClick={() => navigate('/alerts/rules')}
+              onClick={() => navigate(ROUTES.ALERT_RULES)}
               title="提醒规则"
               aria-label={count > 0 ? `提醒规则，${count} 条未读` : '提醒规则'}
               className="relative flex items-center justify-center transition-colors"

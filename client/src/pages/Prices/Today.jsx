@@ -28,6 +28,7 @@ import {
   GAP_THRESHOLD_DAYS,
 } from '../../utils/priceDisplay';
 import { Banner, Button, Chip, Input, Select } from '../../components/ui';
+import { ROUTES } from '../../constants/routes';
 
 const PAGE_SIZE = 200;
 
@@ -233,7 +234,7 @@ export default function Today() {
           <div style={{ fontSize: 30, marginBottom: 8, opacity: 0.5 }}>📭</div>
           还没有任何标的
           <div style={{ marginTop: 10 }}>
-            <Button size="sm" variant="primary" onClick={() => navigate('/instruments/new')}>
+            <Button size="sm" variant="primary" onClick={() => navigate(ROUTES.ASSET_NEW())}>
               去添加标的
             </Button>
           </div>
@@ -244,7 +245,7 @@ export default function Today() {
           rows={filtered}
           rowKey="key"
           empty="没有匹配的标的"
-          onRowClick={item => navigate(`/instruments/${item.assetId}`)}
+          onRowClick={item => navigate(ROUTES.ASSET_DETAIL(item.assetId))}
           rowProps={item => (item.active ? undefined : { style: { opacity: 0.55 } })}
           columns={[
             {
@@ -300,7 +301,7 @@ export default function Today() {
               // 用真实 Link 保证键盘可达（审查 N-8），并阻止冒泡避免二次跳转
               render: item => (
                 <Link
-                  to={`/instruments/${item.assetId}`}
+                  to={ROUTES.ASSET_DETAIL(item.assetId)}
                   onClick={e => e.stopPropagation()}
                   style={{ fontSize: 12, color: colors.brand }}
                 >
@@ -313,7 +314,7 @@ export default function Today() {
       )}
 
       <div className="flex justify-end">
-        <Button onClick={() => navigate('/instruments')}>
+        <Button onClick={() => navigate(ROUTES.ASSET_LIST)}>
           查看所有标的 →
         </Button>
       </div>

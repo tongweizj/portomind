@@ -24,6 +24,7 @@ import {
 import { getApiErrorMessage } from '../services/api.client';
 import { USER_ROLE_LABELS, USER_ROLES } from '../constants/enums';
 import { colors, fontStack } from '../constants/design-tokens';
+import { ROUTES } from '../constants/routes';
 
 /** 时间统一按中文区域格式展示；null / 非法值显示 '—'（FS：上次登录、创建时间）。 */
 function formatDateTime(value) {
@@ -225,7 +226,7 @@ export default function AccountUsers() {
               {isSelf ? (
                 <Button
                   size="sm"
-                  onClick={() => navigate('/account')}
+                  onClick={() => navigate(ROUTES.ACCOUNT)}
                   title="重置自己的密码会清掉自己全部会话，请到账户页自助修改（D9）"
                 >
                   改密码

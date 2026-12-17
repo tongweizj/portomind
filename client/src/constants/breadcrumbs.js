@@ -3,13 +3,13 @@
 // entityLabel 由页面经 useBreadcrumbLabel 上报（组合名、标的名），未上报时用占位文案。
 import { ROUTES } from './routes';
 
-const HOME = ['/', 'Dashboard'];
+const HOME = [ROUTES.DASHBOARD, 'Dashboard'];
 const FAMILY_CHANNEL = [ROUTES.FAMILY_OVERVIEW, '家庭投资'];
 const PORTFOLIO_LIST = [ROUTES.PORTFOLIO_LIST, '组合列表'];
 const ACCOUNT_LIST = [ROUTES.BROKERAGE_ACCOUNT_LIST, '券商账户'];
-const PRICES_CHANNEL = ['/prices', '行情数据'];
-const PRICES_TODAY = ['/prices', '今日行情'];
-const INSTRUMENT_LIST = ['/instruments', '标的列表'];
+const PRICES_CHANNEL = [ROUTES.PRICES, '行情数据'];
+const PRICES_TODAY = [ROUTES.PRICES, '今日行情'];
+const INSTRUMENT_LIST = [ROUTES.ASSET_LIST, '标的列表'];
 
 const TX_PAGE_TITLES = { new: '添加交易', edit: '编辑交易', import: '导入流水' };
 const ACCOUNT_TX_TITLES = { new: '新增流水', edit: '编辑流水', import: '导入流水' };
@@ -45,13 +45,13 @@ export function resolveBreadcrumb(pathname, entityLabel) {
     if (second === 'view') return crumb(entityLabel || '组合详情', [FAMILY_CHANNEL, PORTFOLIO_LIST]);
     if (second === 'edit') {
       return crumb('编辑组合', [
-        FAMILY_CHANNEL, PORTFOLIO_LIST, [ROUTES.PORTFOLIO_TAB(third, 'positions'), entityLabel || '组合详情'],
+        FAMILY_CHANNEL, PORTFOLIO_LIST, [ROUTES.PORTFOLIO_TAB(third), entityLabel || '组合详情'],
       ]);
     }
     // /portfolios/:id/transactions/{new,edit/:txId,import}
     if (third === 'transactions' && TX_PAGE_TITLES[fourth]) {
       return crumb(TX_PAGE_TITLES[fourth], [
-        FAMILY_CHANNEL, PORTFOLIO_LIST, [ROUTES.PORTFOLIO_TX_TAB(second), entityLabel || '组合详情'],
+        FAMILY_CHANNEL, PORTFOLIO_LIST, [ROUTES.PORTFOLIO_TAB(second, 'transactions'), entityLabel || '组合详情'],
       ]);
     }
     return crumb('组合列表', [FAMILY_CHANNEL]);
