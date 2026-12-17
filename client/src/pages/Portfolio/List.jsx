@@ -28,7 +28,7 @@ export default function List() {
             />
             显示已归档{showArchived && archivedCount > 0 ? `（${archivedCount}）` : ''}
           </label>
-          <Button variant="primary" onClick={() => navigate('/portfolios/new')}>新建</Button>
+          <Button variant="primary" onClick={() => navigate(ROUTES.PORTFOLIO_NEW)}>新建</Button>
         </div>
       </div>
 
@@ -43,7 +43,7 @@ export default function List() {
               <PortfolioCard
                 key={pf._id}
                 portfolio={pf}
-                onClick={() => navigate(ROUTES.PORTFOLIO_VIEW(pf._id))}
+                onClick={() => navigate(ROUTES.PORTFOLIO_TAB(pf._id))}
               />
             ))}
           </div>
