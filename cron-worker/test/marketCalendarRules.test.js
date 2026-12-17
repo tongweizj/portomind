@@ -48,11 +48,11 @@ test('A 股 2025 静态表：国庆休市；沪深各自得出结果', () => {
   }
 });
 
-test('2026 年 A 股/港股静态表标注待复核：不视为已确认，包括周末', () => {
-  for (const market of ['CN-SH', 'HK']) {
-    assert.equal(resolveMarketDay(market, '2026-10-01').kind, 'PENDING');
-    assert.equal(resolveMarketDay(market, '2026-12-12').kind, 'PENDING');
-    assert.equal(resolveMarketDay(market, '2026-12-12').reason, 'UNREVIEWED_SOURCE');
+test('A 股 2027 静态表待上交所公告复核：不视为已确认，包括周末', () => {
+  for (const market of ['CN-SH', 'CN-SZ']) {
+    assert.equal(resolveMarketDay(market, '2027-10-01').kind, 'PENDING');
+    assert.equal(resolveMarketDay(market, '2027-12-11').kind, 'PENDING');
+    assert.equal(resolveMarketDay(market, '2027-12-11').reason, 'UNREVIEWED_SOURCE');
   }
 });
 
