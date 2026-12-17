@@ -8,7 +8,9 @@ const config = require('../config/historyRefetch');
 const { OPS_TASK_CONFIG } = require('../config/opsTasks');
 const { taskLogger } = require('../config/logger');
 const { getAssetById } = require('../services/asset.service');
-const { fetchHistory } = require('../services/priceFetch.service');
+const { fetchHistory, resolveFetcher } = require('../services/priceFetch.service');
+const { circuitRemainingMs } = require('../fetchers/providerGate');
+const { MARKET_DATA_ERROR } = require('../fetchers/errors');
 const { saveHistory } = require('../services/priceStorage.service');
 const { startTrackedTask, findActiveRunByLockKey, isStaleRun } = require('../services/taskRunner');
 const { sumCounts, serializeJob } = require('../services/historyRefetch.service');
@@ -32,7 +34,8 @@ async function claimNext({ owner, at, leaseMs }) {
     filter,
     {
       $set: { status: 'RUNNING', leaseOwner: owner, leaseExpiresAt: new Date(at.getTime() + leaseMs) },
-      $inc: { claimCount: 1, ...inc }
+      $inc: { claimCount: 1, ...inc },
+      $unset: { error: 1 }
     },
     { new: true, sort: { nextAttemptAt: 1, _id: 1 } }
   ).lean();
@@ -59,7 +62,7 @@ async function finish(job, owner, set, at) {
   if (done.matchedCount === 1) return;
   const { pendingFull } = await HistoryRefetchJob.findOne(owned).lean() || {};
   await release(job, owner, pendingFull
-    ? { ...pendingFull, status: JOB_STATUS.QUEUED, partial: false, nextAttemptAt: at }
+    ? { ...pendingFull, status: JOB_STATUS.QUEUED, partial: false, nextAttemptAt: set.nextAttemptAt || at }
     : set);
 }
 
@@ -77,6 +80,12 @@ async function closeInterruptedRuns(job, lockKey, endedAt) {
   );
 }
 
+const circuitError = provider => ({
+  category: MARKET_DATA_ERROR.CIRCUIT_OPEN, provider, retryable: true,
+  message: `${provider} 熔断中，未完成分段稍后继续`
+});
+
+// 返回熔断中的数据源名（该分段保持待办，不计尝试次数）；否则返回 undefined。
 async function processSegment(job, index, asset, context) {
   const segment = job.segments[index];
   const path = `segments.${index}`;
@@ -101,6 +110,10 @@ async function processSegment(job, index, asset, context) {
       segment.error = undefined;
       break;
     } catch (error) {
+      // 熔断（含正是这次失败触发的熔断）说明数据源整体不可用，与本分段无关。
+      if (error.category === MARKET_DATA_ERROR.CIRCUIT_OPEN || circuitRemainingMs(error.provider) > 0) {
+        return error.provider;
+      }
       attempts += 1;
       const transient = isTransientDbError(error);
       const failure = {
@@ -119,6 +132,21 @@ async function processSegment(job, index, asset, context) {
     }
   }
   await updateOwned(job, context.owner, { $set: { [path]: segment, interruptions: 0 } });
+  return undefined;
+}
+
+/**
+ * 因熔断放回队列。已向数据源发过请求的任务排在同源等待者之后，
+ * 冷却结束的试探不会总落在同一资产上。
+ */
+function circuitRequeue(provider, context, { attempted }) {
+  const wait = circuitRemainingMs(provider);
+  const delayMs = attempted ? wait + config.LOCK_DEFER_MS : wait || config.LOCK_DEFER_MS;
+  return {
+    status: JOB_STATUS.QUEUED,
+    nextAttemptAt: new Date(context.now().getTime() + delayMs),
+    error: circuitError(provider)
+  };
 }
 
 // 连续中断达到上限：未完成分段记为失败区间，之后可经重试重新排队。
@@ -140,7 +168,19 @@ async function execute(job, asset, context, reportProgress) {
   await reportProgress(completed, total);
   for (let index = 0; index < total; index += 1) {
     if (job.segments[index].status !== 'PENDING') continue;
-    await processSegment(job, index, asset, context);
+    const blocked = await processSegment(job, index, asset, context);
+    if (blocked) {
+      await finish(job, context.owner, circuitRequeue(blocked, context, { attempted: true }), context.now());
+      return {
+        deferred: true,
+        totalCount: total,
+        successCount: job.segments.filter(segment => segment.status === 'DONE' || segment.status === 'NO_DATA').length,
+        failureCount: 1,
+        failures: [{ ...circuitError(blocked), item: job.symbol }],
+        result: { jobId: String(job._id), assetId: job.assetId, symbol: job.symbol, market: job.market,
+          from: job.from, to: job.to, counts: sumCounts(job.segments) }
+      };
+    }
     completed += 1;
     await reportProgress(completed, total);
   }
@@ -217,6 +257,13 @@ async function runNextHistoryRefetch(options = {}) {
   const holder = await findActiveRunByLockKey(lockKey);
   if (holder && !isStaleRun(holder, TASK.staleAfterMs)) return defer();
 
+  // 数据源已在熔断中：直接放回队列，不产生运行记录。
+  const { provider } = resolveFetcher(asset);
+  if (circuitRemainingMs(provider) > 0 && job.segments.some(segment => segment.status === 'PENDING')) {
+    await release(job, context.owner, circuitRequeue(provider, context, { attempted: false }));
+    return snapshot();
+  }
+
   context.runKey = `full:${job._id}:${job.claimCount}`;
   let reportRun = async () => {};
   let progress = [0, job.segments.length];
@@ -240,7 +287,10 @@ async function runNextHistoryRefetch(options = {}) {
       trigger: job.origin === 'AUTO' ? 'SCHEDULED' : 'MANUAL',
       lockKey,
       staleAfterMs: TASK.staleAfterMs,
-      resolveStatus: result => (result.totalCount > 0 && result.successCount === 0 ? 'FAILED' : null),
+      resolveStatus: (result) => {
+        if (result.deferred) return 'PARTIAL';
+        return result.totalCount > 0 && result.successCount === 0 ? 'FAILED' : null;
+      },
       execute: async ({ runId, reportProgress: report }) => {
         reportRun = report;
         await updateOwned(job, context.owner, { $set: { runId } });

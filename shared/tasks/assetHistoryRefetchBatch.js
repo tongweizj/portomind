@@ -10,6 +10,8 @@ const {
   enqueueHistoryRefetch, retryFailedHistoryRefetch, sumCounts
 } = require('../services/historyRefetch.service');
 const { runNextHistoryRefetch } = require('./assetHistoryRefetch');
+const { resolveFetcher } = require('../services/priceFetch.service');
+const { circuitRemainingMs } = require('../fetchers/providerGate');
 const { JOB_STATUS, SEGMENT_STATUS, BATCH_ITEM_STATUS: ITEM } = require('../constants/historyRefetch.constants');
 
 const TASK = OPS_TASK_CONFIG.assetRefetchBatch;
@@ -63,6 +65,8 @@ async function startItem(item, operator, now) {
   }
 }
 
+const isBlocked = item => circuitRemainingMs(resolveFetcher(item).provider) > 0;
+
 async function advanceRun(run, now) {
   const items = [...run.result.assets];
   const save = index => TaskRun.updateOne(
@@ -78,7 +82,8 @@ async function advanceRun(run, now) {
     if (item.status !== ITEM.RUNNING) continue;
     const outcome = outcomeOf(item, jobs.get(item.jobId));
     if (!outcome) {
-      inFlight += 1;
+      // 等待熔断数据源的任务不占名额，其他数据源的资产照常入队。
+      if (!isBlocked(item)) inFlight += 1;
       continue;
     }
     items[index] = outcome;
@@ -87,7 +92,7 @@ async function advanceRun(run, now) {
 
   for (const [index, item] of items.entries()) {
     if (inFlight >= config.BATCH_WINDOW) break;
-    if (item.status !== ITEM.PENDING) continue;
+    if (item.status !== ITEM.PENDING || isBlocked(item)) continue;
     items[index] = await startItem(item, run.result.requestedBy, now);
     // 逐项落库：中断后重做同一项会复用仍在活动的任务。
     await save(index);
