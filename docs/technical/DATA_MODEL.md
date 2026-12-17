@@ -495,7 +495,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `manualOverride` | 人工修正标记；回填与日常任务只在键缺失时插入（`$setOnInsert`），永不覆盖已有记录 |
 | `recordedBy` | `BACKFILL` / `DAILY_TASK` / `MANUAL` |
 
-- 判定顺序与覆盖范围见 `shared/services/marketCalendarRules.js`、`shared/config/marketCalendar.js`：交易所公告 > 市场启用日 > 已复核覆盖范围内的常规规则 > 待核对。2026 年 A 股/港股静态表标注待复核，复核后把 `RULE_COVERAGE` 中对应区间的 `reviewed` 改为 `true`。
+- 判定顺序与覆盖范围见 `shared/services/marketCalendarRules.js`、`shared/config/marketCalendar.js`：交易所公告 > 市场启用日 > 已复核覆盖范围内的常规规则 > 待核对。A 股 2027 静态表待上交所公告复核，复核后把 `RULE_COVERAGE` 中对应区间的 `reviewed` 改为 `true`。
 - **CA 待复核**：`caHolidays` 缺 Family Day、Civic Holiday，且把 9/30 当休市，均未对照 TSX 官方日历核实，故 CA 的 `RULE_COVERAGE` 为 `reviewed:false`：不入库，采集回退既有规则（取日历核实后再改 `true`）。
 - **公告为空与人工修正**：`MARKET_ANNOUNCEMENTS` 默认为空（不编造公告），因此已复核范围内的常规规则仍可能含**未公告的临时休市**（如恶劣天气、系统故障）；规则插入式写入的记录需人工修正。修正入口为 `marketCalendar.service.setManualMarketDay({ market, date, status, reason?, note? })`：唯一会覆盖既有记录的写入，置 `source=MANUAL`、`manualOverride=true`，此后回填与日常任务不再改动。目前仅有服务函数，尚无 CLI / 运维界面（后续项）。
 - **日常任务回看窗口**：待核对日期不入库、游标不前进，`market-day-sync` 的补查起点不早于「当地今天 − `MARKET_DAY_SYNC_LOOKBACK_DAYS`（31）」，报告 `markets[m].from` 记录实际起点；窗口外缺口用历史回填入口。
