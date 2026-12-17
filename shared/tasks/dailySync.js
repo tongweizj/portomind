@@ -58,6 +58,8 @@ async function syncActiveAssetPrices(dependencies = {}, context = {}) {
   };
   const outageCounts = new Map();
   const openedProviders = new Set();
+  // 行情层熔断拒绝的数据源：只用于结果展示，是否放行仍由行情层决定。
+  const gatedProviders = new Set();
   const reportProgress = typeof context.reportProgress === 'function' ? context.reportProgress : () => {};
   const marketDay = context.scheduledDay || marketDate(context.now);
   const assetResult = (asset, status, extra = {}) => ({
@@ -125,7 +127,9 @@ async function syncActiveAssetPrices(dependencies = {}, context = {}) {
         price: priceData.price
       });
     } catch (error) {
-      if (fetching) {
+      if (fetching && error.category === MARKET_DATA_ERROR.CIRCUIT_OPEN) {
+        gatedProviders.add(provider);
+      } else if (fetching) {
         if (error.retryable) {
           const count = (outageCounts.get(provider) || 0) + 1;
           outageCounts.set(provider, count);
@@ -155,7 +159,8 @@ async function syncActiveAssetPrices(dependencies = {}, context = {}) {
       await reportProgress(summary.assets.length, assets.length);
     }
   }
-  if (openedProviders.size) summary.circuitOpened = [...openedProviders];
+  const unavailable = new Set([...openedProviders, ...gatedProviders]);
+  if (unavailable.size) summary.circuitOpened = [...unavailable];
   return summary;
 }
 
