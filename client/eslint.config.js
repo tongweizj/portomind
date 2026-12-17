@@ -27,7 +27,10 @@ export default [
       ...js.configs.recommended.rules,
       ...react.configs.recommended.rules,
       ...react.configs['jsx-runtime'].rules,
-      ...reactHooks.configs.recommended.rules,
+      // 只启用这两条经典规则：react-hooks 6+ 的 recommended 还带 React Compiler 规则集，
+      // 本项目未用编译器，是否启用另行决定。
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
       // This JavaScript codebase validates API payloads at service/form boundaries
       // and does not ship the optional PropTypes runtime.
       'react/prop-types': 'off',
