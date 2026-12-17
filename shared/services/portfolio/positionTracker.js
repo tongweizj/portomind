@@ -6,6 +6,7 @@ const { todayString } = require('../../utils/marketTime');
 const { CASH_RULES, readAccountLedgers, positionTotals, summarizeCash, symbolsOf } = require('../transaction/accountLedger');
 const { aggregateAccounts, aggregateHistory } = require('../transaction/accountAggregate');
 const { pendingQuery } = require('../transaction/visibility');
+const { stalePricesOf } = require('../transaction/positionCalculator');
 const { getLastExecutedAt } = require('../rebalance/recorder');
 const { memberAccountIds, requirePortfolio } = require('./members');
 
@@ -15,7 +16,7 @@ const allTransactions = ledgers => [...ledgers.values()].flat();
 /** 取最新价并汇总多个账户的账本 → { positions, closed, issues }。 */
 async function valueLedgers(ledgers) {
   const symbols = symbolsOf(allTransactions(ledgers));
-  return aggregateAccounts(ledgers, symbols.length ? await marketData.getLatestPrices(symbols) : {});
+  return aggregateAccounts(ledgers, symbols.length ? await marketData.getLatestPriceDetails(symbols) : {});
 }
 
 /** 组合当前成员的汇总持仓。账本不成立的标的数值为 null，原因见 getOverview 的 issues。 */
@@ -43,7 +44,7 @@ async function getHistory(portfolioId, symbol, interval) {
   return aggregateHistory(ledgers, prices, interval);
 }
 
-/** 组合概览：成员数、按币种的持仓合计与现金、账本不成立的标的、最近一次调仓时间。 */
+/** 组合概览：成员数、按币种的持仓合计与现金、账本不成立的标的、价格过期的标的、最近一次调仓时间。 */
 async function getOverview(portfolioId) {
   await requirePortfolio(portfolioId);
   const ledgers = await ledgersOf(portfolioId);
@@ -59,6 +60,7 @@ async function getOverview(portfolioId) {
     lastExecutedAt,
     totals: positionTotals(holdings),
     issues: holdings.issues,
+    stalePrices: stalePricesOf(holdings.positions),
     // 现金是流水的线性累计，合并成员流水与逐户相加等价
     cash: { asOf, currencies: summarizeCash(allTransactions(ledgers), { pending, today: asOf }), rules: CASH_RULES }
   };

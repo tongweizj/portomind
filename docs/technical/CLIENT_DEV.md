@@ -35,7 +35,7 @@ client/src/
 │   └── Household/          # 家庭区块 6 个（纯 props 组件）
 ├── pages/                  # 页面（按域分目录）
 └── utils/
-    └── priceDisplay.js     # 价格展示口径（formatCny / formatMoney / 缺口判定）
+    └── priceDisplay.js     # 价格展示口径（formatCny / formatMoney / 距今文案）
 ```
 
 **依赖方向**：`pages` → `components` → `services` → `api.client.js`。`components` 不直接 import `pages`；`services` 不含 React 代码。
@@ -306,7 +306,7 @@ admin / member 的差异只在 UI 可见性（`useAuth().isAdmin`）；权限口
 |---|---|
 | `formatCny(n)` | 人民币 |
 | `formatMoney(n, currency)` | 按币种格式化，`US$` / `CA$` 等 householdSymbol |
-| 缺口判定 | 相对基准法：按 `market` 分组取最新日期，仅判个别标的落后 ≥3 工作日 |
+| 价格新鲜度 | 是否过期由服务端按交易日历判断（`stale` / `priceStale`），前端只做文案（`utils/priceFreshness.js`），不设过期阈值 |
 
 > 行情页的单价用 `fmtPrice`（`$` / `C$`），与 household 口径**有意不同**，不要合并。
 

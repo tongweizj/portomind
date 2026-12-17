@@ -49,7 +49,8 @@ async function getLatestPriceRecords(symbols) {
         result[symbol] = {
           price: doc.price,
           timestamp: doc.timestamp,
-          market: market ?? doc.market ?? marketFromSuffix(symbol)
+          market: market ?? doc.market ?? marketFromSuffix(symbol),
+          source: doc.source
         };
       } else {
         // 未找到或数据不完整
@@ -86,7 +87,7 @@ function priceIsStale(timestamp, market, now) {
   return false;
 }
 
-async function loadKnownMarketRecords(symbols, markets, now) {
+async function loadKnownMarketRecords(symbols, markets, now, { throwOnError = false } = {}) {
   if (!symbols.length) return {};
   const keys = new Map(symbols.map(symbol => [symbol, toStorageSymbol(symbol, markets.get(symbol))]));
   let rows;
@@ -94,31 +95,38 @@ async function loadKnownMarketRecords(symbols, markets, now) {
     rows = await Price.aggregate([
       { $match: { symbol: { $in: [...new Set(keys.values())] }, timestamp: { $lte: now } } },
       { $sort: { symbol: 1, timestamp: -1 } },
-      { $group: { _id: '$symbol', price: { $first: '$price' }, timestamp: { $first: '$timestamp' } } }
+      { $group: { _id: '$symbol', price: { $first: '$price' }, timestamp: { $first: '$timestamp' }, source: { $first: '$source' } } }
     ]);
   } catch (error) {
     logger.error('PRICE_DETAILS_DB_ERROR', { error: error.message });
+    if (throwOnError) throw error;
     return Object.fromEntries(symbols.map(symbol => [symbol, null]));
   }
   const prices = new Map(rows.map(row => [row._id, row]));
   return Object.fromEntries(symbols.map(symbol => {
     const row = prices.get(keys.get(symbol));
     return [symbol, typeof row?.price === 'number'
-      ? { price: row.price, timestamp: row.timestamp, market: markets.get(symbol) }
+      ? { price: row.price, timestamp: row.timestamp, market: markets.get(symbol), source: row.source }
       : null];
   }));
 }
 
-async function getLatestPriceDetails(symbols, { now = new Date(), markets } = {}) {
+// throwOnError（仅与 markets 一起用）：查询失败时抛出，而不是当作全部缺价
+async function getLatestPriceDetails(symbols, { now = new Date(), markets, throwOnError } = {}) {
   const records = markets
-    ? await loadKnownMarketRecords(symbols, markets, now)
+    ? await loadKnownMarketRecords(symbols, markets, now, { throwOnError })
     : await getLatestPriceRecords(symbols);
   return Object.fromEntries(Object.entries(records).map(([symbol, record]) => {
     if (!record) return [symbol, null];
     const timestamp = record.timestamp instanceof Date && Number.isFinite(record.timestamp.getTime())
       ? record.timestamp
       : null;
-    return [symbol, { price: record.price, timestamp, stale: priceIsStale(timestamp, record.market, now) }];
+    return [symbol, {
+      price: record.price,
+      timestamp,
+      stale: priceIsStale(timestamp, record.market, now),
+      ...(record.source && { source: record.source })
+    }];
   }));
 }
 

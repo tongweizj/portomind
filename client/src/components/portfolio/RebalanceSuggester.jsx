@@ -18,6 +18,8 @@ import { DataTable } from '../DataTable';
 import { TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { lastRebalanceDateStr } from '../../utils/priceDisplay';
 import PortfolioAccountGuide from '../brokerageAccount/PortfolioAccountGuide';
+import StalePriceBanner from '../StalePriceBanner';
+import { rebalanceWarningText } from '../../utils/priceFreshness';
 import { Banner, Button, Card, Input } from '../ui';
 
 // 这些情况下占比算不出来，不能说成「不需要再平衡」
@@ -37,6 +39,7 @@ export default function RebalanceSuggester() {
   const [recordId, setRecordId] = useState('');
   const [funding, setFunding] = useState(null);
   const [warnings, setWarnings] = useState([]);
+  const [targetStalePrices, setTargetStalePrices] = useState([]);
   const [feeModel, setFeeModel] = useState({ fixedFee: 0, ratioFee: 0, taxRate: 0 });
   const [cashBudget, setCashBudget] = useState(0);
   const [checkMessage, setCheckMessage] = useState('');
@@ -98,6 +101,7 @@ export default function RebalanceSuggester() {
     setSuggestions(result.suggestions);
     setFunding(result.funding);
     setWarnings(result.warnings || []);
+    setTargetStalePrices(result.stalePrices || []);
     setThresholdDetails(result.thresholdDetails || []);
   });
 
@@ -110,6 +114,10 @@ export default function RebalanceSuggester() {
       switchSubTab('history');
     });
   };
+
+  // 持仓的过期价格来自组合概览；本次建议另给出尚未持有的目标标的
+  const heldStale = overview?.stalePrices || [];
+  const stalePrices = [...heldStale, ...targetStalePrices.filter(item => !heldStale.some(held => held.symbol === item.symbol))];
 
   if (initialLoading) return <LoadingState />;
   if (loadError) return <ErrorState />;
@@ -159,6 +167,7 @@ export default function RebalanceSuggester() {
             className="mt-1" />
         </label>
       </Card>
+      <StalePriceBanner items={stalePrices} />
       {checkMessage && <Banner tone="info">{checkMessage}</Banner>}
       {actionError && <Banner tone="danger">{actionError}</Banner>}
       {recordId && suggestions.length > 0 && (
@@ -166,7 +175,7 @@ export default function RebalanceSuggester() {
           在券商完成调仓后，到成交所在的账户录入或导入流水，再把这条建议标记为已调仓。标记只更新建议状态并重新计算再平衡间隔。
         </PortfolioAccountGuide>
       )}
-      {warnings.length > 0 && <Banner tone="warning">{warnings.join('；')}</Banner>}
+      {warnings.length > 0 && <Banner tone="warning">{warnings.map(rebalanceWarningText).join('；')}</Banner>}
       {funding && <div className="text-sm text-gray-600">
         卖出净所得 {Number(funding.saleProceeds || 0).toFixed(2)}；买入可用资金 {Number(funding.availableForBuys || 0).toFixed(2)}；剩余现金 {Number(funding.remainingCash || 0).toFixed(2)}
       </div>}

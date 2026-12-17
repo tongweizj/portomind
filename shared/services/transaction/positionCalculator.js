@@ -1,7 +1,7 @@
 const dayjs = require('dayjs');
 const utc = require('dayjs/plugin/utc');
 const timezone = require('dayjs/plugin/timezone');
-const { MARKET_TIMEZONE } = require('../../utils/marketTime');
+const { MARKET_TIMEZONE, todayString } = require('../../utils/marketTime');
 const { TRANSACTION_ACTIONS, POSITION_ACTIONS, TRANSFER_ACTIONS, isCashAction } = require('../../constants/transaction.constants');
 
 dayjs.extend(utc);
@@ -237,6 +237,29 @@ function replayLedger(transactions, options = {}) {
   return positions;
 }
 
+/**
+ * 价格新鲜度字段。只有最新价以详情对象传入（marketData.getLatestPriceDetails）时才有；
+ * priceStale：true 过期 / false 正常 / null 无法判断。
+ */
+function priceFreshness(latestPrices, symbol) {
+  const detail = latestPrices instanceof Map ? latestPrices.get(symbol) : latestPrices?.[symbol];
+  if (!detail || typeof detail !== 'object') return {};
+  return {
+    priceDate: detail.timestamp ? todayString(detail.timestamp) : null,
+    priceStale: detail.stale ?? null,
+    priceSource: detail.source ?? null
+  };
+}
+
+/** 已估值但价格过期或无法判断新旧的持仓；只提示，仍按该价格计入市值。 */
+function stalePricesOf(positions) {
+  const stale = positions
+    .filter(position => position.marketValue != null && position.priceStale !== undefined && position.priceStale !== false)
+    .map(({ symbol, priceDate, priceStale }) => [symbol, { symbol, priceDate, priceStale }]);
+  // 价格按标的取，同一标的的两个币种持仓只列一次
+  return [...new Map(stale).values()];
+}
+
 /** 为一条持仓（数量 > 0）补上均价、市值与未实现盈亏；缺价时为 null。 */
 function valuePosition(position, latestPrices = {}) {
   const avgCost = position.remainingCost / position.quantity;
@@ -256,7 +279,8 @@ function valuePosition(position, latestPrices = {}) {
     marketValue,
     unrealizedPnl,
     pnl: unrealizedPnl,
-    pnlPct
+    pnlPct,
+    ...priceFreshness(latestPrices, position.symbol)
   };
 }
 
@@ -364,6 +388,7 @@ module.exports = {
   EPSILON,
   calculatePositions,
   valuePosition,
+  stalePricesOf,
   replayLedger,
   localTradeDay,
   calculatePositionHistory,

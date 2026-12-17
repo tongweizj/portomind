@@ -83,6 +83,7 @@ function freshWorld(t) {
   ]);
   t.mock.method(AlertEvent, 'aggregate', async () => []);
   t.mock.method(marketData, 'getLatestPrices', async () => ({ 'VTI.US': 120 }));
+  t.mock.method(marketData, 'getLatestPriceDetails', async () => ({ 'VTI.US': { price: 120, stale: false } }));
   // 任何写流水的尝试都算失败
   for (const method of ['create', 'insertMany', 'updateOne', 'updateMany', 'findOneAndUpdate', 'deleteMany']) {
     t.mock.method(Transaction, method, async () => assert.fail(`不得写流水：${method}`));

@@ -6,6 +6,7 @@ const router = express.Router();
 
 // 查询端点保持明确，并全部先于动态 CRUD /:id 注册。
 router.get('/today', priceController.getTodayPrices);
+router.get('/latest', priceController.getLatestByAsset);
 router.get('/date/:date', priceController.getPricesByDate);
 router.get('/symbol/:symbol/history', priceController.getPriceHistory);
 
