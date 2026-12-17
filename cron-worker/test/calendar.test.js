@@ -96,15 +96,15 @@ test('CN 未维护年份：按工作日判定并告警一次', () => {
   logger.warn = (...args) => warns.push(args);
 
   try {
-    // 2027 不在 CN_HOLIDAYS 表中：周一按开市处理，但必须产生告警，且同一年只告警一次
-    assert.equal(isMarketOpenToday('CN', '2027-01-04'), true);
-    assert.equal(isMarketOpenToday('CN', '2027-01-05'), true);
-    assert.equal(isMarketOpenToday('CN', '2027-10-01'), true); // 实际应为国庆，仅示例未维护后果
-    assert.equal(isMarketOpenToday('CN-SH', '2027-01-04'), true);
+    // 2028 不在 CN_HOLIDAYS 表中：周一按开市处理，但必须产生告警，且同一年只告警一次
+    assert.equal(isMarketOpenToday('CN', '2028-01-04'), true);
+    assert.equal(isMarketOpenToday('CN', '2028-01-05'), true);
+    assert.equal(isMarketOpenToday('CN', '2028-10-02'), true); // 实际应为国庆，仅示例未维护后果
+    assert.equal(isMarketOpenToday('CN-SH', '2028-01-04'), true);
 
     const relevant = warns.filter(args => args[0] === 'CN_HOLIDAYS_YEAR_NOT_MAINTAINED');
     assert.equal(relevant.length, 1, '同一年应只告警一次');
-    assert.equal(relevant[0][1].year, 2027);
+    assert.equal(relevant[0][1].year, 2028);
     assert.equal(relevant[0][1].market, 'CN');
   } finally {
     logger.warn = originalWarn;
@@ -121,14 +121,14 @@ test('HK 未维护年份：按工作日判定并告警一次', () => {
   logger.warn = (...args) => warns.push(args);
 
   try {
-    // 2027 不在 HK_HOLIDAYS 表中：工作日按开市处理，但必须产生告警，且同一年只告警一次
-    assert.equal(isMarketOpenToday('HK', '2027-01-04'), true);
-    assert.equal(isMarketOpenToday('HK', '2027-01-05'), true);
-    assert.equal(isMarketOpenToday('HK', '2027-10-01'), true); // 实际应为国庆休市，仅示例未维护后果
+    // 2028 不在 HK_HOLIDAYS 表中：工作日按开市处理，但必须产生告警，且同一年只告警一次
+    assert.equal(isMarketOpenToday('HK', '2028-01-04'), true);
+    assert.equal(isMarketOpenToday('HK', '2028-01-05'), true);
+    assert.equal(isMarketOpenToday('HK', '2028-10-02'), true); // 实际应为国庆休市，仅示例未维护后果
 
     const relevant = warns.filter(args => args[0] === 'HK_HOLIDAYS_YEAR_NOT_MAINTAINED');
     assert.equal(relevant.length, 1, '同一年应只告警一次');
-    assert.equal(relevant[0][1].year, 2027);
+    assert.equal(relevant[0][1].year, 2028);
     assert.equal(relevant[0][1].market, 'HK');
   } finally {
     logger.warn = originalWarn;

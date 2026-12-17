@@ -336,7 +336,7 @@ test('系统入口：按市场+当地日期读状态（休市可区分待核对�
   const closed = await calendarService.getMarketDay('US', '2026-12-10');
   assert.equal(closed.status, 'CLOSED');
   assert.equal(await calendarService.isMarketOpenForCollection('US', '2026-12-10', { announcements: [] }), false, '休市可跳过');
-  const pending = await calendarService.getMarketDay('HK', '2026-12-10');
+  const pending = await calendarService.getMarketDay('CA', '2026-12-10');
   assert.equal(pending.pending, true, '资料不足可区分');
   assert.equal((await fxRateService.getRateForDate('USD', '2026-12-10')).rateToCny, 7.1);
   assert.equal(await fxRateService.getRateForDate('USD', '2026-12-11'), null);
