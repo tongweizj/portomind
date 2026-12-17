@@ -25,6 +25,7 @@ const cronStatusRoutes = require('./routes/cron-status.routes');
 const opsCenterRoutes = require('./routes/opsCenter.routes');
 const opsTaskRoutes = require('./routes/opsTask.routes');
 const sourceAccountRoutes = require('./routes/sourceAccount.routes');
+const historyRefetchRoutes = require('./routes/historyRefetch.routes');
 
 // ---------------------------------------------------------------------------
 // CORS 白名单（TASK-058 / FS §6 U1-R10）
@@ -138,6 +139,8 @@ app.use('/api/cron', cronStatusRoutes);
 app.use('/api/ops-center', opsCenterRoutes);
 // TASK-070：手动 integrity-check 与 task-run 详情（仅登录，UI-only admin）
 app.use('/api/ops-center', opsTaskRoutes);
+// #142：单资产全历史重抓与价格差异处理（提交只排队，执行在 cron-worker）
+app.use('/api', historyRefetchRoutes);
 
 app.use((req, res) => failure(req, res, 404, 'API route not found'));
 app.use(errorHandler);

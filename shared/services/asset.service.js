@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Asset = require('../models/asset');
 const { normalizeSymbol, toStorageSymbol } = require('../utils/symbol');
 const { ASSET_SORT_FIELDS, ASSET_CLASSES } = require('../constants/asset.constants');
@@ -117,17 +118,40 @@ async function getAssetsBySymbols(symbols = []) {
     .filter(Boolean);
 }
 
+// 保存已经成功；这里登记失败只留下意图（#143）。
+async function registerHistoryImport(asset) {
+  // historyImport.service 反向依赖本模块，延迟引用避免环。
+  const { settleHistoryImport } = require('./historyImport.service');
+  const task = await settleHistoryImport(asset);
+  if (task) asset.$locals.historyTask = task;
+  return asset;
+}
+
 async function createAsset(input) {
   const data = normalizeInput(input);
   if (data.symbol !== undefined) data.symbol = toStorageSymbol(data.symbol, data.market);
   if (data.symbol && await Asset.exists({ symbol: data.symbol })) {
     throw duplicateSymbol(data.symbol);
   }
+  // 首次导入意图与资产同一次写入；停用资产保留到首次启用。
+  data.historyImport = { firstKey: String(new mongoose.Types.ObjectId()) };
+  let asset;
   try {
-    return await Asset.create(data);
+    asset = await Asset.create(data);
   } catch (error) {
     if (error.code === 11000) throw duplicateSymbol(data.symbol);
     throw error;
+  }
+  return registerHistoryImport(asset);
+}
+
+// 上市 / 成立日期变为另一个非空值时，连同重新评估意图一起写入。
+async function markLaunchDateChange(id, data) {
+  if (!data.launchDate) return;
+  const current = await getAssetById(id);
+  const day = value => value?.toISOString().slice(0, 10);
+  if (current && day(current.launchDate) !== day(data.launchDate)) {
+    data['historyImport.launchKey'] = String(new mongoose.Types.ObjectId());
   }
 }
 
@@ -147,8 +171,10 @@ async function updateAsset(id, input) {
     delete data.market;
     delete data.symbol;
   }
+  await markLaunchDateChange(id, data);
+  let updated;
   try {
-    return await Asset.findByIdAndUpdate(id, data, {
+    updated = await Asset.findByIdAndUpdate(id, data, {
       new: true,
       runValidators: true,
       context: 'query'
@@ -157,6 +183,7 @@ async function updateAsset(id, input) {
     if (error.code === 11000) throw duplicateSymbol(data.symbol);
     throw error;
   }
+  return updated && registerHistoryImport(updated);
 }
 
 async function deleteAsset(id) {

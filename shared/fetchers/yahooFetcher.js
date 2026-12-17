@@ -6,6 +6,7 @@
 const axios = require('axios');
 const { MARKET_DATA_ERROR, MarketDataError } = require('./errors');
 const { MARKET_DATA_TIMEOUT_MS, withMarketDataTimeout } = require('./timeout');
+const { marketDate } = require('../utils/marketTime');
 
 const PROVIDER = 'YAHOO';
 const HOSTS = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
@@ -76,14 +77,31 @@ async function fetchLatest(symbol, http = axios) {
   };
 }
 
+// Yahoo 的 close 会按其后的拆股追溯调整；还原为交易当日实际收盘价需要拆股事件。
+function splitFactors(events, timeZone, symbol) {
+  return Object.values(events?.splits || {}).map(split => {
+    const factor = Number(split.numerator) / Number(split.denominator);
+    if (!split.date || !Number.isFinite(factor) || factor <= 0) {
+      throw new MarketDataError(
+        MARKET_DATA_ERROR.INVALID_RESPONSE,
+        PROVIDER,
+        `Yahoo returned an unusable split event for ${symbol}; actual close cannot be verified`,
+        { retryable: false }
+      );
+    }
+    return { day: marketDate(new Date(split.date * 1000), timeZone), factor };
+  });
+}
+
 async function fetchHistory(symbol, from, to, http = axios) {
   const period1 = Math.floor(new Date(from).getTime() / 1000);
-  const period2 = Math.floor(new Date(to).getTime() / 1000);
+  const end = Math.floor(new Date(to).getTime() / 1000);
+  // 区间之后的拆股同样影响返回值，因此查询延伸到当前，结果再裁回请求区间。
   const chart = await getChart(symbol, {
     period1,
-    period2,
+    period2: Math.max(end, Math.floor(Date.now() / 1000)),
     interval: '1d',
-    events: 'history'
+    events: 'split'
   }, http);
   if (chart.error || !chart.result || chart.result.length === 0) {
     throw new MarketDataError(
@@ -93,10 +111,13 @@ async function fetchHistory(symbol, from, to, http = axios) {
       { retryable: false }
     );
   }
-  const { timestamp: timestamps, indicators } = chart.result[0];
+  const { meta = {}, events, timestamp: timestamps, indicators } = chart.result[0];
   const closes = indicators && indicators.quote && indicators.quote[0]
     ? indicators.quote[0].close
     : null;
+  // 区间内没有任何行情（上市前、长期停牌）：Yahoo 省略 timestamp 且 quote 为空对象。
+  if (timestamps === undefined && closes === undefined && chart.result[0].meta &&
+      indicators?.quote?.[0] && Object.keys(indicators.quote[0]).length === 0) return [];
   if (!Array.isArray(timestamps) || !Array.isArray(closes)) {
     throw new MarketDataError(
       MARKET_DATA_ERROR.INVALID_RESPONSE,
@@ -105,15 +126,24 @@ async function fetchHistory(symbol, from, to, http = axios) {
       { retryable: false }
     );
   }
+  const timeZone = meta.exchangeTimezoneName || 'UTC';
+  const splits = splitFactors(events, timeZone, symbol);
+  // priceHint 是交易所报价精度，取整用于消除浮点噪声。
+  const decimals = Math.min(Math.max(meta.priceHint ?? 4, 2), 4);
   return timestamps
     .map((ts, index) => ({ ts, close: closes[index] }))
-    .filter(item => Number.isFinite(item.close) && item.ts)
-    .map(item => ({
-      symbol,
-      price: item.close,
-      // 中午 UTC 可保留供应商给出的日历日期，存储层再规范为市场日边界。
-      timestamp: new Date(`${new Date(item.ts * 1000).toISOString().slice(0, 10)}T12:00:00.000Z`)
-    }));
+    .filter(item => Number.isFinite(item.close) && item.ts && item.ts <= end)
+    .map(item => {
+      const day = marketDate(new Date(item.ts * 1000), timeZone);
+      const factor = splits.reduce((total, split) => (split.day > day ? total * split.factor : total), 1);
+      return {
+        symbol,
+        price: Number((item.close * factor).toFixed(decimals)),
+        currency: meta.currency,
+        // 中午 UTC 保留交易所当地日期，存储层再规范为业务日桶。
+        timestamp: new Date(`${day}T12:00:00.000Z`)
+      };
+    });
 }
 
 module.exports = { fetchLatest, fetchHistory };

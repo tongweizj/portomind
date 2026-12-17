@@ -23,7 +23,7 @@ async function resolveItems({ symbols, loadAssets, loadBySymbols }) {
     const bySymbol = new Map(assets.map(asset => [asset.symbol, asset]));
     return rawSymbols.map(symbol => bySymbol.get(symbol) || symbol);
   }
-  return (await loadAssets()).map(asset => ({ symbol: asset.symbol, market: asset.market }));
+  return (await loadAssets()).map(({ symbol, market, currency }) => ({ symbol, market, currency }));
 }
 
 async function historySync(from, to, options = {}) {
@@ -54,9 +54,14 @@ async function historySync(from, to, options = {}) {
       const symbol = symbolOf(item);
       try {
         const records = await loadHistory(item, from, to);
-        await persistHistory(records);
-        taskLogger.info('HISTORY_SYNC_ASSET_SUCCEEDED', { symbol, count: records.length });
-        return { symbol, count: records.length };
+        if (!records.length) {
+          const error = { category: 'NO_DATA', retryable: false, message: '行情源在该区间没有返回任何数据' };
+          taskLogger.warn('HISTORY_SYNC_ASSET_NO_DATA', { symbol });
+          return { symbol, count: 0, error };
+        }
+        const write = await persistHistory(records, { assetCurrency: item.currency });
+        taskLogger.info('HISTORY_SYNC_ASSET_SUCCEEDED', { symbol, count: records.length, write });
+        return { symbol, count: records.length, write };
       } catch (error) {
         const failure = {
           category: error.category || 'INTERNAL',

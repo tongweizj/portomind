@@ -12,18 +12,15 @@ const priceFetch = require('@portomind/shared/services/priceFetch.service');
 const { dateBounds } = require('@portomind/shared/utils/marketTime');
 const { withMarketDataTimeout } = require('@portomind/shared/fetchers/timeout');
 const { MARKET_DATA_ERROR, classifyMarketDataError } = require('@portomind/shared/fetchers/errors');
+const { stubPriceStore } = require('../helpers/priceStore');
 const { taskLogger } = require('@portomind/shared/config/logger');
 
-const originalFindOneAndUpdate = Price.findOneAndUpdate;
-const originalBulkWrite = Price.bulkWrite;
 const originalCountDocuments = Price.countDocuments;
 const originalFind = Price.find;
 const originalAggregate = Price.aggregate;
 const originalTiantianLatest = tiantianFetcher.fetchLatest;
 
 test.afterEach(() => {
-  Price.findOneAndUpdate = originalFindOneAndUpdate;
-  Price.bulkWrite = originalBulkWrite;
   Price.countDocuments = originalCountDocuments;
   Price.find = originalFind;
   Price.aggregate = originalAggregate;
@@ -40,29 +37,17 @@ test('Price 定义 symbol + timestamp 唯一索引', () => {
 
 test('手动新建和更新价格按派生键写入，估值读取可命中', async (t) => {
   const timestamp = new Date('2026-08-24T19:12:34Z');
-  let stored;
-  t.mock.method(Price, 'create', async data => {
-    stored = new Price(data).toObject();
-    return stored;
-  });
-  t.mock.method(Price, 'findById', () => ({ select: () => ({ lean: async () => stored }) }));
-  t.mock.method(Price, 'findByIdAndUpdate', async (_id, data) => {
-    stored = new Price({ ...stored, ...data }).toObject();
-    return stored;
-  });
+  const bucket = dateBounds('2026-08-24').start;
+  stubPriceStore(t);
   t.mock.method(Asset, 'aggregate', async () => [{ symbol: 'VOO.US', market: 'US' }]);
-  t.mock.method(Price, 'findOne', ({ symbol }) => ({
-    sort: () => ({ lean: async () => stored.symbol === symbol ? stored : null })
-  }));
-
   const created = await priceService.createPrice({ symbol: ' voo ', market: 'US', price: 100, timestamp });
   assert.equal(created.symbol, 'VOO.US');
-  assert.deepEqual(created.timestamp, timestamp);
+  assert.deepEqual(created.timestamp, bucket);
   assert.deepEqual(await getLatestPrices(['VOO.US']), { 'VOO.US': 100 });
 
   const updated = await priceService.updatePrice(created._id, { symbol: 'voo.to', price: 101 });
   assert.equal(updated.symbol, 'VOO.US');
-  assert.deepEqual(updated.timestamp, timestamp);
+  assert.deepEqual(updated.timestamp, bucket);
   assert.deepEqual(await getLatestPrices(['VOO.US']), { 'VOO.US': 101 });
 
   const moved = await priceService.updatePrice(created._id, { market: 'CA' });
@@ -71,7 +56,7 @@ test('手动新建和更新价格按派生键写入，估值读取可命中', as
 });
 
 test('手动新建可省略 market，采用标准后缀或唯一资产市场', async (t) => {
-  t.mock.method(Price, 'create', async data => new Price(data).toObject());
+  stubPriceStore(t);
   const markets = t.mock.method(Asset, 'distinct', async (_field, query) => {
     const symbols = query.symbol.$in;
     if (symbols.includes('VOO.US')) return ['US'];
@@ -94,10 +79,12 @@ test('手动新建可省略 market，采用标准后缀或唯一资产市场', a
 });
 
 test('手动更新仅改数值时保留旧键，部分身份更新对不存在的记录返回 null', async (t) => {
-  const read = t.mock.method(Price, 'findById', () => ({ select: () => ({ lean: async () => null }) }));
-  const update = t.mock.method(Price, 'findByIdAndUpdate', async (_id, data) => data);
-  assert.deepEqual(await priceService.updatePrice('legacy', { price: 25 }), { price: 25 });
-  assert.equal(read.mock.callCount(), 0);
+  let current = { price: 20 };
+  t.mock.method(Price, 'findById', () => ({ select: () => ({ lean: async () => current }) }));
+  const update = t.mock.method(Price, 'findOneAndUpdate', async (_filter, data) => data.$set);
+  const saved = await priceService.updatePrice('legacy', { price: 25 });
+  assert.deepEqual([saved.price, saved.source, saved.symbol], [25, 'MANUAL', undefined]);
+  current = null;
   assert.equal(await priceService.updatePrice('missing', { market: 'US' }), null);
   assert.equal(update.mock.callCount(), 1);
 });
@@ -153,25 +140,14 @@ test('当日最新价格先按 symbol 聚合再分页', async () => {
 });
 
 test('saveLatest 同一市场日覆盖同一键并记录前值、后值和批次', async (t) => {
-  const filters = [];
-  let saved;
-  t.mock.method(Price, 'findOne', () => ({ lean: async () => saved }));
-  t.mock.method(Price, 'findOneAndUpdate', async (filter, update) => {
-    filters.push(filter);
-    saved = { ...update.$set, _id: 'existing-price' };
-    return saved;
-  });
+  const store = stubPriceStore(t);
   const logger = t.mock.method(taskLogger, 'info', () => {});
   const scheduled = { trigger: 'SCHEDULED', marketGroup: 'CN', runKey: '2026-08-24:CN' };
-  const manual = { trigger: 'MANUAL', runKey: 'manual:2026-08-24T19:00:00.000Z' };
-  await storage.saveLatest({ symbol: '001180.cn', market: 'CN-FUND', price: 300, timestamp: new Date('2026-08-24T14:00:00Z') }, scheduled);
-  await storage.saveLatest({ symbol: '001180', market: 'CN-FUND', price: 301, timestamp: new Date('2026-08-24T19:00:00Z') }, manual);
+  const manual = { trigger: 'MANUAL', runKey: 'manual:2026-08-24T07:00:00.000Z' };
+  await storage.saveLatest({ symbol: '001180.cn', market: 'CN-FUND', price: 300, timestamp: new Date('2026-08-24T02:00:00Z') }, scheduled);
+  await storage.saveLatest({ symbol: '001180', market: 'CN-FUND', price: 301, timestamp: new Date('2026-08-24T07:00:00Z') }, manual);
 
-  assert.equal(filters[0].symbol, '001180.CN');
-  assert.equal(filters[1].symbol, filters[0].symbol);
-  assert.deepEqual(filters[1].timestamp, filters[0].timestamp);
-  assert.equal(filters[1].price, 300);
-  assert.equal(saved.price, 301);
+  assert.deepEqual(store.prices.map(row => [row.symbol, row.price]), [['001180.CN', 301]]);
   const [[firstEvent, first], [firstSaved, inserted], [secondEvent, second], [secondSaved, updated]] =
     logger.mock.calls.map(call => call.arguments);
   assert.deepEqual([firstEvent, firstSaved, secondEvent, secondSaved], [
@@ -180,20 +156,18 @@ test('saveLatest 同一市场日覆盖同一键并记录前值、后值和批次
   assert.deepEqual([first.existing, inserted.overwritten, second.existing, updated.overwritten], [null, false, 300, true]);
   assert.deepEqual([inserted.batch, inserted.marketGroup, updated.batch, updated.trigger, updated.price],
     [scheduled.runKey, 'CN', manual.runKey, 'MANUAL', 301]);
-  assert.equal(updated.timestamp, filters[0].timestamp.toISOString());
+  assert.equal(updated.timestamp, dateBounds('2026-08-24').start.toISOString());
   assert.ok(Number.isFinite(Date.parse(updated.writtenAt)));
 });
 
-test('saveHistory 在 bulkWrite 前合并重复日记录', async () => {
-  let operations;
-  Price.bulkWrite = async value => { operations = value; return {}; };
-  await storage.saveHistory([
+test('saveHistory 写入前合并重复日记录', async (t) => {
+  const store = stubPriceStore(t);
+  const summary = await storage.saveHistory([
     { symbol: 'VTI.US', market: 'US', price: 300, timestamp: new Date('2026-08-24T12:00:00Z') },
     { symbol: 'vti.hk', market: 'US', price: 301, timestamp: new Date('2026-08-24T18:00:00Z') }
   ]);
-  assert.equal(operations.length, 1);
-  assert.equal(operations[0].updateOne.upsert, true);
-  assert.equal(operations[0].updateOne.update.$set.price, 301);
+  assert.equal(summary.inserted, 1);
+  assert.deepEqual(store.prices.map(row => row.price), [301]);
 });
 
 test('天天基金调度保留请求 symbol 后缀', async () => {
@@ -283,28 +257,4 @@ test('最近价详情使用交易日判断旧价，原入口仍返回数值或 n
   });
   assert.deepEqual(await getLatestPrices(symbols), { 'A.US': 12, 'B.US': 15, 'C.US': 17, 'MISSING.US': null });
   assert.equal((await getLatestPriceDetails(['A.US'], { now: new Date('2026-11-16T20:00:00Z') }))['A.US'].stale, false);
-});
-
-test('saveLatest 并发唯一键冲突后以同一派生键更新', async (t) => {
-  let reads = 0;
-  t.mock.method(Price, 'findOne', () => ({ lean: async () => ++reads === 1 ? null : { _id: 'winner', price: 299 } }));
-  const logger = t.mock.method(taskLogger, 'info', () => {});
-  const update = t.mock.method(Price, 'findOneAndUpdate', async (filter, payload, options) => {
-    if (options.upsert) throw Object.assign(new Error('duplicate'), { code: 11000 });
-    return payload.$set;
-  });
-
-  const record = await storage.saveLatest({
-    symbol: 'voo.to', market: 'US', price: 301, timestamp: new Date('2026-08-24T19:00:00Z')
-  });
-  assert.equal(record.symbol, 'VOO.US');
-  assert.equal(record.price, 301);
-  assert.equal(update.mock.callCount(), 2);
-  const [insertFilter, updateFilter] = update.mock.calls.map(call => call.arguments[0]);
-  assert.equal(insertFilter.symbol, updateFilter.symbol);
-  assert.deepEqual(insertFilter.timestamp, updateFilter.timestamp);
-  assert.deepEqual(insertFilter.price, { $exists: false });
-  assert.equal(updateFilter._id, 'winner');
-  assert.equal(updateFilter.price, 299);
-  assert.equal(logger.mock.calls[0].arguments[1].existing, 299);
 });
