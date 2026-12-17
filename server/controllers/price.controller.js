@@ -40,6 +40,11 @@ function parseHistoryFilters(req, res) {
   return { year, month, from: req.query.from, to: req.query.to };
 }
 
+exports.getLatestByAsset = asyncHandler(async (req, res) => {
+  res.setHeader('X-Market-Timezone', MARKET_TIMEZONE);
+  return success(res, await priceService.getLatestByAsset());
+});
+
 exports.getPricesByDate = asyncHandler(async (req, res) => {
   if (!validatePagination(req, res)) return;
   if (!isDateString(req.params.date)) {

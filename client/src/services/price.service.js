@@ -21,3 +21,8 @@ export async function getPriceHistory(
   });
   return listResult(response);
 }
+
+/** 全部标的的最新价、市场日期、过期标记与来源。 */
+export async function getLatestPriceStatus() {
+  return (await api.get('/prices/latest')).data;
+}

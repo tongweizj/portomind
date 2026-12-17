@@ -7,6 +7,9 @@ import { useAccountPositions } from '../../hooks/useBrokerageAccounts';
 import { getApiErrorMessage } from '../../services/api.client';
 import { formatMoney, formatQuantity } from '../../utils/ledgerDisplay';
 import { fmtPrice } from '../../utils/priceDisplay';
+import { needsPriceWarning } from '../../utils/priceFreshness';
+import PriceCell from '../PriceCell';
+import StalePriceBanner from '../StalePriceBanner';
 
 const POSITION_COLUMNS = [
   { key: 'symbol', title: '标的' },
@@ -14,7 +17,7 @@ const POSITION_COLUMNS = [
   { key: 'quantity', title: '份额', align: 'right', render: row => formatQuantity(row.quantity) },
   { key: 'avgCost', title: '平均成本', align: 'right', render: row => fmtPrice(row.avgCost, row.currency) },
   { key: 'remainingCost', title: '持仓成本', align: 'right', render: row => formatMoney(row.remainingCost) },
-  { key: 'latestPrice', title: '最新价', align: 'right', render: row => fmtPrice(row.latestPrice, row.currency) },
+  { key: 'latestPrice', title: '最新价', align: 'right', render: row => <PriceCell position={row} text={fmtPrice(row.latestPrice, row.currency)} /> },
   { key: 'marketValue', title: '市值', align: 'right', render: row => formatMoney(row.marketValue) },
   { key: 'unrealizedPnl', title: '未实现盈亏', align: 'right', render: row => formatMoney(row.unrealizedPnl) },
   { key: 'realizedPnl', title: '已实现盈亏', align: 'right', render: row => formatMoney(row.realizedPnl) },
@@ -42,6 +45,7 @@ export default function AccountPositions({ accountId }) {
           </ul>
         </Banner>
       )}
+      <StalePriceBanner items={data.positions.filter(needsPriceWarning)} />
       {data.positions.length > 0
         ? <DataTable label="账户持仓" rows={data.positions} rowKey="symbol" columns={POSITION_COLUMNS} />
         : <p className="text-sm" style={{ color: colors.textMuted }}>该账户当前没有持仓。</p>}

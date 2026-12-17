@@ -2,15 +2,15 @@
 //
 // 独立审查 B-1/B-2 修复：本页底座由「当日价格行」改为「标的全集」。
 // 原实现的致命问题：以 getTodayPrices（仅返回 [今日00:00, 明日00:00) 的记录）作为行来源，
-// 于是「最近更新」恒为 0 天 → 「≥3 天缺口标红」分支永不触发；
+// 于是「最近更新」恒为 0 天、缺口永远看不出来；
 // 且今天没有价格的标的会直接从列表消失，与「让过期标的可见」的设计意图相反。
-// 现改为：行 = 全部标的，价格/涨跌幅/更新时间由最近 N 日价格窗口按 symbol 合并而来。
+// 现改为：行 = 全部标的，价格与新鲜度按 symbol 合并而来。
 //
-// 数据仅用既有客户端服务（getAssets / getPricesByDate），零服务端改动。
+// #46：最新价、市场日期、来源与过期标记取自 /prices/latest；日价格窗口只用来算涨跌幅。
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Search } from 'lucide-react';
-import { getPricesByDate } from '../../services/price.service';
+import { getLatestPriceStatus, getPricesByDate } from '../../services/price.service';
 import { getAssets } from '../../services/asset.service';
 import { getApiErrorMessage } from '../../services/api.client';
 import { ASSET_CLASSES } from '../../constants/enums';
@@ -18,34 +18,34 @@ import { colors, radii } from '../../constants/design-tokens';
 import { DataTable } from '../../components/DataTable';
 import {
   CHANGE_LOOKBACK_DAYS,
-  annotateGapFields,
   assetClassLabels,
   daysSince,
-  describeGap,
+  describeAge,
   fmtChange,
   fmtPrice,
   localDateStr,
-  GAP_THRESHOLD_DAYS,
+  NEW_ASSET_GRACE_DAYS,
 } from '../../utils/priceDisplay';
 import { Banner, Button, Chip, Input, Select } from '../../components/ui';
 import { ROUTES } from '../../constants/routes';
+import { describeFreshness } from '../../utils/priceFreshness';
+import { priceSourceLabel } from './priceSource';
 
 const PAGE_SIZE = 200;
 
 /**
- * 拉取最近 days 个日历日的价格，按 symbol 归并出「最新价 + 涨跌幅」。
+ * 拉取最近 days 个日历日的价格，按 symbol 算出涨跌幅（末两个有价日）。
  *
- * 关键实现细节：按**查询日**归组，而不是解析每行的 timestamp 再切日。
- * 因为请求本身就是按日发起的，查询日即市场日，天然规避 UTC/本地时区换算歧义。
+ * 按**查询日**归组，而不是解析每行的 timestamp 再切日：请求本身按日发起，查询日即市场日。
  */
-async function loadPriceWindow(days) {
+async function loadChanges(days) {
   const dates = Array.from({ length: days }, (_, i) => localDateStr(i));
   const settled = await Promise.allSettled(
     dates.map(date => getPricesByDate(date, { page: 1, pageSize: PAGE_SIZE }))
   );
 
   const failedCount = settled.filter(r => r.status === 'rejected').length;
-  const acc = new Map();
+  const bySymbol = new Map();
 
   settled.forEach((res, i) => {
     if (res.status !== 'fulfilled') return;
@@ -55,40 +55,24 @@ async function loadPriceWindow(days) {
       const tsMs = new Date(row.timestamp).getTime();
       if (!Number.isFinite(tsMs)) return;
 
-      let slot = acc.get(row.symbol);
-      if (!slot) {
-        slot = { latest: null, byDay: new Map() };
-        acc.set(row.symbol, slot);
-      }
-      if (!slot.latest || tsMs > slot.latest.tsMs) {
-        slot.latest = { price: Number(row.price), timestamp: row.timestamp, tsMs, day: date };
-      }
+      if (!bySymbol.has(row.symbol)) bySymbol.set(row.symbol, new Map());
+      const byDay = bySymbol.get(row.symbol);
       // 同一天可能有多条（重复同步），保留当天最后一条
-      const day = slot.byDay.get(date);
-      if (!day || tsMs > day.tsMs) slot.byDay.set(date, { price: Number(row.price), tsMs });
+      const day = byDay.get(date);
+      if (!day || tsMs > day.tsMs) byDay.set(date, { price: Number(row.price), tsMs });
     });
   });
 
-  const latestBySymbol = new Map();
-  acc.forEach((slot, symbol) => {
-    const series = [...slot.byDay.entries()]
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([, v]) => v.price);
-    let change = null;
-    if (series.length >= 2) {
-      const last = series[series.length - 1];
-      const prev = series[series.length - 2];
-      if (prev) change = ((last - prev) / prev) * 100;
-    }
-    latestBySymbol.set(symbol, {
-      price: slot.latest.price,
-      timestamp: slot.latest.timestamp,
-      latestDay: slot.latest.day,
-      change,
-    });
+  const changeBySymbol = new Map();
+  bySymbol.forEach((byDay, symbol) => {
+    const series = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([, v]) => v.price);
+    if (series.length < 2) return;
+    const last = series[series.length - 1];
+    const prev = series[series.length - 2];
+    if (prev) changeBySymbol.set(symbol, ((last - prev) / prev) * 100);
   });
 
-  return { latestBySymbol, failedCount };
+  return { changeBySymbol, failedCount };
 }
 
 export default function Today() {
@@ -109,16 +93,19 @@ export default function Today() {
       setError('');
       setPartialFailure(false);
       try {
-        // 一次并行发出：1 次资产 + N 次日价格，仅 1 个 RTT（原实现是「2 次 → 7 次」两批串行）
-        const [assetRes, priceWindow] = await Promise.all([
+        // 一次并行发出：资产、最新价状态与 N 次日价格，仅 1 个 RTT
+        const [assetRes, latest, changes] = await Promise.all([
           getAssets({ page: 1, pageSize: 100 }),
-          loadPriceWindow(CHANGE_LOOKBACK_DAYS),
+          getLatestPriceStatus(),
+          loadChanges(CHANGE_LOOKBACK_DAYS),
         ]);
+        const latestBySymbol = new Map(latest.map(row => [row.symbol, row]));
         if (cancelled) return;
 
         const assets = assetRes.data || [];
         const mapped = assets.map(asset => {
-          const px = priceWindow.latestBySymbol.get(asset.symbol);
+          const px = latestBySymbol.get(asset.symbol);
+          const createdDays = daysSince(asset.createdAt);
           return {
             key: asset._id,
             assetId: asset._id,
@@ -126,24 +113,22 @@ export default function Today() {
             name: asset.name || asset.symbol,
             market: asset.market,
             currency: asset.currency,
-            price: px ? px.price : null,
-            timestamp: px ? px.timestamp : null,
-            change: px ? px.change : null,
-            latestDay: px ? px.latestDay : null,
-            createdAt: asset.createdAt,
+            price: px?.price ?? null,
+            priceDate: px?.priceDate ?? null,
+            stale: px?.stale ?? null,
+            source: px?.source ?? null,
+            change: changes.changeBySymbol.get(asset.symbol) ?? null,
+            isNew: createdDays != null && createdDays < NEW_ASSET_GRACE_DAYS,
             assetClass: asset.assetClass,
             watchlist: !!asset.watchlist,
             active: asset.active !== false,
-            gapDays: daysSince(px ? px.timestamp : null),
           };
         });
 
-        // 相对基准法：取同市场「有价格标的」中最新的一天作基准，只判个别标的落后。
-        // 周末 / 法定假日 / 长假（全组一致停更）都不会误报，也无需在客户端复制交易日历。
-        setItems(annotateGapFields(mapped));
+        setItems(mapped);
         // 用服务端返回的总数而非本页条数，否则标的多于 100 时「共 N 个」会少报
         setAssetTotal(assetRes.pagination?.total ?? assets.length);
-        setPartialFailure(priceWindow.failedCount > 0);
+        setPartialFailure(changes.failedCount > 0);
       } catch (err) {
         if (!cancelled) setError(getApiErrorMessage(err, '获取今日行情失败'));
       } finally {
@@ -172,10 +157,7 @@ export default function Today() {
       <div>
         <p style={{ color: colors.textSecondary, fontSize: 13, margin: 0 }}>
           跨资产每日监控 · 只读快视图。一眼扫完全部持仓的最新价与涨跌幅，点击任一行下钻到「标的详情」。
-          {/* 原顶栏「标红阈值」pill（3.0 顶栏改为面包屑后移到本页说明） */}
-          <span title={`价格缺口告警：某标的落后同市场其他标的工作日 ${GAP_THRESHOLD_DAYS} 天以上即标红（同组一致停更不计为缺口）`}>
-            {' '}落后同市场 {GAP_THRESHOLD_DAYS} 个工作日即标红。
-          </span>
+          {' '}价格是否过期按各市场交易日历判断。
         </p>
       </div>
 
@@ -223,7 +205,7 @@ export default function Today() {
             padding: '8px 12px',
           }}
         >
-          部分日期的行情加载失败，相关标的的价格或涨跌幅可能显示为「—」。可稍后刷新重试。
+          部分日期的行情加载失败，相关标的的涨跌幅可能不准或显示为「—」。可稍后刷新重试。
         </div>
       )}
 
@@ -279,21 +261,24 @@ export default function Today() {
               ),
             },
             {
-              key: 'gap', title: '最近更新',
+              key: 'priceDate', title: '市场日期', nowrap: true,
+              render: item => (item.priceDate ? (
+                <>
+                  <div>{item.priceDate}</div>
+                  <div style={{ color: colors.textMuted, fontSize: 12 }}>
+                    {describeAge({ days: daysSince(`${item.priceDate}T00:00:00`) }).text}
+                  </div>
+                </>
+              ) : '—'),
+            },
+            { key: 'source', title: '数据源', nowrap: true, render: item => (item.price == null ? '—' : priceSourceLabel(item.source)) },
+            {
+              key: 'freshness', title: '状态', nowrap: true,
               render: item => {
-                const gap = describeGap({
-                  days: item.gapDays,
-                  behindTradingDays: item.behindTradingDays,
-                  hasPeer: item.hasPeer,
-                  neverSynced: item.neverSynced,
-                  // 部分日期请求失败时，不得把「没取到」误判成「没数据」
-                  loadFailed: item.price == null && partialFailure,
-                  // 停用标的不再参与同步，永久缺口不应持续告警
-                  suppressGap: !item.active,
-                  // 窗口内完全无记录时，明确告知「至少 N 天无数据」并标红，而不是退化为灰色「无数据」
-                  beyondWindowDays: item.price == null ? CHANGE_LOOKBACK_DAYS : null,
+                const state = describeFreshness({
+                  hasPrice: item.price != null, stale: item.stale, active: item.active, isNew: item.isNew,
                 });
-                return <span className="text-xs font-semibold" style={{ color: gap.color }}>{gap.text}</span>;
+                return <Chip tone={state.tone}>{state.text}</Chip>;
               },
             },
             {
