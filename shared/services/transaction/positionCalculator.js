@@ -253,9 +253,11 @@ function priceFreshness(latestPrices, symbol) {
 
 /** 已估值但价格过期或无法判断新旧的持仓；只提示，仍按该价格计入市值。 */
 function stalePricesOf(positions) {
-  return positions
+  const stale = positions
     .filter(position => position.marketValue != null && position.priceStale !== undefined && position.priceStale !== false)
-    .map(({ symbol, priceDate, priceStale }) => ({ symbol, priceDate, priceStale }));
+    .map(({ symbol, priceDate, priceStale }) => [symbol, { symbol, priceDate, priceStale }]);
+  // 价格按标的取，同一标的的两个币种持仓只列一次
+  return [...new Map(stale).values()];
 }
 
 /** 为一条持仓（数量 > 0）补上均价、市值与未实现盈亏；缺价时为 null。 */

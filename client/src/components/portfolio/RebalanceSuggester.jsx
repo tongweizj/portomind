@@ -39,6 +39,7 @@ export default function RebalanceSuggester() {
   const [recordId, setRecordId] = useState('');
   const [funding, setFunding] = useState(null);
   const [warnings, setWarnings] = useState([]);
+  const [targetStalePrices, setTargetStalePrices] = useState([]);
   const [feeModel, setFeeModel] = useState({ fixedFee: 0, ratioFee: 0, taxRate: 0 });
   const [cashBudget, setCashBudget] = useState(0);
   const [checkMessage, setCheckMessage] = useState('');
@@ -100,6 +101,7 @@ export default function RebalanceSuggester() {
     setSuggestions(result.suggestions);
     setFunding(result.funding);
     setWarnings(result.warnings || []);
+    setTargetStalePrices(result.stalePrices || []);
     setThresholdDetails(result.thresholdDetails || []);
   });
 
@@ -112,6 +114,10 @@ export default function RebalanceSuggester() {
       switchSubTab('history');
     });
   };
+
+  // 持仓的过期价格来自组合概览；本次建议另给出尚未持有的目标标的
+  const heldStale = overview?.stalePrices || [];
+  const stalePrices = [...heldStale, ...targetStalePrices.filter(item => !heldStale.some(held => held.symbol === item.symbol))];
 
   if (initialLoading) return <LoadingState />;
   if (loadError) return <ErrorState />;
@@ -161,7 +167,7 @@ export default function RebalanceSuggester() {
             className="mt-1" />
         </label>
       </Card>
-      <StalePriceBanner items={overview?.stalePrices} />
+      <StalePriceBanner items={stalePrices} />
       {checkMessage && <Banner tone="info">{checkMessage}</Banner>}
       {actionError && <Banner tone="danger">{actionError}</Banner>}
       {recordId && suggestions.length > 0 && (

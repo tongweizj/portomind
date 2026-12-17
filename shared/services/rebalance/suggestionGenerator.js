@@ -1,6 +1,7 @@
 const Portfolio = require('../../models/portfolio');
 const { aggregate: aggregatePositions } = require('../portfolio/positionTracker');
 const marketData = require('../marketData.service');
+const { todayString } = require('../../utils/marketTime');
 const thresholdChecker = require('./thresholdChecker');
 const recorder = require('./recorder');
 const { estimateTradeCost, normalizeFeeModel } = require('./costEstimator');
@@ -54,6 +55,7 @@ function buildSuggestions({ targets = [], positions = [], latestPrices = {}, fee
   }
 
   const rows = [];
+  const stalePrices = [];
   for (const symbol of symbols) {
     const position = positionBySymbol.get(symbol);
     const targetRatio = targetBySymbol.get(symbol) || 0;
@@ -66,10 +68,12 @@ function buildSuggestions({ targets = [], positions = [], latestPrices = {}, fee
       continue;
     }
     // 过期价格只警告，不拦截：建议本身不下单，拦住反而看不到结果
-    const stale = position?.latestPrice != null ? position.priceStale : latest?.stale;
-    if (targetRatio > 0 || currentValue > 0) {
-      if (stale === true) warnings.push(`STALE_PRICE:${symbol}`);
-      else if (stale === null) warnings.push(`UNKNOWN_PRICE_AGE:${symbol}`);
+    const held = position?.latestPrice != null;
+    const stale = held ? position.priceStale : latest?.stale;
+    if ((targetRatio > 0 || currentValue > 0) && (stale === true || stale === null)) {
+      warnings.push(`${stale ? 'STALE_PRICE' : 'UNKNOWN_PRICE_AGE'}:${symbol}`);
+      const priceDate = held ? position.priceDate : latest.timestamp && todayString(latest.timestamp);
+      stalePrices.push({ symbol, priceDate: priceDate || null, priceStale: stale });
     }
     rows.push({
       symbol,
@@ -155,6 +159,7 @@ function buildSuggestions({ targets = [], positions = [], latestPrices = {}, fee
   });
   return {
     suggestions,
+    stalePrices,
     warnings: [...new Set(warnings)],
     funding: {
       cashBudget: externalCash,
@@ -227,6 +232,7 @@ async function getSuggestions(portfolioId, { feeModel = {}, cashBudget = 0, mode
     recordId: record._id,
     status: record.status,
     suggestions: result.suggestions,
+    stalePrices: result.stalePrices,
     triggeredThresholds: thresholdResult.triggeredThresholds,
     thresholdDetails: thresholdResult.details,
     warnings: mergedWarnings,

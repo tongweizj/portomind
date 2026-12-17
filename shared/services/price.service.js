@@ -22,7 +22,7 @@ function pagedFind(query, { page, pageSize, sort = { timestamp: -1, symbol: 1 } 
 async function getLatestByAsset({ now = new Date() } = {}) {
   const assets = await Asset.find({}).select('symbol market').lean();
   const markets = new Map(assets.map(asset => [asset.symbol, asset.market]));
-  const details = await getLatestPriceDetails([...markets.keys()], { now, markets });
+  const details = await getLatestPriceDetails([...markets.keys()], { now, markets, throwOnError: true });
   return [...markets.keys()].sort().map(symbol => {
     const detail = details[symbol];
     return {

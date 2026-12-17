@@ -122,3 +122,19 @@ test('最新价接口给出全部标的的市场日期、过期标记与来源',
     { symbol: 'XIC.TO', price: null, priceDate: null, stale: null, source: null }
   ]);
 });
+
+test('未持有的目标标的价格过期时，建议响应给出其价格日期', async (t) => {
+  freshWorld(t, { ...freshAndOld(), 'XIC.TO': { price: 30, timestamp: FRESH }, 'BND.US': { price: 70, timestamp: OLD } });
+  t.mock.method(Portfolio, 'findById', () => ({ lean: async () => ({
+    _id: PORTFOLIO, targets: [{ symbol: 'BND.US', targetRatio: 100, level: 'asset' }], rebalanceSettings: {}
+  }) }));
+  const result = await ok('POST', `/api/portfolios/${PORTFOLIO}/rebalance/suggestions`, {});
+  assert.deepEqual(result.stalePrices, [{ symbol: 'BND.US', priceDate: todayString(OLD), priceStale: true }]);
+});
+
+test('最新价查询失败时接口报错，不把全部标的说成缺价', async (t) => {
+  freshWorld(t, freshAndOld());
+  t.mock.method(Price, 'aggregate', async () => { throw new Error('db down'); });
+  const response = await fetch(`${baseUrl}/api/prices/latest`, { headers: { cookie: authHeaders().cookie } });
+  assert.equal(response.status, 500);
+});

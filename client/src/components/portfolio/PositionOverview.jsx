@@ -68,7 +68,7 @@ const POSITION_COLUMNS = [
 
 export default function PositionOverview() {
   const { id: portfolioId } = useParams();
-  const { data: overview } = usePortfolioOverview(portfolioId);
+  const { data: overview, refetch: refetchOverview } = usePortfolioOverview(portfolioId);
   const [positions, setPositions] = useState([]);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(20);
@@ -157,7 +157,7 @@ export default function PositionOverview() {
           </Select>
         </div>
 
-        <Button onClick={fetchData} title="刷新" aria-label="刷新" icon={<RefreshCw size={16} />}>
+        <Button onClick={() => { fetchData(); refetchOverview(); }} title="刷新" aria-label="刷新" icon={<RefreshCw size={16} />}>
         </Button>
       </div>
 

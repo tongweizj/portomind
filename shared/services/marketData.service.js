@@ -87,7 +87,7 @@ function priceIsStale(timestamp, market, now) {
   return false;
 }
 
-async function loadKnownMarketRecords(symbols, markets, now) {
+async function loadKnownMarketRecords(symbols, markets, now, { throwOnError = false } = {}) {
   if (!symbols.length) return {};
   const keys = new Map(symbols.map(symbol => [symbol, toStorageSymbol(symbol, markets.get(symbol))]));
   let rows;
@@ -99,6 +99,7 @@ async function loadKnownMarketRecords(symbols, markets, now) {
     ]);
   } catch (error) {
     logger.error('PRICE_DETAILS_DB_ERROR', { error: error.message });
+    if (throwOnError) throw error;
     return Object.fromEntries(symbols.map(symbol => [symbol, null]));
   }
   const prices = new Map(rows.map(row => [row._id, row]));
@@ -110,9 +111,10 @@ async function loadKnownMarketRecords(symbols, markets, now) {
   }));
 }
 
-async function getLatestPriceDetails(symbols, { now = new Date(), markets } = {}) {
+// throwOnError（仅与 markets 一起用）：查询失败时抛出，而不是当作全部缺价
+async function getLatestPriceDetails(symbols, { now = new Date(), markets, throwOnError } = {}) {
   const records = markets
-    ? await loadKnownMarketRecords(symbols, markets, now)
+    ? await loadKnownMarketRecords(symbols, markets, now, { throwOnError })
     : await getLatestPriceRecords(symbols);
   return Object.fromEntries(Object.entries(records).map(([symbol, record]) => {
     if (!record) return [symbol, null];
