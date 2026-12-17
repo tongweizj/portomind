@@ -1,6 +1,6 @@
 // src/components/layout/Sidebar.jsx
 // 3.0 原型（docs/prototypes/3.0/portomind-prototype.html）侧栏：
-//   - 宽 216px、灰底 #E4E4E4；Logo 为蓝底柱状图标 + "PortoMind"
+//   - 宽 216px、灰底 #E4E4E4；Logo 为品牌横版标志（BrandLogo，#153）
 //   - 顶层 4 项：Dashboard / 家庭投资（可展开子项：家庭总览、组合列表、全部交易、券商账户）/ 行情数据 / 运维中心
 //   - 图标统一品牌蓝；激活项用中灰底 + 主文字色
 //   - 底部只留分隔线与版本注记，不含任何账户入口（账户/登出唯一入口在顶栏头像下拉，TASK-058 U2）

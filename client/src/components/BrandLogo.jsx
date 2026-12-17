@@ -3,16 +3,13 @@
 import markUrl from '../assets/portomind-mark.svg';
 import { colors } from '../constants/design-tokens';
 
-export function BrandLogo({ size = 32, children }) {
+export function BrandLogo({ size = 32 }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: size / 4 }}>
       <img src={markUrl} alt="" width={size} height={size} />
-      <div>
-        <div style={{ fontSize: size / 2, fontWeight: 700, letterSpacing: '-0.04em', color: colors.brandInk }}>
-          PortoMind
-        </div>
-        {children}
-      </div>
+      <span style={{ fontSize: size / 2, fontWeight: 700, letterSpacing: '-0.04em', color: colors.brandInk }}>
+        PortoMind
+      </span>
     </div>
   );
 }

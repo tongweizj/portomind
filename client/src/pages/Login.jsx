@@ -76,9 +76,8 @@ export default function Login() {
         }}
       >
         <div style={{ display: 'flex', padding: '28px 28px 8px' }}>
-          <BrandLogo size={36}>
-            <div style={{ fontSize: 12, color: colors.textMuted }}>家庭投资组合 · 登录</div>
-          </BrandLogo>
+          <BrandLogo size={36} />
+          <div style={{ marginTop: 10, fontSize: 12, color: colors.textMuted }}>家庭投资组合 · 登录</div>
         </div>
 
         <form onSubmit={handleSubmit} style={{ padding: '8px 28px 28px' }} noValidate>
