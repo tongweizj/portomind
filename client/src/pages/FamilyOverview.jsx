@@ -8,6 +8,7 @@ import MissingValues from '../components/Household/MissingValues';
 import NegativeCash from '../components/Household/NegativeCash';
 import RecentRebalance from '../components/Household/RecentRebalance';
 import RecentTransactions from '../components/Household/RecentTransactions';
+import StalePriceBanner from '../components/StalePriceBanner';
 import TotalAssetsCard from '../components/Household/TotalAssetsCard';
 import { useFamilySummary } from '../hooks/useFamily';
 
@@ -20,6 +21,7 @@ export default function FamilyOverview() {
         <>
           <TotalAssetsCard summary={summary} />
           <MissingValues missing={summary.missing} />
+          <StalePriceBanner items={summary.stalePrices} />
           <NegativeCash items={summary.negativeCash} />
           <CurrencyBuckets buckets={summary.buckets} missing={summary.missing} />
           <ContributionBar contributions={summary.portfolioContributions} />

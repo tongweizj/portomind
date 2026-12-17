@@ -52,7 +52,7 @@ function holdUsd1000(t) {
     ? [{ sourceAccountId, symbol: 'VOO', currency: 'USD', action: 'div_reinvest', quantity: 2, price: 400, date: new Date('2026-01-05') }]
     : []));
   t.mock.method(RebalanceRecord, 'find', () => query([]));
-  t.mock.method(marketData, 'getLatestPrices', async () => ({ VOO: 500 }));
+  t.mock.method(marketData, 'getLatestPriceDetails', async () => ({ VOO: { price: 500, stale: false } }));
 }
 
 async function request(path, options = {}) {

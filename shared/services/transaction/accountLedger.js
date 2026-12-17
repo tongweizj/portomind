@@ -172,7 +172,7 @@ async function getAccountPositions(accountId) {
   const account = await requireAccount(accountId);
   const transactions = (await readAccountLedgers([account._id])).get(String(account._id));
   const symbols = symbolsOf(transactions);
-  const replayed = replayAccount(transactions, symbols.length ? await marketData.getLatestPrices(symbols) : {});
+  const replayed = replayAccount(transactions, symbols.length ? await marketData.getLatestPriceDetails(symbols) : {});
   return { positions: replayed.positions, issues: replayed.issues, totals: positionTotals(replayed) };
 }
 

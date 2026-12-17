@@ -1,3 +1,4 @@
+const { getLatestPriceDetails } = require('./marketData.service');
 const Price = require('../models/price');
 const Asset = require('../models/asset');
 const { ASSET_MARKETS } = require('../constants/asset.constants');
@@ -15,6 +16,23 @@ function pagedFind(query, { page, pageSize, sort = { timestamp: -1, symbol: 1 } 
       .skip((page - 1) * pageSize)
       .limit(pageSize)
   ]).then(([total, data]) => ({ total, data }));
+}
+
+/** 全部标的各自的最新价及新鲜度（行情页用）；从无价格的标的各字段为 null。 */
+async function getLatestByAsset({ now = new Date() } = {}) {
+  const assets = await Asset.find({}).select('symbol market').lean();
+  const markets = new Map(assets.map(asset => [asset.symbol, asset.market]));
+  const details = await getLatestPriceDetails([...markets.keys()], { now, markets });
+  return [...markets.keys()].sort().map(symbol => {
+    const detail = details[symbol];
+    return {
+      symbol,
+      price: detail?.price ?? null,
+      priceDate: detail?.timestamp ? todayString(detail.timestamp) : null,
+      stale: detail?.stale ?? null,
+      source: detail?.source ?? null
+    };
+  });
 }
 
 async function getPricesByDate(date, { page = 1, pageSize = 20 } = {}) {
@@ -171,6 +189,7 @@ async function updatePrice(id, data, { operator } = {}) {
 const deletePrice = id => Price.findByIdAndDelete(id);
 
 module.exports = {
+  getLatestByAsset,
   getPricesByDate,
   getTodayLatest,
   getPriceHistory,

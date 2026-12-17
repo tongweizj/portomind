@@ -12,15 +12,16 @@ import { colors, radii } from '../../constants/design-tokens';
 import { launchDateValue } from './launchDate';
 import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
 import {
-  GAP_THRESHOLD_DAYS,
+  NEW_ASSET_GRACE_DAYS,
   assetClassLabels,
   daysSince,
-  describeGap,
+  describeAge,
   fmtChange,
   fmtPrice,
 } from '../../utils/priceDisplay';
 import { Banner, Button, Card } from '../../components/ui';
 import { ROUTES } from '../../constants/routes';
+import { priceSourceLabel } from '../Prices/priceSource';
 
 const typeLabels = Object.fromEntries(ASSET_TYPES.map(o => [o.value, o.label]));
 
@@ -134,16 +135,11 @@ export default function AssetDetail() {
     ? ((latest.price - prev.price) / prev.price) * 100
     : null;
   const last30 = useMemo(() => points.slice(-30), [points]);
-  // 详情页只有单个标的，无法建立「同市场基准」，因此**不做相对缺口判定**：
-  // 有数据时只中性显示「N 天前」（避免长假期间按自然日误标红），
-  // 只有 90 天内完全无数据才算确定的异常并标红。
-  // 缺口告警的职责归列表页（今日行情），那里有同市场基准可比。
+  // 有数据时只中性显示「N 天前」，90 天内完全无数据才标红；是否过期看「今日行情」的状态列。
   const createdDays = asset ? daysSince(asset.createdAt) : null;
-  const gap = describeGap({
+  const gap = describeAge({
     days: daysSince(latest?.timestamp),
-    behindTradingDays: null,
-    hasPeer: false,
-    neverSynced: points.length === 0 && createdDays != null && createdDays < GAP_THRESHOLD_DAYS,
+    neverSynced: points.length === 0 && createdDays != null && createdDays < NEW_ASSET_GRACE_DAYS,
     suppressGap: asset ? !asset.active : false,
     beyondWindowDays: points.length === 0 ? 90 : null,
   });
@@ -233,7 +229,7 @@ export default function AssetDetail() {
                 )}
               </div>
               <div style={{ marginLeft: 'auto', fontSize: 12, color: gap.color }}>
-                最近更新：{gap.text}
+                最近更新：{gap.text} · 数据源：{priceSourceLabel(latest.source)}
               </div>
             </div>
 

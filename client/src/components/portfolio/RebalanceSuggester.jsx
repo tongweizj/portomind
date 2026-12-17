@@ -18,6 +18,8 @@ import { DataTable } from '../DataTable';
 import { TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { lastRebalanceDateStr } from '../../utils/priceDisplay';
 import PortfolioAccountGuide from '../brokerageAccount/PortfolioAccountGuide';
+import StalePriceBanner from '../StalePriceBanner';
+import { rebalanceWarningText } from '../../utils/priceFreshness';
 import { Banner, Button, Card, Input } from '../ui';
 
 // 这些情况下占比算不出来，不能说成「不需要再平衡」
@@ -159,6 +161,7 @@ export default function RebalanceSuggester() {
             className="mt-1" />
         </label>
       </Card>
+      <StalePriceBanner items={overview?.stalePrices} />
       {checkMessage && <Banner tone="info">{checkMessage}</Banner>}
       {actionError && <Banner tone="danger">{actionError}</Banner>}
       {recordId && suggestions.length > 0 && (
@@ -166,7 +169,7 @@ export default function RebalanceSuggester() {
           在券商完成调仓后，到成交所在的账户录入或导入流水，再把这条建议标记为已调仓。标记只更新建议状态并重新计算再平衡间隔。
         </PortfolioAccountGuide>
       )}
-      {warnings.length > 0 && <Banner tone="warning">{warnings.join('；')}</Banner>}
+      {warnings.length > 0 && <Banner tone="warning">{warnings.map(rebalanceWarningText).join('；')}</Banner>}
       {funding && <div className="text-sm text-gray-600">
         卖出净所得 {Number(funding.saleProceeds || 0).toFixed(2)}；买入可用资金 {Number(funding.availableForBuys || 0).toFixed(2)}；剩余现金 {Number(funding.remainingCash || 0).toFixed(2)}
       </div>}

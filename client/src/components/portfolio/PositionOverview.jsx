@@ -12,6 +12,9 @@ import { colors, fontStack } from '../../constants/design-tokens';
 import { formatQuantity } from '../../utils/ledgerDisplay';
 import { DataTable, TablePager } from '../DataTable';
 import KpiCards from './KpiCards';
+import PriceCell from '../PriceCell';
+import StalePriceBanner from '../StalePriceBanner';
+import { usePortfolioOverview } from '../../hooks/usePortfolioMembers';
 import { Button, Card, Input, Select } from '../ui';
 
 const TYPE_COLORS = {
@@ -54,7 +57,7 @@ const POSITION_COLUMNS = [
   { key: 'assetType', title: '类型', render: pos => <span style={{ color: typeColor(pos.assetType), fontWeight: 600 }}>{pos.assetType || '-'}</span> },
   { key: 'quantity', title: '数量', align: 'right', render: pos => formatQuantity(pos.quantity) },
   { key: 'avgCost', title: '平均成本', align: 'right', render: pos => (pos.avgCost != null ? pos.avgCost.toFixed(2) : '-') },
-  { key: 'latestPrice', title: '现价', align: 'right', render: pos => formatNum(pos.latestPrice, 2) },
+  { key: 'latestPrice', title: '现价', align: 'right', render: pos => <PriceCell position={pos} text={formatNum(pos.latestPrice, 2)} /> },
   { key: 'marketValue', title: '市值', align: 'right', sortKey: 'marketValue', render: pos => <b>{formatNum(pos.marketValue, 2)}</b> },
   { key: 'dayPnl', title: '日收益', align: 'right', render: () => <span style={{ color: colors.textMuted }}>-</span> },
   {
@@ -65,6 +68,7 @@ const POSITION_COLUMNS = [
 
 export default function PositionOverview() {
   const { id: portfolioId } = useParams();
+  const { data: overview } = usePortfolioOverview(portfolioId);
   const [positions, setPositions] = useState([]);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(20);
@@ -118,6 +122,8 @@ export default function PositionOverview() {
     <div style={{ fontFamily: fontStack.sans, color: colors.textPrimary }}>
       {/* KPI 卡 */}
       <KpiCards />
+
+      <StalePriceBanner items={overview?.stalePrices} className="mb-4" />
 
       {/* 工具栏：搜索 + 排序 + 刷新 */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>

@@ -86,6 +86,8 @@ function freshWorld(t, { transactions = [], rates = { USD: 7, CAD: 5 } } = {}) {
   t.mock.method(fxRateService, 'getLatestRates', async () => rates);
   t.mock.method(marketData, 'getLatestPrices', async symbols =>
     Object.fromEntries(symbols.map(symbol => [symbol, symbol === 'VTI.US' ? 120 : null])));
+  t.mock.method(marketData, 'getLatestPriceDetails', async symbols =>
+    Object.fromEntries(symbols.map(symbol => [symbol, symbol === 'VTI.US' ? { price: 120, stale: false } : null])));
   return world;
 }
 
