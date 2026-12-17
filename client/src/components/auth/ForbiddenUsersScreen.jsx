@@ -3,6 +3,7 @@
 import { useNavigate } from 'react-router';
 import { colors, fontStack } from '../../constants/design-tokens';
 import { Button } from '../ui';
+import { ROUTES } from '../../constants/routes';
 
 export default function ForbiddenUsersScreen() {
   const navigate = useNavigate();
@@ -19,7 +20,7 @@ export default function ForbiddenUsersScreen() {
       <p style={{ marginTop: 8, maxWidth: 460, fontSize: 14, color: colors.textSecondary, lineHeight: 1.7 }}>
         当前账号为「成员」角色，无法管理用户。如需管理请联系管理员。
       </p>
-      <Button variant="primary" className="mt-5" onClick={() => navigate('/')}>
+      <Button variant="primary" className="mt-5" onClick={() => navigate(ROUTES.DASHBOARD)}>
         返回 Dashboard
       </Button>
     </div>

@@ -108,7 +108,7 @@ Tab 由 URL 参数驱动（`NavLink`），**不是**组件内 `useState` —— 
 
 ### 2.4 三条路由约束（违反会静默出错）
 
-1. **字面量路由必须先于动态路由声明**：`/portfolios/transactions`（2 段字面量）必须排在 `/portfolios/:id` 之前。当前没有 2 段 `:id` 路由，故不冲突；**将来若新增 `/portfolios/:id` 直连页，聚合页会被吞掉**。
+1. **字面量路由与动态路由按具体程度匹配**，与声明顺序无关：`/portfolios/transactions`（2 段字面量）优先于任何 2 段 `:id` 模式。当前没有 `/portfolios/:id` 直连页；若将来新增，`id` 取值不能是 `transactions` / `new`。
 2. **写操作一律带组合 id**：不存在「未指定组合」的写入路径（`/transactions` 旧路由族已删除且不做重定向）。
 3. **redirect 必须用 `replace`**：现有一律 `<Navigate ... replace />`，避免历史栈被打回。
 

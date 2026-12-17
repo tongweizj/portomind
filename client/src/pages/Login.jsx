@@ -9,6 +9,7 @@ import { getApiErrorMessage } from '../services/api.client';
 import { safeNext } from '../utils/safeNext';
 import { colors, radii, fontStack } from '../constants/design-tokens';
 import { Banner, Button, Input } from '../components/ui';
+import { ROUTES } from '../constants/routes';
 
 export default function Login() {
   const { login, isAuthenticated, isLoading } = useAuth();
@@ -22,7 +23,7 @@ export default function Login() {
   const redirectingRef = useRef(false);
 
   if (!isLoading && isAuthenticated && !redirectingRef.current) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={ROUTES.DASHBOARD} replace />;
   }
 
   const handleSubmit = async (event) => {
@@ -38,10 +39,10 @@ export default function Login() {
       const user = await login({ username: username.trim(), password });
       redirectingRef.current = true;
       if (user?.mustChangePassword) {
-        navigate('/account', { replace: true });
+        navigate(ROUTES.ACCOUNT, { replace: true });
       } else {
         const next = safeNext(searchParams.get('next'));
-        navigate(next || '/', { replace: true });
+        navigate(next || ROUTES.DASHBOARD, { replace: true });
       }
     } catch (requestError) {
       setError(getApiErrorMessage(requestError, '登录失败，请稍后重试'));

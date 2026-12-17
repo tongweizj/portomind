@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { matchRoutes } from 'react-router';
 import { PORTFOLIO_DEFAULT_TAB, ROUTE_PATTERNS, ROUTES } from '../src/constants/routes.js';
 
@@ -21,4 +22,15 @@ test('每个路径生成器的结果都能命中已声明的路由模板', () =>
     const url = typeof value === 'function' ? value('x1', 'x2') : value;
     assert.ok(match(url), `${name} → ${url} 没有匹配的路由`);
   }
+});
+
+// 页面跳转一律走 ROUTES。`services/` 里是后端 API 路径，不在此列。
+test('源码里不手写页面路径', () => {
+  const src = new URL('../src/', import.meta.url);
+  const literal = /(?:\bto=\{?|\b(?:navigate|pick|startsWith)\(|pathname [!=]== |value === |\|\| )\s*['"`]\/(?![\/\\])(?!['"`]\))/;
+  const offenders = readdirSync(src, { recursive: true })
+    .filter((file) => /\.jsx?$/.test(file) && !file.startsWith('services') && file !== 'constants/routes.js')
+    .flatMap((file) => readFileSync(new URL(file, src), 'utf8').split('\n')
+      .flatMap((line, index) => (literal.test(line) && !line.trim().startsWith('//') ? [`${file}:${index + 1}`] : [])));
+  assert.deepEqual(offenders, []);
 });

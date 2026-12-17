@@ -17,6 +17,7 @@ import {
 } from '../../services/auth-session.bus';
 import { buildLoginPath } from '../../utils/safeNext';
 import { AuthContext } from './authContext';
+import { ROUTES } from '../../constants/routes';
 
 const SESSION_KEY = ['session'];
 
@@ -51,7 +52,7 @@ export function AuthProvider({ children }) {
       const { pathname, search } = window.location;
       markUnauthenticated();
       // 已在登录页则不再跳转，避免自我重定向循环（登录失败本身不会触发本分支，见 api.js）
-      if (pathname === '/login') return;
+      if (pathname === ROUTES.LOGIN) return;
       navigate(buildLoginPath(`${pathname}${search}`), { replace: true });
     });
     setPasswordChangeRequiredHandler(() => {
@@ -77,7 +78,7 @@ export function AuthProvider({ children }) {
       // 登出失败也必须让本地进入未登录态：cookie 可能已失效，不能把用户困在界面里
     } finally {
       markUnauthenticated();
-      navigate('/login', { replace: true });
+      navigate(ROUTES.LOGIN, { replace: true });
     }
   }, [markUnauthenticated, navigate]);
 
