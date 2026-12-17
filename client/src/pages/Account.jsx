@@ -12,6 +12,7 @@ import { getApiErrorMessage } from '../services/api.client';
 import { USER_ROLE_LABELS } from '../constants/enums';
 import { colors, radii, fontStack } from '../constants/design-tokens';
 import { Banner, Button, Card, Chip, Field, Input } from '../components/ui';
+import { ROUTES } from '../constants/routes';
 
 function formatDateTime(value) {
   if (!value) return '—';
@@ -96,7 +97,7 @@ export default function Account() {
       setConfirmPassword('');
       if (forced) {
         updateSessionUser({ mustChangePassword: false });
-        navigate('/', { replace: true });
+        navigate(ROUTES.DASHBOARD, { replace: true });
         return;
       }
       updateSessionUser({ mustChangePassword: false });

@@ -58,7 +58,7 @@ export default function AppLayout() {
   const [entityLabel, setEntityLabel] = useState(null);
   // 强制改密期间只放行改密码/登出/查会话，未读徽标轮询会被 403 → 直接停掉，避免噪声请求
   const { count } = useUnreadAlertCount({ enabled: !mustChangePassword });
-  const forcedPasswordChange = mustChangePassword && pathname !== '/account';
+  const forcedPasswordChange = mustChangePassword && pathname !== ROUTES.ACCOUNT;
   const trail = forcedPasswordChange
     ? { title: '需要修改密码', parents: [] }
     : resolveBreadcrumb(pathname, entityLabel);

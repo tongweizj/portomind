@@ -146,7 +146,7 @@ export default function UserMenu() {
 
           <div style={{ height: 1, backgroundColor: colors.border, margin: '4px 6px' }} />
 
-          <button type="button" role="menuitem" style={menuItemStyle} onClick={() => pick('/account')}>
+          <button type="button" role="menuitem" style={menuItemStyle} onClick={() => pick(ROUTES.ACCOUNT)}>
             账户设置
           </button>
 
@@ -161,7 +161,7 @@ export default function UserMenu() {
                 opacity: mustChangePassword ? 0.45 : 1,
                 cursor: mustChangePassword ? 'not-allowed' : 'pointer',
               }}
-              onClick={() => pick('/account/users')}
+              onClick={() => pick(ROUTES.ACCOUNT_USERS)}
             >
               系统设置
             </button>

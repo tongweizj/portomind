@@ -4,6 +4,7 @@
 import { useNavigate } from 'react-router';
 import { colors, fontStack } from '../../constants/design-tokens';
 import { Button } from '../ui';
+import { ROUTES } from '../../constants/routes';
 
 export default function ForcedChangeScreen() {
   const navigate = useNavigate();
@@ -20,7 +21,7 @@ export default function ForcedChangeScreen() {
       <p style={{ marginTop: 8, maxWidth: 460, fontSize: 14, color: colors.textSecondary, lineHeight: 1.7 }}>
         根据安全策略，你的账号需先设置自己的密码。请完成修改，此步骤无可跳过入口。
       </p>
-      <Button variant="primary" className="mt-5" onClick={() => navigate('/account')}>
+      <Button variant="primary" className="mt-5" onClick={() => navigate(ROUTES.ACCOUNT)}>
         前往修改密码
       </Button>
     </div>
