@@ -11,6 +11,7 @@ const net = require('net');
 const path = require('path');
 const { spawn } = require('child_process');
 const { resolveChrome, makeChromeProfile } = require('./lib/chrome.cjs');
+const { VITE_BIN } = require('./lib/vite.cjs');
 
 const CLIENT_DIR = path.resolve(__dirname, '..');
 const FIXTURE_PATH = '/scripts/fixtures/task161-fixture.html';
@@ -85,8 +86,7 @@ async function main() {
   const chrome = resolveChrome();
   const port = await findFreePort();
   const base = `http://127.0.0.1:${port}`;
-  const viteBin = path.join(path.dirname(require.resolve('vite/package.json', { paths: [CLIENT_DIR] })), 'bin/vite.js');
-  const vite = spawn(process.execPath, [viteBin, '--port', String(port), '--strictPort', '--host', '127.0.0.1'], {
+  const vite = spawn(process.execPath, [VITE_BIN, '--port', String(port), '--strictPort', '--host', '127.0.0.1'], {
     cwd: CLIENT_DIR,
     stdio: ['ignore', 'pipe', 'pipe']
   });
