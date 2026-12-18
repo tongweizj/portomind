@@ -24,6 +24,7 @@ const standardCsv = require('./standardCsv');
 const transfers = require('./transfers');
 const { previewImport } = require('./preview');
 const { commitImport } = require('./confirm');
+const { downloadPendingCsv } = require('./pendingCsv');
 
 function describeStandardFormat() {
   return {
@@ -48,5 +49,6 @@ module.exports = {
   buildTemplate: standardCsv.buildTemplate,
   describeStandardFormat,
   previewImport,
-  commitImport
+  commitImport,
+  downloadPendingCsv
 };

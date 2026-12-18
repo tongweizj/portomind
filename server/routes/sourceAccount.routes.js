@@ -19,6 +19,8 @@ router.delete('/:id/transactions/:txId', controller.deleteTransaction);
 // TASK-119：报表导入的完整批次预览 + 确认（JSON 上传文件内容；请求体上限见 app.js）
 router.post('/:id/import/preview', importController.preview);
 router.post('/:id/import/commit', importController.commit);
+// #169：下载待处理流水 CSV（POST 仅因携带文件内容；不写库）
+router.post('/:id/import/pending-csv', importController.downloadPendingCsv);
 // TASK-121：发起证券划转（当前账户转出，两端一起入账）
 router.post('/:id/transfers/preview', controller.previewTransfer);
 router.post('/:id/transfers', controller.createTransfer);

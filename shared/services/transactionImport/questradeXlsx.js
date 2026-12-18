@@ -302,6 +302,8 @@ async function parseQuestradeXlsx(buffer) {
       rowNumber: entry.line,
       rowNumberKind: 'original',
       fields: entry.fields,
+      // 原报表行（小写列名），供「下载待处理 CSV」（#169）导出原始字段
+      raw: entry.raw,
       candidate: candidate || null,
       error: error || null
     };

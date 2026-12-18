@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   commitImport,
   discardStagedTransfer,
+  downloadPendingCsv,
   getImportFormat,
   listStagedTransfers,
   previewImport,
@@ -38,6 +39,11 @@ export function useDiscardStagedTransfer() {
 /** 预览（只读）：服务端重算完整批次 */
 export function useImportPreview(accountId) {
   return useMutation({ mutationFn: payload => previewImport(accountId, payload) });
+}
+
+/** 下载待处理流水 CSV（只读：服务端重算预览并导出错误 / 待核对行） */
+export function usePendingCsvDownload(accountId) {
+  return useMutation({ mutationFn: payload => downloadPendingCsv(accountId, payload) });
 }
 
 /** 确认导入：成功后账户账本（含划转对端账户）、暂存划转与组合 / 家庭汇总都可能变化 */
