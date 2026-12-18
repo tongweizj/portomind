@@ -8,7 +8,7 @@
 // - 预填只放能可靠映射的字段：原报表值经解析器映射得到；失败原因点名的无效值会被清空，并列入 missing_fields。
 // - 默认遮蔽：账号只保留末 4 位（****1234）；描述 / 备注中的完整账号与「受益人」类标签后的姓名被替换。
 // - 文本列（备注、原始描述等）以公式字符开头时加单引号前缀，避免在 Excel 中被当作公式。
-// - 附加列追加在标准列之后；#170 的来源标识列只能追加在 ADDITIONAL_COLUMNS 之后，不得改动已有列的位置。
+// - 附加列追加在标准列之后；来源标识列 source_ref（#170）追加在 missing_fields 之后，不得改动已有列的位置。
 
 const standardCsv = require('./standardCsv');
 const { toCsvLine } = require('./csv');
@@ -20,7 +20,9 @@ const PENDING_DISPOSITIONS = Object.freeze(['error', 'review']);
 const ADDITIONAL_COLUMNS = Object.freeze([
   'original_row', 'original_activity_type', 'original_action', 'original_symbol', 'original_date', 'original_description',
   'original_quantity', 'original_price', 'original_commission', 'original_net_amount', 'original_currency',
-  'failure_code', 'failure_reason', 'missing_fields'
+  'failure_code', 'failure_reason', 'missing_fields',
+  // #170：服务端可验证的来源标识，只能追加在已有列之后
+  'source_ref'
 ]);
 
 const TEXT_COLUMNS = new Set(['notes', 'symbol', 'external_id', 'pair_group', 'original_activity_type', 'original_action',
@@ -113,7 +115,8 @@ function pendingRecordOf(row) {
     original_row: row.rowNumber,
     failure_code: row.code || '',
     failure_reason: row.reason || '',
-    missing_fields: missing.join(',')
+    missing_fields: missing.join(','),
+    source_ref: row.sourceRef || ''
   };
   record.account_number = maskAccount(fields.account_number);
   record.source_row = fields.source_row || String(row.rowNumber);
@@ -148,4 +151,4 @@ async function downloadPendingCsv(accountId, input) {
   return { csv: buildPendingCsv(rows), count: rows.length };
 }
 
-module.exports = { downloadPendingCsv, buildPendingCsv, ADDITIONAL_COLUMNS, PENDING_DISPOSITIONS };
+module.exports = { downloadPendingCsv, buildPendingCsv, pendingRecordOf, ADDITIONAL_COLUMNS, PENDING_DISPOSITIONS };
