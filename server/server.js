@@ -26,13 +26,20 @@ async function startServer() {
   });
 }
 
-if (require.main === module) {
-  startServer().catch(async error => {
-    logger.error('SERVER_START_FAILED', { message: error.message, stack: error.stack });
-    process.exitCode = 1;
-    // 已建立的数据库连接会让进程存活却不监听；断开后由进程管理器感知失败。
+async function reportStartFailure(error) {
+  logger.error('SERVER_START_FAILED', { message: error.message, stack: error.stack });
+  process.exitCode = 1;
+  // 已建立的数据库连接会让进程存活却不监听；断开后由进程管理器感知失败。
+  // 断开本身出错只记录，不得掩盖上面的原始启动失败。
+  try {
     await db.mongoose.disconnect();
-  });
+  } catch (disconnectError) {
+    logger.error('SERVER_START_DISCONNECT_FAILED', { message: disconnectError.message });
+  }
 }
 
-module.exports = { startServer };
+if (require.main === module) {
+  startServer().catch(reportStartFailure);
+}
+
+module.exports = { startServer, reportStartFailure };

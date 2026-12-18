@@ -11,7 +11,7 @@ const os = require('os');
 const net = require('net');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
-const { VITE_BIN } = require('./lib/vite.cjs');
+const { resolveViteBin } = require('./lib/vite.cjs');
 
 const CLIENT_DIR = path.resolve(__dirname, '..');
 const ROOT_DIR = path.resolve(CLIENT_DIR, '..');
@@ -160,7 +160,7 @@ async function browserChecks() {
   const base = `http://127.0.0.1:${port}`;
   const vite = spawn(
     process.execPath,
-    [VITE_BIN, '--port', String(port), '--strictPort', '--host', '127.0.0.1'],
+    [resolveViteBin(), '--port', String(port), '--strictPort', '--host', '127.0.0.1'],
     { cwd: CLIENT_DIR, stdio: ['ignore', 'pipe', 'pipe'] }
   );
   let viteLog = '';

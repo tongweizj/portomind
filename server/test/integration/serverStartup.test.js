@@ -21,3 +21,19 @@ test('端口被占用时 startServer 拒绝，而不是当作启动成功', asyn
 
   await assert.rejects(startServer(), { code: 'EADDRINUSE' });
 });
+
+test('启动失败时断开连接出错，不得掩盖原始 SERVER_START_FAILED', async (t) => {
+  const { reportStartFailure } = require('../../server');
+  const { logger } = require('@portomind/shared/config/logger');
+  const logged = [];
+  t.mock.method(logger, 'error', (event, meta) => { logged.push([event, meta]); });
+  t.mock.method(db.mongoose, 'disconnect', async () => { throw new Error('disconnect boom'); });
+  const previousExitCode = process.exitCode;
+  t.after(() => { process.exitCode = previousExitCode; });
+
+  await assert.doesNotReject(reportStartFailure(new Error('original failure')));
+
+  assert.equal(logged[0][0], 'SERVER_START_FAILED');
+  assert.equal(logged[0][1].message, 'original failure');
+  assert.equal(process.exitCode, 1);
+});

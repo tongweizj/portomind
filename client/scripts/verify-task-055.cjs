@@ -16,7 +16,7 @@ const os = require('os');
 const net = require('net');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
-const { VITE_BIN } = require('./lib/vite.cjs');
+const { resolveViteBin } = require('./lib/vite.cjs');
 
 const CLIENT_DIR = path.resolve(__dirname, '..');
 const ROOT_DIR = path.resolve(CLIENT_DIR, '..');
@@ -192,7 +192,8 @@ async function waitForFixture(cdp) {
 async function browserChecks() {
   const port = await findFreePort();
   const base = `http://127.0.0.1:${port}`;
-  if (!fs.existsSync(VITE_BIN)) throw new Error(`vite not found: ${VITE_BIN}`);
+  const VITE_BIN = resolveViteBin();
+  if (!VITE_BIN || !fs.existsSync(VITE_BIN)) throw new Error('vite not found: 请先在仓库根执行 npm ci');
   if (!fs.existsSync(CHROME)) throw new Error(`Chrome not found: ${CHROME}`);
 
   const vite = spawn(process.execPath, [VITE_BIN, '--port', String(port), '--strictPort', '--host', '127.0.0.1'], {

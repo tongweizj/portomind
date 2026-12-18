@@ -175,7 +175,7 @@ These are the things that make the codebase maintainable as a long-lived persona
 
 ## 🚀 Quick start
 
-Requires **Node.js 24**, **npm**, and **MongoDB**.
+Requires **Node.js 24** (minimum supported: 22.22.0, enforced by the root `engines` field), **npm**, and **MongoDB**.
 
 ```bash
 cp server/.env.example server/.env
