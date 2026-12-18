@@ -31,6 +31,7 @@ import {
   useImportCommit,
   useImportFormat,
   useImportPreview,
+  usePendingCsvDownload,
 } from '../../hooks/useTransactionImport';
 import ImportMatchResolution from './ImportMatchResolution';
 import ImportInstrumentIssues from './ImportInstrumentIssues';
@@ -193,6 +194,7 @@ function AccountImport({ account }) {
   const revisionRef = useRef(0);
   const previewSeqRef = useRef(0);
   const commitMutation = useImportCommit(account.id);
+  const pendingCsvMutation = usePendingCsvDownload(account.id);
 
   // #111：接收添加页的保存通知；只更新展示，是否匹配以重新预览时服务端判定为准
   useEffect(() => subscribeInstrumentSaved(importRunId, (message) => {
@@ -284,6 +286,16 @@ function AccountImport({ account }) {
       showError(err, '预览失败', err.code === 'SOURCE_ACCOUNT_MISMATCH' ? '' : `。原文件、设置和已选匹配均已保留，可点击「${preview ? '重新预览' : '生成预览'}」重试。`);
     } finally {
       if (seq === previewSeqRef.current) setLoading(false);
+    }
+  };
+
+  // #169：下载待处理 CSV。数据行由服务端按当前输入重算；文件在 Excel 中补填后可经标准 CSV 入口预览
+  const handleDownloadPending = async () => {
+    setError(null);
+    try {
+      saveText('portomind-pending-transactions.csv', await pendingCsvMutation.mutateAsync(buildPayload()));
+    } catch (err) {
+      showError(err, '下载待处理 CSV 失败');
     }
   };
 
@@ -782,6 +794,13 @@ function AccountImport({ account }) {
           <Card bodyClassName="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className={PANEL_TITLE}>流水明细</h3>
+              {pendingCount > 0 && (
+                <Button size="sm" onClick={handleDownloadPending}
+                  disabled={loading || stale || pendingCsvMutation.isPending}
+                  title={stale ? '输入已变化，请先重新预览' : '导出全部错误与待核对行，在表格中补填后用标准 CSV 导入'}>
+                  {pendingCsvMutation.isPending ? '正在生成…' : `下载待处理 CSV（${pendingCount} 行）`}
+                </Button>
+              )}
               <Segmented role="group" label="流水明细筛选" value={rowFilter} onChange={setRowFilter}
                 items={[
                   { key: 'all', label: `全部 ${preview.rows.length} 行` },
