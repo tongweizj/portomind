@@ -199,6 +199,8 @@ async function computePreview(requestedAccountId, input) {
     identity: [account.broker, account.accountKeyHash],
     accountCheck: accountCheck.status,
     format,
+    // partial 决定哪些阻塞放行：预览与确认不一致须作为输入变化（409）而不是晚到的 IMPORT_BLOCKED（422）
+    partial,
     rows: rows.map(row => [row.rowKey, row.disposition, row.code || null, row.rawHash || null, row.candidate?.notes || null, row.targetId || null, row.orderRank ?? null, row.pair?.groupId || null,
       row.transfer ? [row.pairKey || null, row.transfer.partner?.id || null, row.transfer.carryCost ?? null, row.transfer.fxRate ?? null] : null]),
     counterpartAccountIds: transferPlan.counterpartAccountIds
