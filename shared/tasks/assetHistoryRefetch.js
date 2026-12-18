@@ -25,7 +25,9 @@ const TRANSIENT_DB_ERRORS = new Set([
   'MongoNetworkError', 'MongoNetworkTimeoutError', 'MongoServerSelectionError',
   'MongooseServerSelectionError', 'MongoNotConnectedError', 'MongoPoolClearedError'
 ]);
-const isTransientDbError = error => TRANSIENT_DB_ERRORS.has(error.name) ||
+// 驱动 7：写入已被对端关闭的连接时抛出未包装的套接字错误；行情源错误带 category，不在此列。
+const isDroppedSocket = error => !error.category && ['EPIPE', 'ECONNRESET'].includes(error.code);
+const isTransientDbError = error => TRANSIENT_DB_ERRORS.has(error.name) || isDroppedSocket(error) ||
   Boolean(error.hasErrorLabel?.('RetryableWriteError')) || /buffering timed out/.test(error.message);
 
 // 先领排队任务，再领租约过期的任务：反复中断的任务不会一直排在其他资产之前。
@@ -37,7 +39,7 @@ async function claimNext({ owner, at, leaseMs }) {
       $inc: { claimCount: 1, ...inc },
       $unset: { error: 1 }
     },
-    { new: true, sort: { nextAttemptAt: 1, _id: 1 } }
+    { returnDocument: 'after', sort: { nextAttemptAt: 1, _id: 1 } }
   ).lean();
   return await claim({ status: 'QUEUED', nextAttemptAt: { $lte: at } })
     || claim({ status: 'RUNNING', leaseExpiresAt: { $lt: at } }, { interruptions: 1 });

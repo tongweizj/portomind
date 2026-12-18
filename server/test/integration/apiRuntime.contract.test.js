@@ -82,3 +82,11 @@ test('未知路由返回统一 404 结构', async () => {
     assert.equal(result.body.message, 'API route not found');
   }
 });
+
+// #163：Mongoose 9（bson 7）起，12 个字符的字符串不再被当作 ObjectId
+test('12 个字符的 id 按无效 id 返回 400，不进入数据库查询', async () => {
+  for (const path of ['/api/assets/aaaaaaaaaaaa', '/api/portfolios/aaaaaaaaaaaa']) {
+    const result = await call('GET', path);
+    assert.equal(result.status, 400, `${path}: ${JSON.stringify(result.body)}`);
+  }
+});

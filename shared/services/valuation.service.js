@@ -56,7 +56,7 @@ async function upsertValuation({ indexCode, indexName = '', metric, value, perce
         note: note || ''
       }
     },
-    { new: true, upsert: true, runValidators: true }
+    { returnDocument: 'after', upsert: true, runValidators: true }
   );
   logger.info('VALUATION_UPSERTED', {
     indexCode: normalizedCode, metric, percentile: pct, date: dayStart.toISOString().slice(0, 10)

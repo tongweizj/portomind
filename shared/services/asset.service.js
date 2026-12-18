@@ -175,7 +175,7 @@ async function updateAsset(id, input) {
   let updated;
   try {
     updated = await Asset.findByIdAndUpdate(id, data, {
-      new: true,
+      returnDocument: 'after',
       runValidators: true,
       context: 'query'
     });

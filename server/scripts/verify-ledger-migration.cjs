@@ -33,7 +33,7 @@ async function child(role) {
     await mongoose.connect(uri);
     const User = require('@portomind/shared/models/user');
     const { createSession, SESSION_COOKIE_NAME } = require('@portomind/shared/services/session.service');
-    const user = await User.findOneAndUpdate({ username: 'synthetic' }, { $set: { passwordHash: 'x', role: 'admin' } }, { upsert: true, new: true });
+    const user = await User.findOneAndUpdate({ username: 'synthetic' }, { $set: { passwordHash: 'x', role: 'admin' } }, { upsert: true, returnDocument: 'after' });
     const cookie = `${SESSION_COOKIE_NAME}=${await createSession({ userId: user._id })}`;
     const server = app.listen(0, '127.0.0.1', () => process.send({ port: server.address().port, cookie }));
     process.on('message', async (message) => {
