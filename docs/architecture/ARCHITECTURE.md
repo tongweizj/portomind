@@ -40,9 +40,9 @@
 
 | 层 | 技术 | 要点 |
 |---|---|---|
-| **前端** `client/` | React 19、Vite 6、React Router 7、TanStack Query 5、axios、Recharts、Tailwind CSS 4、lucide-react | SPA，构建产物 `client/dist/`；**`server` 不托管静态文件**，生产由 Nginx 分发 |
-| **共享内核** `shared/` | Node.js（CommonJS）、Mongoose 6、axios、dayjs、winston + winston-daily-rotate-file | 无进程、无入口服务；被两个后端进程共同 require |
-| **API 服务** `server/` | Node.js、Express 4、body-parser、cors、express-async-handler、uuid、dotenv | 不注册任何 cron |
+| **前端** `client/` | React 19、Vite 8、React Router 8、TanStack Query 5、axios、Recharts、Tailwind CSS 4、lucide-react | SPA，构建产物 `client/dist/`；**`server` 不托管静态文件**，生产由 Nginx 分发 |
+| **共享内核** `shared/` | Node.js（CommonJS）、Mongoose 9、axios、dayjs、winston + winston-daily-rotate-file | 无进程、无入口服务；被两个后端进程共同 require |
+| **API 服务** `server/` | Node.js、Express 5、body-parser、cors、express-async-handler、uuid、dotenv | 不注册任何 cron |
 | **调度 Worker** `cron-worker/` | Node.js（CommonJS）、node-cron 4、p-limit、minimist、dotenv | 纯 Node，无 Web 框架，不监听端口 |
 | **包管理** | npm workspaces | 四个 workspace：`shared` / `server` / `cron-worker` / `client` |
 | **测试** | Node.js 内置 `node --test` | `server/test/` = HTTP 集成测试；`cron-worker/test/` = 单元与调度测试 |
@@ -180,7 +180,7 @@ cron-worker/index.js
 | 项 | 现状 |
 |---|---|
 | 数据库 | MongoDB 单库；`server` 与 `cron-worker` 指向同一实例、同一库名 |
-| 访问层 | Mongoose 6，模型定义全部在 `shared/models/`（唯一），`server` 与 `cron-worker` 共用同一份 |
+| 访问层 | Mongoose 9（MongoDB 服务端最低 4.4，由驱动决定），模型定义全部在 `shared/models/`（唯一），`server` 与 `cron-worker` 共用同一份 |
 | 索引 | 写在 model 定义的 `index` / `unique` 选项里，连接时由 Mongoose 自动创建（未显式配置 `autoIndex`） |
 | 迁移机制 | **没有独立迁移框架，也没有 migrations 目录**。schema 变更 = 改 model + 依赖自动索引；历史数据修复靠 `scripts/` 下的一次性脚本 |
 | 事务 | **未使用**。全仓无 `startSession` / `withTransaction`，跨集合写入靠服务层顺序与幂等键保证，**不是原子操作** |

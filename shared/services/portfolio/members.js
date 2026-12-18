@@ -47,7 +47,7 @@ async function assignAccount(portfolioId, accountId, { fromPortfolioId } = {}) {
   await requireAccount(accountId);
 
   const moved = await SourceAccount.findOneAndUpdate(
-    { _id: accountId, portfolioId: fromPortfolioId }, { $set: { portfolioId } }, { new: true }
+    { _id: accountId, portfolioId: fromPortfolioId }, { $set: { portfolioId } }, { returnDocument: 'after' }
   ).lean();
   if (!moved && !sameId((await requireAccount(accountId)).portfolioId, portfolioId)) throw await membershipChanged(accountId);
 
@@ -64,7 +64,7 @@ async function removeAccount(portfolioId, accountId) {
   assertPortfolioId(portfolioId);
   await requireAccount(accountId);
   const removed = await SourceAccount.findOneAndUpdate(
-    { _id: accountId, portfolioId }, { $set: { portfolioId: null } }, { new: true }
+    { _id: accountId, portfolioId }, { $set: { portfolioId: null } }, { returnDocument: 'after' }
   ).lean();
   if (!removed && (await requireAccount(accountId)).portfolioId) throw await membershipChanged(accountId);
   return getBrokerageAccount(accountId);

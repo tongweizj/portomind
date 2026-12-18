@@ -219,14 +219,15 @@ export default function RebalanceSuggester() {
         </div>
         <Card>
           <ResponsiveContainer width="100%" height={260}>
-            <PieChart>
-              <Pie data={chartCurrent} dataKey="value" nameKey="name" innerRadius={35} outerRadius={55}>
+            <PieChart accessibilityLayer={false}>
+              <Pie data={chartCurrent} legendType="circle" dataKey="value" nameKey="name" innerRadius={35} outerRadius={55}>
                 {chartCurrent.map(item => <Cell key={item.name} />)}
               </Pie>
-              <Pie data={chartPost} dataKey="value" nameKey="name" innerRadius={65} outerRadius={85}>
+              <Pie data={chartPost} legendType="circle" dataKey="value" nameKey="name" innerRadius={65} outerRadius={85}>
                 {chartPost.map(item => <Cell key={item.name} />)}
               </Pie>
-              <Tooltip /><Legend />
+              {/* recharts 3 的 tooltip 条目默认沿用系列色，浅色底上不可读；显式固定为黑色（无对应主题 token） */}
+              <Tooltip itemStyle={{ color: '#000' }} /><Legend itemSorter={null} />
             </PieChart>
           </ResponsiveContainer>
         </Card>

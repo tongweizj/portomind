@@ -21,7 +21,7 @@ function assertRecordId(recordId) {
 /** 条件更新单条记录的状态；条件不满足时由 reject(record) 说明原因。 */
 async function transition(recordId, filter, $set, reject) {
   assertRecordId(recordId);
-  const updated = await RebalanceRecord.findOneAndUpdate({ _id: recordId, ...filter }, { $set }, { new: true }).lean();
+  const updated = await RebalanceRecord.findOneAndUpdate({ _id: recordId, ...filter }, { $set }, { returnDocument: 'after' }).lean();
   if (updated) return updated;
   const record = await RebalanceRecord.findById(recordId).lean();
   if (!record) throw businessError(404, 'REBALANCE_RECORD_NOT_FOUND', '再平衡记录不存在');

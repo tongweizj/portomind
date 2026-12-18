@@ -324,3 +324,23 @@ test('写库时的瞬时数据库错误按可重试处理，分段不立即失�
   });
   assert.deepEqual([done.status, done.failedRanges], ['SUCCEEDED', []]);
 });
+
+// 驱动 7 在连接池里的套接字已被对端关闭时，写入抛出未包装的套接字错误（没有 Mongo* 名称）
+for (const code of ['EPIPE', 'ECONNRESET']) {
+  test(`写库时驱动抛出裸 ${code} 按可重试处理`, { skip }, async () => {
+    await submit();
+    const { saveHistory } = require('@portomind/shared/services/priceStorage.service');
+    let writes = 0;
+    const done = await runNextHistoryRefetch({
+      fetchHistory: fakeSource().fetchHistory,
+      saveHistory: (...args) => {
+        writes += 1;
+        if (writes === 1) throw Object.assign(new Error('This socket has been ended by the other party'), { code });
+        return saveHistory(...args);
+      },
+      now: () => NOW,
+      sleep: async () => {}
+    });
+    assert.deepEqual([done.status, done.failedRanges], ['SUCCEEDED', []]);
+  });
+}

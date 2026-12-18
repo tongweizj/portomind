@@ -112,7 +112,7 @@ function requireFullRefetch(job, plan, requester, now) {
     ? { ...plan, ...requester, partial: false, nextAttemptAt: now }
     : { pendingFull: { ...plan, ...requester } };
   return HistoryRefetchJob.findOneAndUpdate(
-    { _id: job._id, status: job.status }, { $set: set }, { new: true }
+    { _id: job._id, status: job.status }, { $set: set }, { returnDocument: 'after' }
   ).lean();
 }
 

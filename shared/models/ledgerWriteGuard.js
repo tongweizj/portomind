@@ -1,6 +1,6 @@
 // 写入边界的应用侧闸门（TASK-123）。受保护的模型挂上本插件后，任何入口（API、导入、cron、脚本）经模型写库之前
 // 都先核对边界，不依赖逐路由、逐任务拦截。读不到边界状态即拒绝写入。
-// Mongoose 6 的 bulkWrite 与原生驱动写入没有中间件：受保护集合不要使用它们
+// 本插件不挂 bulkWrite，原生驱动写入也没有中间件：受保护集合不要使用它们
 // （冻结期间的新增与修改仍有数据库级校验器兜底，见 services/ledgerMigration/boundary.js）。
 
 const LedgerWriteBoundary = require('./ledgerWriteBoundary');

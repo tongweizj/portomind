@@ -33,7 +33,7 @@ async function updateRebalanceSettings(portfolioId, cfg) {
   const updated = await Portfolio.findByIdAndUpdate(
     portfolioId,
     { $set: updates },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   ).lean();
 
   if (!updated) throw new Error(`Portfolio ${portfolioId} not found`);

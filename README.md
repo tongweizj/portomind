@@ -98,9 +98,9 @@ Features are organized into 7 product lines, evaluated against three value pilla
 
 | Layer | Technology |
 |---|---|
-| **Frontend** | React 19 · Vite 6 · React Router 7 · TanStack Query 5 · Recharts · Tailwind CSS 4 · lucide-react |
-| **Shared kernel** | Node.js (CommonJS) · Mongoose 6 · axios · dayjs · winston (+ daily-rotate-file) |
-| **API** | Node.js · Express 4 · cors · express-async-handler · uuid · dotenv |
+| **Frontend** | React 19 · Vite 8 · React Router 8 · TanStack Query 5 · Recharts · Tailwind CSS 4 · lucide-react |
+| **Shared kernel** | Node.js (CommonJS) · Mongoose 9 · axios · dayjs · winston (+ daily-rotate-file) |
+| **API** | Node.js · Express 5 · cors · express-async-handler · uuid · dotenv |
 | **Scheduler** | Node.js (CommonJS) · node-cron 4 · p-limit · minimist · dotenv |
 | **Persistence** | MongoDB (single instance; shared by API + worker; Mongoose ODM) |
 | **Packaging** | npm workspaces (4 packages: `shared` / `server` / `cron-worker` / `client`) |
@@ -175,7 +175,7 @@ These are the things that make the codebase maintainable as a long-lived persona
 
 ## 🚀 Quick start
 
-Requires **Node.js 24**, **npm**, and **MongoDB**.
+Requires **Node.js 24** (minimum supported: 22.22.0, enforced by the root `engines` field), **npm**, and **MongoDB**.
 
 ```bash
 cp server/.env.example server/.env

@@ -103,7 +103,7 @@ function updateRow(row, changes, correction) {
     price: row.price,
     source: row.source ?? { $exists: false },
     locked: row.locked ? true : { $ne: true }
-  }, { $set: changes, ...(correction ? { $push: { corrections: correction } } : {}) }, { new: true, runValidators: true });
+  }, { $set: changes, ...(correction ? { $push: { corrections: correction } } : {}) }, { returnDocument: 'after', runValidators: true });
 }
 
 async function recordDifference(current, data, businessDay, reason) {

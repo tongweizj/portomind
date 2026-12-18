@@ -134,7 +134,7 @@ export default function History() {
           {/* Chart */}
           <Card className="w-full" bodyClassName="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={chartData}>
+              <LineChart data={chartData} accessibilityLayer={false}>
                 <XAxis dataKey="date" tick={{ fontSize: 12 }} />
                 <YAxis tick={{ fontSize: 12 }} />
                 <Tooltip />
