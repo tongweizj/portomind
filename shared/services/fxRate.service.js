@@ -59,7 +59,7 @@ async function upsertQuote({
     return await FxRate.findOneAndUpdate(
       { currency: normalized, date: dayStartOf(date), source },
       { $set: set },
-      { new: true, upsert: true, runValidators: true }
+      { returnDocument: 'after', upsert: true, runValidators: true }
     );
   } catch (error) {
     if (isLegacyUniqueIndexError(error)) {

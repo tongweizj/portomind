@@ -164,7 +164,7 @@ async function updatePrice(id, data, { operator } = {}) {
     updatedAt: new Date(),
     ...(operator ? { updatedBy: { id: operator.id, username: operator.username } } : {})
   };
-  const options = { new: true, runValidators: true, context: 'query' };
+  const options = { returnDocument: 'after', runValidators: true, context: 'query' };
   const closeDifferences = async (saved) => {
     if (saved?.timestamp) {
       await closePendingDifferences(saved.symbol, priceBusinessDay(saved.timestamp, saved.market), operator);

@@ -11,7 +11,7 @@
     "dayjs": "^1.11.23",
     "exceljs": "^4.4.0",
     "jszip": "^3.10.2",
-    "mongoose": "^6.13.11",
+    "mongoose": "^9.13.6",
     "p-limit": "^7.3.3",
     "winston": "^3.19.0",
     "winston-daily-rotate-file": "^5.0.0"

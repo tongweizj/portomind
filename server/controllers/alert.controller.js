@@ -184,7 +184,7 @@ exports.updateRule = async (req, res, next) => {
     const updated = await AlertRule.findByIdAndUpdate(
       req.params.id,
       sanitizeRuleInput(req.body),
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
     if (!updated) return failure(req, res, 404, 'Alert rule not found');
     return success(res, updated);
@@ -257,7 +257,7 @@ exports.markEventRead = async (req, res, next) => {
     const updated = await AlertEvent.findByIdAndUpdate(
       req.params.id,
       { $set: { status } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!updated) return failure(req, res, 404, 'Alert event not found');
     return success(res, updated);

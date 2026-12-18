@@ -259,7 +259,7 @@ async function updateAccountTransaction(accountId, id, input) {
       const next = normalizeCashInput(input, existing);
       await lock.confirm();
       const updated = await Transaction.findOneAndUpdate(
-        { _id: id, sourceAccountId: account._id }, { $set: next }, { new: true, runValidators: true, context: 'query' }
+        { _id: id, sourceAccountId: account._id }, { $set: next }, { returnDocument: 'after', runValidators: true, context: 'query' }
       ).lean();
       if (!updated) throw transactionNotFound();
       return updated;
@@ -279,7 +279,7 @@ async function updateAccountTransaction(accountId, id, input) {
     const update = { $set: { ...next, ...set } };
     if (unset.length) update.$unset = Object.fromEntries(unset.map(field => [field, '']));
     const updated = await Transaction.findOneAndUpdate(
-      { _id: id, sourceAccountId: account._id }, update, { new: true, runValidators: true, context: 'query' }
+      { _id: id, sourceAccountId: account._id }, update, { returnDocument: 'after', runValidators: true, context: 'query' }
     ).lean();
     if (!updated) throw transactionNotFound();
     return updated;

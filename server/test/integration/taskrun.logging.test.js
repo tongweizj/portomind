@@ -169,3 +169,25 @@ test('AC2 normalizeCounts 只保留 4 个计数 + 显式 result，顶层裸字�
   assert.equal(normalized.ok, undefined);
   assert.equal(normalized.gap, undefined);
 });
+
+test('exclusiveRunKey 遇到过期的运行记录时能回收并重新开始（经真实的 Mongoose 更新路径）', async (t) => {
+  let creates = 0;
+  t.mock.method(TaskRun, 'init', async () => {});
+  t.mock.method(TaskRun, 'create', async () => {
+    creates += 1;
+    if (creates === 1) throw Object.assign(new Error('duplicate key'), { code: 11000 });
+    return { _id: '64b0000000000000000000f1' };
+  });
+  // 只拦驱动层：Mongoose 对更新内容的检查照常执行
+  const updates = [];
+  t.mock.method(TaskRun.collection, 'updateOne', async (filter, update) => {
+    updates.push(update);
+    return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
+  });
+  t.mock.method(TaskRun, 'updateOne', TaskRun.updateOne);
+
+  const run = await runTrackedTask({ taskName: 'sample-expired', trigger: 'MANUAL', runKey: 'manual:next',
+    exclusiveRunKey: { key: 'manual:active', staleAfterMs: 60000 }, execute: async () => ({ totalCount: 0 }) });
+  assert.equal(run.status, 'SUCCEEDED');
+  assert.equal(updates[0][0].$set.status, 'FAILED');
+});

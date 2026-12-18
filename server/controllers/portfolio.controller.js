@@ -73,7 +73,7 @@ exports.updatePortfolio = async (req, res, next) => {
       ? req.body
       : { ...req.body, targets: normalizeTargets(req.body.targets) };
     const updated = await Portfolio.findByIdAndUpdate(req.params.id, body, {
-      new: true,
+      returnDocument: 'after',
       runValidators: true
     });
     if (!updated) return failure(req, res, 404, 'Portfolio not found');

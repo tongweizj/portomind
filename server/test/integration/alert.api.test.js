@@ -232,3 +232,14 @@ test('POST /api/alerts/evaluate 返回跑批统计', async (t) => {
   assert.equal(result.status, 200);
   assert.deepEqual(result.body.data, { evaluated: 3, created: 2, archived: 0, failed: 0 });
 });
+
+test('POST /api/alerts/rules：非 signal 规则不带 direction 可以创建（direction 存为 null）', async (t) => {
+  // 只拦落库：模型校验照常执行
+  t.mock.method(AlertRule.collection, 'insertOne', async () => ({ acknowledged: true }));
+  const result = await request('/api/alerts/rules', {
+    method: 'POST',
+    body: { name: '价格上穿', scope: 'asset', symbol: 'VOO.US', ruleType: 'price_above', params: { threshold: 100 } }
+  });
+  assert.equal(result.status, 201, result.body.error?.message);
+  assert.equal(result.body.data.direction, null);
+});
