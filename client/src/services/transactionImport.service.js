@@ -17,6 +17,27 @@ export const previewImport = async (accountId, payload) =>
 export const commitImport = async (accountId, payload) =>
   (await api.post(`/source-accounts/${accountId}/import/commit`, payload, { timeout: IMPORT_TIMEOUT_MS })).data;
 
+// #169：下载待处理流水 CSV。入参与预览相同；服务端重算预览并导出全部错误 / 待核对行。
+// 以文本接收，失败时错误体也是文本，需解析出 message / code 才能给用户明确提示（如 NO_PENDING_ROWS）。
+export async function downloadPendingCsv(accountId, payload) {
+  try {
+    const text = await api.post(`/source-accounts/${accountId}/import/pending-csv`, payload, {
+      responseType: 'text',
+      timeout: IMPORT_TIMEOUT_MS,
+    });
+    return typeof text === 'string' ? text : String(text ?? '');
+  } catch (error) {
+    const raw = error.response?.data;
+    try {
+      const body = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (body?.message) error.apiMessage = body.message;
+      if (body?.code) error.code = body.code;
+      if (body?.traceId) error.traceId = body.traceId;
+    } catch { /* 非 JSON 错误体：保留默认文案 */ }
+    throw error;
+  }
+}
+
 export const getImportFormat = async () => (await api.get('/transactions/import/format')).data;
 
 // TASK-099：暂存待核对的证券划转一端（先到的一端）；放弃后需重新提供该端报表行
