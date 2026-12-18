@@ -288,14 +288,7 @@ async function parseQuestradeXlsx(buffer) {
     } else {
       ({ candidate, error } = standardCsv.normalizeRow(entry.fields));
     }
-    if (candidate) {
-      candidate.marketCandidates = MARKET_CANDIDATES;
-      // Questrade 的 Currency 是该行证券的交易币种：裸代码按此在 US / CA 资产中消歧
-      candidate.listingCurrency = String(entry.raw.currency || '').toUpperCase() || null;
-      const symbol = bareSymbol(entry.raw.symbol);
-      if (symbol && INTERNAL_CODE.test(symbol)) candidate.symbolMapRequired = 'INTERNAL_CODE';
-      if (entry.symbolMapRequired) candidate.symbolMapRequired = entry.symbolMapRequired;
-    }
+    if (candidate) decorateCandidate(candidate, entry.raw, entry.symbolMapRequired);
     return {
       rowKey: `R${entry.line}`,
       fileLine: entry.line,
@@ -304,6 +297,7 @@ async function parseQuestradeXlsx(buffer) {
       fields: entry.fields,
       // 原报表行（小写列名），供「下载待处理 CSV」（#169）导出原始字段
       raw: entry.raw,
+      symbolMapRequired: entry.symbolMapRequired || null,
       candidate: candidate || null,
       error: error || null
     };
@@ -313,4 +307,15 @@ async function parseQuestradeXlsx(buffer) {
   return { headers, mapping: {}, rows, missingColumns };
 }
 
-module.exports = { parseQuestradeXlsx, normalizePackage, REQUIRED_HEADERS };
+/** Questrade 专有的候选行补充信息；#170 修正后的行经标准解析后同样需要。 */
+function decorateCandidate(candidate, raw, symbolMapRequired) {
+  candidate.marketCandidates = MARKET_CANDIDATES;
+  // Questrade 的 Currency 是该行证券的交易币种：裸代码按此在 US / CA 资产中消歧
+  candidate.listingCurrency = String(raw.currency || '').toUpperCase() || null;
+  const symbol = bareSymbol(raw.symbol);
+  if (symbol && INTERNAL_CODE.test(symbol)) candidate.symbolMapRequired = 'INTERNAL_CODE';
+  if (symbolMapRequired) candidate.symbolMapRequired = symbolMapRequired;
+  return candidate;
+}
+
+module.exports = { parseQuestradeXlsx, decorateCandidate, normalizePackage, REQUIRED_HEADERS };

@@ -32,7 +32,8 @@ function importedFields(preview, row, { sourceAccountId, importBatchId }) {
       rowNumberKind: row.rowNumberKind,
       externalId: c.externalId,
       importBatchId,
-      rawHash: row.rawHash
+      rawHash: row.rawHash,
+      sourceRef: row.sourceRef || undefined
     },
     dateKind: c.dateKind,
     timeZone: c.timeZone || undefined,
