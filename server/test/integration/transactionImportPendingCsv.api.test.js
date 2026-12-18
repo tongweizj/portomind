@@ -149,7 +149,7 @@ test('AC-02：标准表头与顺序在前、附加列在后；中文、逗号、
   assert.deepEqual(header.cells.slice(standard.length), [
     'original_row', 'original_activity_type', 'original_action', 'original_symbol', 'original_date', 'original_description',
     'original_quantity', 'original_price', 'original_commission', 'original_net_amount', 'original_currency',
-    'failure_code', 'failure_reason', 'missing_fields'
+    'failure_code', 'failure_reason', 'missing_fields', 'source_ref'
   ]);
 
   const byRow = Object.fromEntries(tableOf(text).map(row => [row.original_row, row]));

@@ -96,6 +96,12 @@ function validateInput(input) {
     throw businessError(400, 'INVALID_RESOLUTIONS', 'resolutions must be an object keyed by rowKey');
   }
   validateSymbolMap(input.symbolMap);
+  if (input.partial !== undefined && typeof input.partial !== 'boolean') {
+    throw businessError(400, 'INVALID_PARTIAL', 'partial must be a boolean');
+  }
+  if (input.corrections !== undefined && (typeof input.corrections !== 'object' || input.corrections === null || Array.isArray(input.corrections))) {
+    throw businessError(400, 'INVALID_CORRECTION_FILE', 'corrections must be a file object');
+  }
   // TASK-096：页面确认的时区只允许北京 / 多伦多（报表自带 time_zone 列不受此限制）
   if (input.timeZone !== undefined && input.timeZone !== null && input.timeZone !== '' &&
       !IMPORT_TIME_ZONE_CHOICES.includes(input.timeZone)) {
