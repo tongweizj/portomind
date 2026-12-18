@@ -346,3 +346,72 @@ test('AC-05：换汇成对流水只修一端时不单独入账，两端都修好
   assert.equal(world.transactions.length, 2);
   assert.equal(new Set(world.transactions.map(tx => tx.pairGroupId)).size, 1);
 });
+
+// ---- code-review 修复（#168）----
+
+test('review#1：来源标识不依赖描述里的完整账号与受益人姓名（只依赖遮蔽后的文本）', () => {
+  const { sourceRefOf } = require('@portomind/shared/services/transactionImport/corrections');
+  const rowWith = (accountNo, name) => ({
+    rowKey: 'r2',
+    raw: { 'account #': accountNo, description: `NOTE ACCT ${accountNo} BENEFICIARY: ${name}`, 'net amount': '-5.00' }
+  });
+  // 末 4 位相同、账号与姓名不同：遮蔽后的 CSV 内容一致，来源标识必须一致
+  assert.equal(sourceRefOf(ACCOUNT, 'questrade', rowWith('11110001', 'PERSON A')), sourceRefOf(ACCOUNT, 'questrade', rowWith('22220001', 'PERSON B')));
+  // 其他可见内容不同则不同
+  const other = rowWith('11110001', 'PERSON A');
+  other.raw['net amount'] = '-6.00';
+  assert.notEqual(sourceRefOf(ACCOUNT, 'questrade', other), sourceRefOf(ACCOUNT, 'questrade', rowWith('11110001', 'PERSON A')));
+});
+
+test('review#2：partial 下待处理的买入在前、已通过的卖出在后，卖出保持待处理', async (t) => {
+  freshWorld(t);
+  const input = body(await xlsx([
+    qtRow({ Commission: '0.50', Description: 'POSITIVE COMMISSION' }),
+    qtRow({ 'Transaction Date': '2026-03-05 12:00:00 AM', Action: 'Sell', Quantity: '-3.00000', Price: '20.00000000', 'Gross Amount': '60.00', 'Net Amount': '60.00', Description: 'SELL OK' }),
+    qtRow({ 'Activity Type': 'Fees and rebates', Action: 'FCH', Symbol: '', ...ZERO, 'Net Amount': '-4.95', Description: 'FEE' })
+  ]));
+  const preview = await previewOf(ACCOUNT, { ...input, partial: true });
+  assert.equal(rowOf(preview, 2).disposition, 'error');
+  assert.equal(rowOf(preview, 3).disposition, 'error');
+  assert.equal(rowOf(preview, 3).code, 'INSUFFICIENT_POSITION');
+  assert.equal(rowOf(preview, 4).disposition, 'add');
+  assert.equal(preview.writeCount, 1);
+});
+
+test('review#4：Excel 改写日期与数字格式的单元格视为未改动', async (t) => {
+  freshWorld(t);
+  const input = body(await reportContent());
+  const csv = await pendingCsvOf(ACCOUNT, input);
+  const edited = editCsv(csv, { 4: { trade_date: '3/2/2026', quantity: '10.0', unit_price: '20.000', cash_amount: '-200.0' } });
+  const preview = await previewOf(ACCOUNT, { ...input, partial: true, corrections: correction(edited) });
+  assert.equal(rowOf(preview, 4).correction.status, 'unchanged');
+  assert.equal(preview.corrections.applied, 0);
+});
+
+test('review#5：重复来源标识的汇总计数等于记录总数；base64 带 BOM 的文件首列仍被识别', async (t) => {
+  freshWorld(t);
+  const input = body(await reportContent());
+  const csv = await pendingCsvOf(ACCOUNT, input);
+  const [header, ...records] = parseCsv(csv);
+  const refAt = header.cells.indexOf('source_ref');
+  const rowAt = header.cells.indexOf('original_row');
+  const refOfRow = n => records.find(record => record.cells[rowAt] === String(n)).cells[refAt];
+  const cells = records.map(record => [...record.cells]);
+  cells.find(c => c[rowAt] === '5')[refAt] = refOfRow(4);
+  const text = `\uFEFF${[toCsvLine(header.cells), ...cells.map(toCsvLine)].join('\r\n')}\r\n`;
+  const preview = await previewOf(ACCOUNT, {
+    ...input, partial: true, corrections: { name: 'c.csv', encoding: 'base64', content: Buffer.from(text, 'utf8').toString('base64') }
+  });
+  const report = preview.corrections;
+  assert.equal(report.rejected, 2);
+  assert.equal(report.applied + report.unchanged + report.alreadyImported + report.rejected + report.unmatched.length, report.total);
+});
+
+test('review#6：预览与确认的 partial 不一致得到 409 PREVIEW_STALE', async (t) => {
+  freshWorld(t);
+  const input = body(await reportContent());
+  const preview = await previewOf(ACCOUNT, { ...input, partial: true });
+  const response = await post(importPath(ACCOUNT, 'commit'), commitBody(ACCOUNT, { ...input, partial: false }, preview));
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, 'PREVIEW_STALE');
+});

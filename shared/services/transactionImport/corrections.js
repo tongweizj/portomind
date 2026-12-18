@@ -4,7 +4,7 @@
 // 约定：
 // - 对应关系只认来源标识 source_ref = sha256(账户, 格式, 行键, 原始行内容)；CSV 里的 original_row 仅供阅读，不参与定位。
 //   上传时用同一份原报表重算每一行的来源标识再比对，因此换账户、换报表或被篡改的标识都找不到对应行。
-//   来源标识不含完整账号（原始行内容里的账号不计入摘要），避免下载文件中的哈希成为账号的穷举凭据。
+//   来源标识不含完整账号与受益人姓名（账号列剔除，自由文本按待处理 CSV 同一规则遮蔽后入摘要），避免下载文件中的哈希成为穷举凭据。
 // - 「未改动」按下载时的导出值比较：与导出值相同的单元格沿用原报表行的字段（还原被遮蔽的账号、姓名与文本前缀），
 //   只有用户实际改过的单元格才以 CSV 内容覆盖；账号始终取原报表行，遮蔽值不可能被当真实值写入。
 // - 所有单元格都未改动的行保持原状态；含重复来源标识的行两条记录都不采信；没有对应行的记录进 unmatched。
@@ -14,17 +14,22 @@ const standardCsv = require('./standardCsv');
 const questradeXlsx = require('./questradeXlsx');
 const { parseCsv } = require('./csv');
 const { businessError, sha256 } = require('./common');
+const { scrub } = require('./scrub');
 
 const REF_VERSION = 'source-ref-1';
 
-function withoutAccount(content, key) {
-  const { [key]: _omit, ...rest } = content || {};
-  return rest;
-}
-
-/** 原报表行的来源标识：账户 + 格式 + 行键 + 原始行内容（不含账号）。 */
+/**
+ * 原报表行的来源标识：账户 + 格式 + 行键 + 遮蔽后的原始行内容。
+ * 账号列整体剔除；其余自由文本（描述 / 备注）先按待处理 CSV 的同一规则遮蔽账号与受益人姓名再入摘要，
+ * 因此下载文件里可见的内容加上其余已知字段，也无法据哈希穷举账号或姓名。
+ * 对同一份原报表重算结果稳定；描述中不含账号 / 受益人标签的行，来源标识与旧版相同。
+ */
 function sourceRefOf(accountId, format, row) {
-  const content = row.raw ? withoutAccount(row.raw, 'account #') : withoutAccount(row.fields, 'account_number');
+  const source = row.raw || row.fields || {};
+  const accountNumbers = [row.raw?.['account #'], row.fields?.account_number, source['account #'], source.account_number]
+    .filter(Boolean).map(value => String(value).trim());
+  const { 'account #': _a, account_number: _b, ...rest } = source;
+  const content = Object.fromEntries(Object.entries(rest).map(([key, value]) => [key, typeof value === 'string' ? scrub(value, accountNumbers) : value]));
   return sha256([REF_VERSION, String(accountId), format, row.rowKey, content]);
 }
 
@@ -34,7 +39,25 @@ function fromText(value) {
   return /^'[=+\-@\t\r]/.test(text) ? text.slice(1) : text;
 }
 
-const normalized = value => fromText(value).trim();
+const DATE_KEYS = new Set(['trade_date', 'settlement_date']);
+const NUMBER_KEYS = new Set(['quantity', 'unit_price', 'cash_amount', 'commission', 'transfer_cost', 'transfer_fx_rate']);
+const pad = number => String(number).padStart(2, '0');
+
+// 比较「是否被用户改过」用的规范形：Excel 会把 2024-01-05 改写成 1/5/2024、100.50 改成 100.5，这类格式变化不算改动。
+function comparable(key, value) {
+  const text = fromText(value).trim();
+  if (DATE_KEYS.has(key)) {
+    const iso = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T].*)?$/.exec(text);
+    if (iso) return `${iso[1]}-${pad(iso[2])}-${pad(iso[3])}`;
+    const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+    if (us) return `${us[3]}-${pad(us[1])}-${pad(us[2])}`;
+  }
+  if (NUMBER_KEYS.has(key) && text !== '') {
+    const number = Number(text.replace(/,/g, ''));
+    if (Number.isFinite(number)) return String(number);
+  }
+  return text;
+}
 
 function decodeCorrectionFile(file) {
   if (!file || typeof file !== 'object' || typeof file.content !== 'string') {
@@ -44,7 +67,7 @@ function decodeCorrectionFile(file) {
   if (!['text', 'base64'].includes(encoding)) throw businessError(400, 'INVALID_CORRECTION_FILE', 'corrections.encoding must be text or base64');
   return {
     name: file.name === undefined ? '' : String(file.name).slice(0, 255),
-    text: encoding === 'base64' ? Buffer.from(file.content, 'base64').toString('utf8') : file.content
+    text: (encoding === 'base64' ? Buffer.from(file.content, 'base64').toString('utf8') : file.content).replace(/^\uFEFF/, '')
   };
 }
 
@@ -76,9 +99,9 @@ function applyCorrections({ corrections, rows, baselineRows, defaultTimeZone }) 
   for (const record of records) seen.set(refOf(record), (seen.get(refOf(record)) || 0) + 1);
 
   const report = { fileName: file.name, total: records.length, applied: 0, unchanged: 0, alreadyImported: 0, rejected: 0, unmatched: [] };
-  const reject = (target, code, reason) => {
+  const reject = (target, code, reason, count = 1) => {
     target.correction = { status: 'rejected', code, reason };
-    report.rejected += 1;
+    report.rejected += count;
   };
 
   for (const record of records) {
@@ -94,7 +117,8 @@ function applyCorrections({ corrections, rows, baselineRows, defaultTimeZone }) 
       continue;
     }
     if (seen.get(ref) > 1) {
-      if (target.correction?.code !== 'DUPLICATE_SOURCE_REF') reject(target, 'DUPLICATE_SOURCE_REF', '修正文件中有多条记录引用同一来源标识，均未采信');
+      // 汇总按记录计：每条重复记录各计一次，使各项之和等于 total
+      if (target.correction?.code !== 'DUPLICATE_SOURCE_REF') reject(target, 'DUPLICATE_SOURCE_REF', '修正文件中有多条记录引用同一来源标识，均未采信', seen.get(ref));
       continue;
     }
     if (baseline.disposition === 'skip' && baseline.code === 'ALREADY_IMPORTED') {
@@ -113,7 +137,7 @@ function applyCorrections({ corrections, rows, baselineRows, defaultTimeZone }) 
     for (const [index, key] of Object.entries(mapping)) {
       if (key === 'account_number') continue;
       const value = record.cells[Number(index)] ?? '';
-      if (normalized(value) === normalized(exported[key])) continue;
+      if (comparable(key, value) === comparable(key, exported[key])) continue;
       fields[key] = fromText(value);
       changed = true;
     }
