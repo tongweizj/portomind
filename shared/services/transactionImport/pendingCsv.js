@@ -14,6 +14,7 @@ const standardCsv = require('./standardCsv');
 const { toCsvLine } = require('./csv');
 const { businessError } = require('./common');
 const { computePreview } = require('./preview');
+const { maskAccount, scrub } = require('./scrub');
 
 const PENDING_DISPOSITIONS = Object.freeze(['error', 'review']);
 
@@ -27,27 +28,6 @@ const ADDITIONAL_COLUMNS = Object.freeze([
 
 const TEXT_COLUMNS = new Set(['notes', 'symbol', 'external_id', 'pair_group', 'original_activity_type', 'original_action',
   'original_symbol', 'original_description', 'failure_reason']);
-
-function maskAccount(value) {
-  const text = String(value ?? '').trim();
-  if (!text) return '';
-  return `****${text.replace(/\s+/g, '').slice(-4)}`;
-}
-
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-// 受益人 / 收款人标签后的姓名（到逗号、分号、换行或结尾）
-const NAME_LABEL = /\b(beneficiary|payee|recipient)\b(\s*[:：=]?\s*)[^,;\n\r]+|(受益人|收款人)(\s*[:：=]?\s*)[^,;，；\n\r]+/gi;
-
-function scrub(text, accountNumbers) {
-  let out = String(text ?? '');
-  for (const number of accountNumbers) {
-    if (number) out = out.replace(new RegExp(escapeRegExp(number), 'g'), maskAccount(number));
-  }
-  return out.replace(NAME_LABEL, (match, label, sep, cnLabel, cnSep) => `${label || cnLabel}${sep ?? cnSep ?? ''}***`);
-}
 
 function asText(value) {
   const text = String(value ?? '');
