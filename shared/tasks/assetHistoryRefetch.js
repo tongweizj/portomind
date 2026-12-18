@@ -26,7 +26,8 @@ const TRANSIENT_DB_ERRORS = new Set([
   'MongooseServerSelectionError', 'MongoNotConnectedError', 'MongoPoolClearedError'
 ]);
 // 驱动 7：写入已被对端关闭的连接时抛出未包装的套接字错误；行情源错误带 category，不在此列。
-const isDroppedSocket = error => !error.category && ['EPIPE', 'ECONNRESET'].includes(error.code);
+const DROPPED_SOCKET_CODES = new Set(['EPIPE', 'ECONNRESET']);
+const isDroppedSocket = error => !error.category && DROPPED_SOCKET_CODES.has(error.code);
 const isTransientDbError = error => TRANSIENT_DB_ERRORS.has(error.name) || isDroppedSocket(error) ||
   Boolean(error.hasErrorLabel?.('RetryableWriteError')) || /buffering timed out/.test(error.message);
 

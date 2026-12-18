@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url);
 const scriptsDir = new URL('../scripts/', import.meta.url);
 
 test('验证脚本用的 vite 入口能解析到实际安装位置', () => {
-  assert.ok(existsSync(require('../scripts/lib/vite.cjs').VITE_BIN));
+  assert.ok(existsSync(require('../scripts/lib/vite.cjs').resolveViteBin()));
 });
 
 test('验证脚本不写死 node_modules 下的 vite 路径', () => {

@@ -226,6 +226,7 @@ export default function RebalanceSuggester() {
               <Pie data={chartPost} legendType="circle" dataKey="value" nameKey="name" innerRadius={65} outerRadius={85}>
                 {chartPost.map(item => <Cell key={item.name} />)}
               </Pie>
+              {/* recharts 3 的 tooltip 条目默认沿用系列色，浅色底上不可读；显式固定为黑色（无对应主题 token） */}
               <Tooltip itemStyle={{ color: '#000' }} /><Legend itemSorter={null} />
             </PieChart>
           </ResponsiveContainer>

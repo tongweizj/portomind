@@ -176,7 +176,7 @@ cron-worker ──────────────┘
 
 ## 🚀 快速开始
 
-需要 **Node.js 24**、**npm** 和 **MongoDB**。
+需要 **Node.js 24**（最低 22.22.0，由根 `package.json` 的 `engines` 约束）、**npm** 和 **MongoDB**。
 
 ```bash
 cp server/.env.example server/.env
