@@ -214,7 +214,7 @@ async function updateUser({ targetUserId, patch = {}, actorId = null }) {
 
   let updated;
   try {
-    updated = await User.findByIdAndUpdate(target._id, { $set: updates }, { new: true }).lean();
+    updated = await User.findByIdAndUpdate(target._id, { $set: updates }, { returnDocument: 'after' }).lean();
   } catch (error) {
     if (isDuplicateKeyError(error)) throw serviceError(409, 'USERNAME_TAKEN', '用户名已存在');
     throw error;
@@ -282,7 +282,7 @@ async function changeOwnUsername({ userId, username }) {
     updated = await User.findByIdAndUpdate(
       userId,
       { $set: { username: normalized } },
-      { new: true }
+      { returnDocument: 'after' }
     ).lean();
   } catch (error) {
     if (isDuplicateKeyError(error)) throw serviceError(409, 'USERNAME_TAKEN', '用户名已存在');

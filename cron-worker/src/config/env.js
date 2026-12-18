@@ -7,6 +7,6 @@ const path = require('path');
 const dotenv = require('dotenv');
 
 const ENV_PATH = path.resolve(__dirname, '../../.env');
-dotenv.config({ path: ENV_PATH });
+dotenv.config({ path: ENV_PATH, quiet: true });
 
 module.exports = { ENV_PATH };

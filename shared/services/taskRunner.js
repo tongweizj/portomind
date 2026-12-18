@@ -132,7 +132,7 @@ async function createExclusiveRun(doc, staleAfterMs) {
       runKey: { $concat: ['manual:interrupted:', { $toString: '$_id' }] },
       status: 'FAILED', endedAt: doc.startedAt, durationMs: { $subtract: [doc.startedAt, '$startedAt'] },
       failureCount: 1, failures: [{ item: doc.taskName, category: 'TIMEOUT', message: 'Exclusive task run expired' }]
-    } }]);
+    } }], { updatePipeline: true });
     if (expired.modifiedCount !== 1) throw error;
     return TaskRun.create(doc);
   }

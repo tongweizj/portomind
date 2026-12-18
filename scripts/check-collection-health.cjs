@@ -12,7 +12,7 @@
 //
 // 退出码：0 = 无 CRITICAL；1 = 存在 CRITICAL 级缺口（CI / 巡检可用）
 
-require('dotenv').config({ path: 'server/.env' });
+require('dotenv').config({ path: 'server/.env', quiet: true });
 const { MongoClient } = require('mongodb');
 const { marketFromSuffix, normalizeSymbol, toStorageSymbol } = require('@portomind/shared/utils/symbol');
 

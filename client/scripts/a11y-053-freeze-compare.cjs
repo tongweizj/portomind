@@ -23,6 +23,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { resolveViteBin } = require('./lib/vite.cjs');
 
 const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const STUB_PORT = 8091;
@@ -86,7 +87,7 @@ function startStub() {
 function startVite(port, cwd) {
   const child = spawn(
     process.execPath,
-    [path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), '--port', String(port), '--strictPort'],
+    [resolveViteBin(), '--port', String(port), '--strictPort'],
     { cwd, env: { ...process.env, VITE_API_PROXY_TARGET: `http://127.0.0.1:${STUB_PORT}`, VITE_API_URL: '' }, stdio: 'ignore' }
   );
   return child;

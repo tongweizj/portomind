@@ -20,6 +20,7 @@ const net = require('net');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 const { resolveChrome, makeChromeProfile } = require('./lib/chrome.cjs');
+const { resolveViteBin } = require('./lib/vite.cjs');
 
 const CLIENT_DIR = path.resolve(__dirname, '..');
 const ROOT_DIR = path.resolve(CLIENT_DIR, '..');
@@ -161,11 +162,11 @@ function killTree(child) {
 async function browserChecks() {
   const port = await findFreePort();
   const base = `http://127.0.0.1:${port}`;
-  const viteBin = path.join(ROOT_DIR, 'node_modules', 'vite', 'bin', 'vite.js');
-  if (!fs.existsSync(viteBin)) throw new Error(`vite not found: ${viteBin}`);
+  const VITE_BIN = resolveViteBin();
+  if (!VITE_BIN || !fs.existsSync(VITE_BIN)) throw new Error('vite not found: 请先在仓库根执行 npm ci');
   if (!fs.existsSync(CHROME)) throw new Error(`Chrome not found: ${CHROME}`);
 
-  const vite = spawn(process.execPath, [viteBin, '--port', String(port), '--strictPort', '--host', '127.0.0.1'], {
+  const vite = spawn(process.execPath, [VITE_BIN, '--port', String(port), '--strictPort', '--host', '127.0.0.1'], {
     cwd: CLIENT_DIR,
     stdio: ['ignore', 'pipe', 'pipe']
   });

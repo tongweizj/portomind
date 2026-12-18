@@ -99,9 +99,9 @@ PortoMind 是一个**家庭 ETF / 基金 / 股票组合账本 + 决策辅助系�
 
 | 层 | 技术 |
 |---|---|
-| **前端** | React 19 · Vite 6 · React Router 7 · TanStack Query 5 · Recharts · Tailwind CSS 4 · lucide-react |
-| **共享内核** | Node.js（CommonJS）· Mongoose 6 · axios · dayjs · winston（+ 按天滚动文件） |
-| **API** | Node.js · Express 4 · cors · express-async-handler · uuid · dotenv |
+| **前端** | React 19 · Vite 8 · React Router 8 · TanStack Query 5 · Recharts · Tailwind CSS 4 · lucide-react |
+| **共享内核** | Node.js（CommonJS）· Mongoose 9 · axios · dayjs · winston（+ 按天滚动文件） |
+| **API** | Node.js · Express 5 · cors · express-async-handler · uuid · dotenv |
 | **调度** | Node.js（CommonJS）· node-cron 4 · p-limit · minimist · dotenv |
 | **持久化** | MongoDB（单实例；API 与 Worker 共用；Mongoose ODM） |
 | **包管理** | npm workspaces（4 个包：`shared` / `server` / `cron-worker` / `client`） |
@@ -176,7 +176,7 @@ cron-worker ──────────────┘
 
 ## 🚀 快速开始
 
-需要 **Node.js 24**、**npm** 和 **MongoDB**。
+需要 **Node.js 24**（最低 22.22.0，由根 `package.json` 的 `engines` 约束）、**npm** 和 **MongoDB**。
 
 ```bash
 cp server/.env.example server/.env

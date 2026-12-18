@@ -20,7 +20,7 @@ const assert = require('assert');
 const dotenv = require('dotenv');
 
 const envPath = process.env.TASK057_ENV || path.join(__dirname, '..', 'server', '.env');
-dotenv.config({ path: envPath });
+dotenv.config({ path: envPath, quiet: true });
 if (!process.env.MONGO_URI) {
   console.error('FAILED: MONGO_URI not set（可用 TASK057_ENV 指向 server/.env）');
   process.exit(1);

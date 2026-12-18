@@ -223,7 +223,7 @@ async function updateBrokerageAccount(id, input = {}) {
   await SourceAccount.init();
   const write = () => guardIdentity(
     { broker: $set.broker, accountKeyHash: $set.accountKeyHash },
-    () => SourceAccount.findOneAndUpdate(filter, update, { new: true, runValidators: true }).lean()
+    () => SourceAccount.findOneAndUpdate(filter, update, { returnDocument: 'after', runValidators: true }).lean()
   );
   // 身份编辑须持账户锁：导入确认在锁内按券商与标识核对报表，核对与写入之间身份不能变
   const updated = editsIdentity

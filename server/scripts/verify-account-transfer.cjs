@@ -284,7 +284,9 @@ async function startMongod(dbPath, port) {
 async function reconnected(step) {
   for (let attempt = 1; ; attempt += 1) {
     try { return await step(); } catch (error) {
-      if (!/^Mongo(Network|ServerSelection|PoolCleared)/.test(error.name) || attempt === 20) throw error;
+      // 驱动 7 可能把已断开连接上的套接字错误原样抛出（code=EPIPE），不带 Mongo* 名称
+      const dropped = /^Mongo(Network|ServerSelection|PoolCleared)/.test(error.name) || ['EPIPE', 'ECONNRESET'].includes(error.code);
+      if (!dropped || attempt === 20) throw error;
       await pause(100);
     }
   }

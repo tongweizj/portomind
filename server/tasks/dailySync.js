@@ -4,7 +4,7 @@
 // 本文件只负责：加载 server/.env → 建立 MongoDB 连接 → 调用共享任务 → 断开连接。
 
 const path = require('path');
-require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
+require('dotenv').config({ path: path.resolve(__dirname, '../.env'), quiet: true });
 const mongoose = require('mongoose');
 mongoose.set('strictQuery', true);
 const { taskLogger } = require('@portomind/shared/config/logger');
