@@ -176,9 +176,9 @@ function cbrOf({ quantity, net }) {
 }
 
 // 描述里「BENEFICIARY: <姓名>」标出供款所属受益人（与待处理 CSV 的遮蔽规则同一标签）。
-// 只保留姓名的摘要键（含账号，截断），不把姓名写入流水字段；没有标签即来源不明，返回 null。
+// 只认带冒号 / 等号的标签形式（普通描述里出现 beneficiary 一词不是姓名）。只保留姓名的摘要键（含账号，截断），不把姓名写入流水字段；没有标签即来源不明，返回 null。
 function beneficiaryKeyOf(raw) {
-  const match = /\bbeneficiary\b\s*[:：=]?\s*([^,;\n\r]+)/i.exec(raw.description || '');
+  const match = /\bbeneficiary\s*[:：=]\s*([^,;\n\r]+)/i.exec(raw.description || '');
   const name = match ? match[1].trim().replace(/\s+/g, ' ').toUpperCase() : '';
   if (!name) return null;
   return crypto.createHash('sha256').update(JSON.stringify(['beneficiary', raw['account #'] || '', name])).digest('hex').slice(0, 16);
@@ -389,10 +389,9 @@ function decorateCandidate(candidate, raw, symbolMapRequired) {
   if (candidate.kind === 'trade' && (candidate.action === 'buy' || candidate.action === 'sell')) {
     const rate = exchangeRateOf(raw.description);
     if (rate) {
-      // #173：跨币种成交的单价 / 佣金是资产币种，Currency 只是现金净额币种，不能据此限定资产
+      // #173：跨币种成交的单价 / 佣金是资产币种，Currency 只是现金净额币种；listingCurrency 保留原值，资产解析时对此类行不据它限定
       candidate.reportFxRate = rate;
       candidate.pricesInAssetCurrency = true;
-      candidate.listingCurrency = null;
     }
   }
   if (candidate.kind === 'cash' && (candidate.action === 'cash_in' || candidate.action === 'cash_out')) {
