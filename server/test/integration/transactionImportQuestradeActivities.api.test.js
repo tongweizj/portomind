@@ -278,3 +278,78 @@ test('验收 2：BRW 账面成本与换算依据同转出成本不符时两端�
   assert.deepEqual([fixed[2].disposition, fixed[2].transfer.carryCost, fixed[2].transfer.carryCostSource], ['add', 948.91, 'user']);
   assert.equal(commit.status, 201, JSON.stringify(commit.body));
 });
+
+// ─────────────────────────────────────────────────────────────
+// 验收 3：负数 CON 冲正、GRT / EGT / CBT / CFT、正数 FCH、零份额零金额 CBR
+// ─────────────────────────────────────────────────────────────
+
+const HELD_BUY = () => seededBuy({ sourceAccountId: ACCOUNT, _id: '64b000000000000000000c92', quantity: 10, price: 20 });
+
+function cashRow(action, activityType, net, date, extra = {}) {
+  return qtRow({ 'Transaction Date': date, 'Settlement Date': date, 'Activity Type': activityType, Action: action, Symbol: '',
+    Description: `SYNTHETIC ${action} ACTIVITY`, ...ZERO, 'Net Amount': net, ...extra });
+}
+
+test('验收 3：GRT 与 EGT 各一笔合计增加 200 CAD、持仓不变，各只入账一次并保留资金原因待核对；重导不重复', async (t) => {
+  freshWorld(t, { transactions: [HELD_BUY()] });
+  const input = body(await questradeXlsx([
+    cashRow('EGT', 'Other', '80.00', '2026-03-20'),
+    cashRow('GRT', 'Other', '120.00', '2026-03-10')
+  ]));
+  const before = (await positions()).map(item => [item.symbol, item.quantity]);
+  const { preview: data, commit } = await previewAndCommit(input);
+  const rows = byRow(data);
+  assert.deepEqual([rows[3].disposition, rows[3].candidate.action, rows[3].candidate.cashAmount, rows[3].candidate.fundingReasonStatus],
+    ['add', 'cash_in', 120, 'unconfirmed']);
+  assert.deepEqual([rows[2].disposition, rows[2].candidate.action, rows[2].candidate.cashAmount, rows[2].candidate.fundingReasonStatus],
+    ['add', 'cash_in', 80, 'unconfirmed']);
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+
+  const txs = (await ledger()).filter(tx => tx.action === 'cash_in');
+  assert.equal(txs.length, 2);
+  assert.equal(cashByCurrency(txs).CAD, 200);
+  assert.deepEqual(txs.map(tx => tx.fundingReasonStatus), ['unconfirmed', 'unconfirmed']);
+  assert.deepEqual((await positions()).map(item => [item.symbol, item.quantity]), before, '持仓不变');
+
+  const again = await preview(input);
+  assert.deepEqual([again.counts.add, again.counts.skip], [0, 2], JSON.stringify(again.rows.map(row => [row.rowNumber, row.disposition, row.code])));
+  assert.equal((await ledger()).filter(tx => tx.action === 'cash_in').length, 2);
+});
+
+test('验收 3：负数 CON 冲正、CBT / CFT 补助、正数 FCH 费用返还按带符号净额入账；零份额零金额 CBR 不产生流水且保留原行', async (t) => {
+  freshWorld(t);
+  const input = body(await questradeXlsx([
+    cashRow('CBR', 'Other', '0.00', '2026-03-14'),
+    cashRow('FCH', 'Fees and rebates', '4.95', '2026-03-13'),
+    cashRow('CFT', 'Other', '-5.00', '2026-03-12'),
+    cashRow('CBT', 'Other', '10.00', '2026-03-11'),
+    cashRow('CON', 'Deposits', '-50.00', '2026-03-10'),
+    cashRow('CON', 'Deposits', '1000.00', '2026-03-09')
+  ]));
+  const { preview: data, commit } = await previewAndCommit(input);
+  const rows = byRow(data);
+  const flat = line => [rows[line].disposition, rows[line].candidate?.action, rows[line].candidate?.cashAmount, rows[line].candidate?.fundingReasonStatus ?? null];
+  assert.deepEqual(flat(7), ['add', 'cash_in', 1000, null], '正数供款是已知原因，不标待核对');
+  assert.deepEqual(flat(6), ['add', 'cash_out', -50, 'unconfirmed']);
+  assert.deepEqual(flat(5), ['add', 'cash_in', 10, 'unconfirmed']);
+  assert.deepEqual(flat(4), ['add', 'cash_out', -5, 'unconfirmed']);
+  assert.deepEqual(flat(3), ['add', 'cash_in', 4.95, 'unconfirmed']);
+  assert.deepEqual([rows[2].disposition, rows[2].code, rows[2].candidate], ['skip', 'ZERO_EFFECT_ACTIVITY', null]);
+  assert.equal(rows[2].reason.includes('CBR'), true);
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+  assert.equal(commit.body.data.added, 5);
+
+  const txs = await ledger();
+  assert.equal(txs.length, 5);
+  assert.equal(cashByCurrency(txs).CAD, 1000 - 50 + 10 - 5 + 4.95);
+  assert.equal(txs.filter(tx => tx.fundingReasonStatus === 'unconfirmed').length, 4);
+  assert.deepEqual((await positions()), []);
+});
+
+test('验收 3：CBR 有份额或金额时不猜，按不支持报错并保留原行', async (t) => {
+  freshWorld(t);
+  const data = await preview(body(await questradeXlsx([cashRow('CBR', 'Other', '7.00', '2026-03-14')])));
+  const [row] = data.rows;
+  assert.deepEqual([row.disposition, row.code], ['error', 'UNSUPPORTED_ACTIVITY']);
+  assert.match(row.reason, /CBR/);
+});
