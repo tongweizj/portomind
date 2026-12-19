@@ -68,7 +68,9 @@ const TransactionSchema = new mongoose.Schema({
       externalId: { type: String, trim: true, default: null },
       importBatchId: { type: mongoose.Schema.Types.ObjectId, ref: 'ImportBatch' },
       // 规范化原行内容哈希：同来源同内容重复导入判定
-      rawHash: String
+      rawHash: String,
+      // #170：原报表行的来源标识（账户 + 格式 + 行键 + 原始行内容的摘要）；修正文件与原报表跨格式重传据此识别已入账行
+      sourceRef: String
     }, { _id: false }),
     default: undefined
   },
@@ -131,6 +133,7 @@ TransactionSchema.index(
   { partialFilterExpression: { 'source.externalId': { $type: 'string' } } }
 );
 TransactionSchema.index({ sourceAccountId: 1, 'source.rawHash': 1 }, { partialFilterExpression: { sourceAccountId: { $exists: true } } });
+TransactionSchema.index({ sourceAccountId: 1, 'source.sourceRef': 1 }, { partialFilterExpression: { 'source.sourceRef': { $exists: true } } });
 TransactionSchema.index({ 'source.importBatchId': 1 }, { partialFilterExpression: { 'source.importBatchId': { $exists: true } } });
 
 TransactionSchema.plugin(ledgerWriteGuard, { duringDrain: true });
