@@ -12,7 +12,7 @@ const { pairRows, enforcePairIntegrity } = require('./pairing');
 const { FX_PAIR_SPEC } = require('./fxPairSpec');
 const { businessError, sha256, markReview } = require('./common');
 const { PARSERS, decodeFile, applySymbolMap, validateInput } = require('./input');
-const { resolveAssets, rawHashOf, applyCashDerivation, applyFeeResolution } = require('./candidates');
+const { resolveAssets, rawHashOf, applyCashDerivation, applyFeeResolution, applyRateCheck } = require('./candidates');
 const { probeOf, validateLedger } = require('./ledger');
 const { buildInstrumentIssues } = require('./instrumentIssues');
 const { assignChronologicalSequence, planBatches, firstBatchProblem } = require('./batching');
@@ -62,6 +62,8 @@ function publicCandidate(row) {
     cashFxRate: c.cashFxRate ?? null,
     // 券商净额与成交金额 ± 佣金的分币差异（保留，不改写净额）
     cashDifference: c.cashDifference ?? null,
+    // 资金原因待补充（#173）：补助 / 冲正 / 费用返还的原因报表未写明；已补充为 null
+    fundingReasonStatus: c.fundingReasonStatus ?? null,
     externalId: c.externalId,
     pairGroup: c.pairGroup,
     transferCost: c.transferCost ?? null,
@@ -112,9 +114,10 @@ async function computePreview(requestedAccountId, input) {
   const rows = parsed.rows.map((row, index) => ({
     ...row,
     sequence: index,
-    disposition: row.error ? 'error' : 'pending',
-    code: row.error?.code,
-    reason: row.error?.reason
+    // 解析器可把已识别但没有账本影响的行标为 skip（如零份额零金额的 Questrade CBR），保留原行不入账
+    disposition: row.error ? 'error' : (row.skip ? 'skip' : 'pending'),
+    code: row.error?.code ?? row.skip?.code,
+    reason: row.error?.reason ?? row.skip?.reason
   }));
   assignChronologicalSequence(rows);
 
@@ -136,7 +139,8 @@ async function computePreview(requestedAccountId, input) {
     if (row.disposition !== 'pending') continue;
     const resolution = resolutions[row.rowKey];
     applyFeeResolution(row, resolution);
-    if (row.disposition === 'pending') {
+    if (row.disposition === 'pending') applyRateCheck(row, resolution);
+    if (row.disposition === 'pending' || row.code === 'CURRENCY_MISMATCH') {
       applyCashDerivation(row);
       row.rawHash = rawHashOf(row.candidate);
     }

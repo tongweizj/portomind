@@ -65,7 +65,7 @@ function describeBatch(counts) {
     counts.review ? `${counts.review} 行待核对` : null,
   ].filter(Boolean);
   if (!pending.length) return `${planned}。请核对后确认导入。`;
-  return `${pending.join('，')}；${planned}（不含待处理行）。处理后重新预览，再确认整批导入。`;
+  return `${pending.join('，')}；${planned}（不含待处理行）。可直接确认可入账的行，待处理行保留在本批次。`;
 }
 
 // 导入格式的取值、哪些格式按二进制（base64）上传、可选时区都以服务端 GET /transactions/import/format 为准
@@ -174,7 +174,7 @@ function AccountImport({ account }) {
   const [file, setFile] = useState(null);
   const [mapping, setMapping] = useState(null);
   const [resolutions, setResolutions] = useState({});
-  // #170：上传的修正 CSV（{ name, text }）；存在时预览与确认都带上它，并以「部分确认」模式处理剩余待处理行
+  // #170：上传的修正 CSV（{ name, text }）；可选；存在时预览与确认都带上它，剩余待处理行留在原批次
   const [corrections, setCorrections] = useState(null);
   // TASK-102 / #110 / #111：本批标的选择与「已保存 · 待重新预览」标记（只存于页面 state，见 hook 注释）
   const instruments = useInstrumentSelections();
@@ -232,7 +232,9 @@ function AccountImport({ account }) {
     ...(mapping ? { mapping } : {}),
     ...(timeZone ? { timeZone } : {}),
     resolutions,
-    ...(corrections ? { corrections: { name: corrections.name, encoding: 'text', content: corrections.text }, partial: true } : {}),
+    // #172：预览与确认一律部分确认（原 XLSX 与修正 CSV 同一口径）；previewToken 含 partial，两次请求须一致
+    partial: true,
+    ...(corrections ? { corrections: { name: corrections.name, encoding: 'text', content: corrections.text } } : {}),
     ...overrides,
   });
 
@@ -314,7 +316,7 @@ function AccountImport({ account }) {
       const next = { name: picked.name, text: new TextDecoder('utf-8').decode(new Uint8Array(reader.result || new ArrayBuffer(0))) };
       revisionRef.current += 1;
       setCorrections(next);
-      runPreview({ corrections: { name: next.name, encoding: 'text', content: next.text }, partial: true });
+      runPreview({ corrections: { name: next.name, encoding: 'text', content: next.text } });
     };
     reader.readAsArrayBuffer(picked);
   };
@@ -422,7 +424,9 @@ function AccountImport({ account }) {
   const commitHint = !preview ? null
     : loading ? '处理中…'
       : stale && !result ? '预览已失效，请先重新预览'
-        : preview.blocking && !result ? '存在待处理项，整批不可提交'
+        : preview.blocking && !result ? (preview.writeCount === 0 && (preview.counts.error || preview.counts.review) && !preview.blockingReasons.some(item => item.code !== 'ROW_ERRORS' && item.code !== 'UNRESOLVED_REVIEW' && item.code !== 'NOTHING_TO_IMPORT')
+          ? '本次可确认 0 笔，没有可入账的流水；请先处理待处理行'
+          : '存在阻塞项，暂不可提交')
           : needsAccountConfirm && !result ? '请先确认报表属于当前账户'
             : null;
   const instrumentIssues = preview?.instrumentIssues || [];
@@ -760,6 +764,16 @@ function AccountImport({ account }) {
               <ul className="list-disc pl-5 text-sm text-red-700">
                 {preview.blockingReasons.map(item => <li key={item.code}>{item.reason}</li>)}
               </ul>
+            )}
+            {!correctionReport && pendingCount > 0 && (
+              <Banner tone="info" title="部分确认">
+                <p>
+                  本次可确认 {preview.writeCount} 笔，保留待处理 {pendingCount} 笔。
+                  {preview.writeCount === 0
+                    ? '没有可确认的流水，请先处理待处理行（可下载待处理 CSV，修正后上传）。'
+                    : '确认只写入可入账的行，待处理行仍留在本批次，可下载待处理 CSV 修正后再上传，也可重新上传原报表（已入账行自动跳过）。'}
+                </p>
+              </Banner>
             )}
             {correctionReport && (
               <Banner tone={correctionReport.unmatched.length || rejectedCorrections.length ? 'warning' : 'info'} title={`修正文件「${correctionReport.fileName || corrections?.name || ''}」`}>

@@ -15,6 +15,7 @@
 // - 标的可能是裸代码（缺 .TO 后缀）或 Questrade 内部代码：裸代码在 US / CA 已有资产中按报表币种唯一解析；
 //   内部代码与跨币种划转的转入端由用户在页面提供代码映射（symbolMap），否则进入待核对，不猜。
 
+const crypto = require('crypto');
 const ExcelJS = require('exceljs');
 const JSZip = require('jszip');
 const standardCsv = require('./standardCsv');
@@ -141,6 +142,59 @@ function trimNumber(value) {
   return String(Number(value.toFixed(8)));
 }
 
+// TF6（#173）：外部转入。有标的且份额为正是证券转入（承接成本见描述 BOOK VALUE），无标的是现金转入；
+// 份额与金额证据不足以区分时不猜，按不支持报错并说明原因。
+function tf6Of({ symbol, quantity, net }) {
+  if (symbol) {
+    if (quantity > 0) return { activity: 'transfer_in' };
+    if (quantity < 0) return { activity: 'transfer_out' };
+    return { activity: null, reason: 'TF6 有标的但份额为 0，无法区分证券转入与现金转入，需人工核对' };
+  }
+  if (Number.isFinite(quantity) && quantity !== 0) return { activity: null, reason: 'TF6 份额不为 0 但没有标的，需人工核对' };
+  if (net > 0) return { activity: 'cash_in' };
+  if (net < 0) return { activity: 'cash_out' };
+  return { activity: null, reason: 'TF6 没有标的也没有金额，需人工核对' };
+}
+
+// RESP 补助相关活动（#173）：无论落在哪个 Activity Type，已确认的实际现金变动按带符号净额记账，
+// 方向取净额符号（入账为 cash_in，扣回为 cash_out）；补助 / 冲正的资金原因报表没有写明，入账后保留「待补充」状态。
+const GRANT_ACTIONS = Object.freeze(['GRT', 'EGT', 'CBT', 'CFT']);
+
+function grantOf(net) {
+  if (net > 0) return { activity: 'cash_in' };
+  if (net < 0) return { activity: 'cash_out' };
+  return { activity: null, reason: '补助相关活动金额为 0，没有可入账的现金变动，需人工核对' };
+}
+
+// CBR：零份额、零金额的记录没有账本影响，保留原行但不入账；有份额或金额则不猜
+function cbrOf({ quantity, net }) {
+  const zero = value => !Number.isFinite(value) || value === 0;
+  if (zero(quantity) && zero(net)) {
+    return { activity: null, skip: { code: 'ZERO_EFFECT_ACTIVITY', reason: 'CBR 份额与金额均为 0，没有账本影响，已保留原行不入账' } };
+  }
+  return { activity: null, reason: 'CBR 有份额或金额，含义不明，需人工核对' };
+}
+
+// 描述里「BENEFICIARY: <姓名>」标出供款所属受益人（与待处理 CSV 的遮蔽规则同一标签）。
+// 只认带冒号 / 等号的标签形式（普通描述里出现 beneficiary 一词不是姓名）。只保留姓名的摘要键（含账号，截断），不把姓名写入流水字段；没有标签即来源不明，返回 null。
+function beneficiaryKeyOf(raw) {
+  const match = /\bbeneficiary\s*[:：=]\s*([^,;\n\r]+)/i.exec(raw.description || '');
+  const name = match ? match[1].trim().replace(/\s+/g, ' ').toUpperCase() : '';
+  if (!name) return null;
+  return crypto.createHash('sha256').update(JSON.stringify(['beneficiary', raw['account #'] || '', name])).digest('hex').slice(0, 16);
+}
+
+/** 现金流水的资金原因是否仍待补充：补助相关活动、负数供款冲正、正数费用返还。 */
+function fundingReasonPending(raw, candidate) {
+  if (candidate.kind !== 'cash') return false;
+  const action = String(raw.action || '').toUpperCase();
+  const net = numberOf(raw['net amount']);
+  if (GRANT_ACTIONS.includes(action)) return true;
+  if (raw['activity type'] === 'Deposits' && action === 'CON') return net < 0;
+  if (raw['activity type'] === 'Fees and rebates') return net > 0;
+  return false;
+}
+
 /** 原报表 Activity Type / Action → 标准活动类型；不支持返回 { activity: null, reason }。 */
 function activityOf(raw) {
   const type = raw['activity type'] || '';
@@ -148,6 +202,9 @@ function activityOf(raw) {
   const net = numberOf(raw['net amount']);
   const quantity = numberOf(raw.quantity);
   const description = raw.description || '';
+  if (GRANT_ACTIONS.includes(action)) return grantOf(net);
+  if (action === 'CBR') return cbrOf({ quantity, net });
+  if (action === 'TF6') return tf6Of({ symbol: String(raw.symbol || '').trim(), quantity, net });
   switch (type) {
     case 'Trades':
       if (action === 'BUY') return { activity: 'buy' };
@@ -169,9 +226,13 @@ function activityOf(raw) {
       break;
     case 'Fees and rebates':
       if (net < 0) return { activity: 'fee' };
-      return { activity: null, reason: '返还（正数金额）暂不支持导入' };
+      // 费用返还：已确认的实际现金流入，按带符号净额记为入金，原因待补充
+      if (net > 0) return { activity: 'cash_in' };
+      break;
     case 'Deposits':
       if (net > 0) return { activity: 'cash_in' };
+      // 供款冲正：已确认的实际现金流出，记为出金，原因待补充
+      if (action === 'CON' && net < 0) return { activity: 'cash_out' };
       break;
     case 'Withdrawals':
       if (net < 0) return { activity: 'cash_out' };
@@ -195,6 +256,13 @@ function splitRatioOf(description, quantity) {
 function bookValueOf(description) {
   const match = /BOOK VALUE:\s*\$?\s*([0-9][0-9,]*(?:\.[0-9]+)?)/i.exec(description);
   return match ? match[1].replace(/,/g, '') : '';
+}
+
+// 描述中的券商汇率「EXCHANGE RATE: 1.3500」（1 资产币种折合多少现金币种）；缺失或非正数为 null
+function exchangeRateOf(description) {
+  const match = /EXCHANGE RATE\s*[:=@]?\s*([0-9]+(?:\.[0-9]+)?)/i.exec(description || '');
+  const rate = match ? Number(match[1]) : NaN;
+  return rate > 0 ? rate : null;
 }
 
 function toStandardFields(raw, activity, line) {
@@ -245,6 +313,8 @@ function pairTransfers(entries) {
   const groups = new Map();
   for (const entry of entries) {
     if (entry.activity !== 'transfer_out' && entry.activity !== 'transfer_in') continue;
+    // 只有 BRW（日记账）两端按同日同代码配对；TF6 是外部转入，对手端在别的账户
+    if (String(entry.raw.action || '').toUpperCase() !== 'BRW') continue;
     const key = [entry.raw['account #'], entry.fields.trade_date, bareSymbol(entry.raw.symbol)].join('|');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(entry);
@@ -271,15 +341,18 @@ async function parseQuestradeXlsx(buffer) {
   const missingColumns = REQUIRED_HEADERS.filter(header => !present.has(header.toLowerCase()));
 
   const entries = records.map(({ line, raw }) => {
-    const { activity, reason } = activityOf(raw);
-    return { line, raw, activity, reason, fields: toStandardFields(raw, activity, line) };
+    const { activity, reason, skip } = activityOf(raw);
+    return { line, raw, activity, reason, skip, fields: toStandardFields(raw, activity, line) };
   });
   pairTransfers(entries);
 
   const rows = entries.map(entry => {
     let candidate = null;
     let error = null;
-    if (!entry.activity) {
+    if (!entry.activity && entry.skip) {
+      // 已识别但没有账本影响的行：保留原始字段，处置为跳过（不是错误）
+      error = null;
+    } else if (!entry.activity) {
       const type = entry.raw['activity type'] || '（空）';
       error = {
         code: 'UNSUPPORTED_ACTIVITY',
@@ -298,6 +371,7 @@ async function parseQuestradeXlsx(buffer) {
       // 原报表行（小写列名），供「下载待处理 CSV」（#169）导出原始字段
       raw: entry.raw,
       symbolMapRequired: entry.symbolMapRequired || null,
+      skip: entry.skip || null,
       candidate: candidate || null,
       error: error || null
     };
@@ -312,6 +386,24 @@ function decorateCandidate(candidate, raw, symbolMapRequired) {
   candidate.marketCandidates = MARKET_CANDIDATES;
   // Questrade 的 Currency 是该行证券的交易币种：裸代码按此在 US / CA 资产中消歧
   candidate.listingCurrency = String(raw.currency || '').toUpperCase() || null;
+  if (candidate.kind === 'trade' && (candidate.action === 'buy' || candidate.action === 'sell')) {
+    const rate = exchangeRateOf(raw.description);
+    if (rate) {
+      // #173：跨币种成交的单价 / 佣金是资产币种，Currency 只是现金净额币种；listingCurrency 保留原值，资产解析时对此类行不据它限定
+      candidate.reportFxRate = rate;
+      candidate.pricesInAssetCurrency = true;
+    }
+  }
+  if (candidate.kind === 'cash' && (candidate.action === 'cash_in' || candidate.action === 'cash_out')) {
+    const beneficiaryKey = beneficiaryKeyOf(raw);
+    if (beneficiaryKey) candidate.beneficiaryKey = beneficiaryKey;
+  }
+  if (fundingReasonPending(raw, candidate)) candidate.fundingReasonStatus = 'unconfirmed';
+  if (candidate.action === 'transfer_in') {
+    // #173：日记账描述的换算依据「CNV@ 1.3700」，只作为与转出成本互相核对的证据（方向不猜，不直接换算成本）
+    const cnv = /CNV@\s*([0-9]+(?:\.[0-9]+)?)/i.exec(raw.description || '');
+    if (cnv && Number(cnv[1]) > 0) candidate.reportCnvRate = Number(cnv[1]);
+  }
   const symbol = bareSymbol(raw.symbol);
   if (symbol && INTERNAL_CODE.test(symbol)) candidate.symbolMapRequired = 'INTERNAL_CODE';
   if (symbolMapRequired) candidate.symbolMapRequired = symbolMapRequired;
