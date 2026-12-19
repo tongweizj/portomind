@@ -181,7 +181,7 @@ test('换汇两端按同账户同日配对，拆股按描述推算比例，跨�
   // 原报表新 → 旧：第 2–3 行划转（最新），4–5 行换汇，6 行拆股，7–8 行买入（最早）
   const content = await questradeXlsx([
     qtRow({ 'Transaction Date': '2026-04-10', 'Settlement Date': '2026-04-10', 'Activity Type': 'Other', Action: 'BRW', Symbol: 'SYNJ',
-      Description: 'SYNTHETIC USD ETF JOURNAL POSITION FROM CAD BOOK VALUE: $1,020.00 CNV@ 1.3700', ...ZERO, Quantity: '100.00000', 'Net Amount': '0.00', Currency: 'USD' }),
+      Description: 'SYNTHETIC USD ETF JOURNAL POSITION FROM CAD BOOK VALUE: $948.91 CNV@ 1.3700', ...ZERO, Quantity: '100.00000', 'Net Amount': '0.00', Currency: 'USD' }),
     qtRow({ 'Transaction Date': '2026-04-10', 'Settlement Date': '2026-04-10', 'Activity Type': 'Other', Action: 'BRW', Symbol: 'SYNJ',
       Description: 'SYNTHETIC USD ETF JOURNAL POSITION TO USD', ...ZERO, Quantity: '-100.00000', 'Net Amount': '0.00', Currency: 'CAD' }),
     qtRow({ 'Transaction Date': '2026-04-02', 'Settlement Date': '2026-04-02', 'Activity Type': 'FX conversion', Action: 'FXT', Symbol: '',
@@ -204,7 +204,7 @@ test('换汇两端按同账户同日配对，拆股按描述推算比例，跨�
     ['add', 'split', 9, 2]);
   // 划转：转入端为另一币种上市代码，待提供代码映射（依赖证据缺失 → 阻塞）
   assert.deepEqual([byRow[2].code, byRow[2].symbolMapKey, byRow[2].candidate.transferCost, byRow[2].candidate.transferCostCurrency],
-    ['SYMBOL_UNMAPPED', 'SYNJ@USD', 1020, 'USD']);
+    ['SYMBOL_UNMAPPED', 'SYNJ@USD', 948.91, 'USD']);
   assert.equal(byRow[2].candidate.pairGroup, byRow[3].candidate.pairGroup);
   assert.equal(first.blocking, true);
 
@@ -226,7 +226,7 @@ test('换汇两端按同账户同日配对，拆股按描述推算比例，跨�
   assert.equal(list.find(p => p.symbol === 'SYNJ.TO'), undefined);
   const usdLine = list.find(p => p.symbol === 'SYNJ.U.TO');
   assert.equal(usdLine.quantity, 100);
-  assert.equal(usdLine.totalCost ?? usdLine.costBasis, 1020);
+  assert.equal(usdLine.totalCost ?? usdLine.costBasis, 948.91);
 });
 
 test('另存为普通工作簿（数值与日期单元格）同样可导入', async (t) => {

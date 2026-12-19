@@ -141,6 +141,20 @@ function trimNumber(value) {
   return String(Number(value.toFixed(8)));
 }
 
+// TF6（#173）：外部转入。有标的且份额为正是证券转入（承接成本见描述 BOOK VALUE），无标的是现金转入；
+// 份额与金额证据不足以区分时不猜，按不支持报错并说明原因。
+function tf6Of({ symbol, quantity, net }) {
+  if (symbol) {
+    if (quantity > 0) return { activity: 'transfer_in' };
+    if (quantity < 0) return { activity: 'transfer_out' };
+    return { activity: null, reason: 'TF6 有标的但份额为 0，无法区分证券转入与现金转入，需人工核对' };
+  }
+  if (Number.isFinite(quantity) && quantity !== 0) return { activity: null, reason: 'TF6 份额不为 0 但没有标的，需人工核对' };
+  if (net > 0) return { activity: 'cash_in' };
+  if (net < 0) return { activity: 'cash_out' };
+  return { activity: null, reason: 'TF6 没有标的也没有金额，需人工核对' };
+}
+
 /** 原报表 Activity Type / Action → 标准活动类型；不支持返回 { activity: null, reason }。 */
 function activityOf(raw) {
   const type = raw['activity type'] || '';
@@ -148,6 +162,7 @@ function activityOf(raw) {
   const net = numberOf(raw['net amount']);
   const quantity = numberOf(raw.quantity);
   const description = raw.description || '';
+  if (action === 'TF6') return tf6Of({ symbol: String(raw.symbol || '').trim(), quantity, net });
   switch (type) {
     case 'Trades':
       if (action === 'BUY') return { activity: 'buy' };
@@ -252,6 +267,8 @@ function pairTransfers(entries) {
   const groups = new Map();
   for (const entry of entries) {
     if (entry.activity !== 'transfer_out' && entry.activity !== 'transfer_in') continue;
+    // 只有 BRW（日记账）两端按同日同代码配对；TF6 是外部转入，对手端在别的账户
+    if (String(entry.raw.action || '').toUpperCase() !== 'BRW') continue;
     const key = [entry.raw['account #'], entry.fields.trade_date, bareSymbol(entry.raw.symbol)].join('|');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(entry);
@@ -327,6 +344,11 @@ function decorateCandidate(candidate, raw, symbolMapRequired) {
       candidate.pricesInAssetCurrency = true;
       candidate.listingCurrency = null;
     }
+  }
+  if (candidate.action === 'transfer_in') {
+    // #173：日记账描述的换算依据「CNV@ 1.3700」，只作为与转出成本互相核对的证据（方向不猜，不直接换算成本）
+    const cnv = /CNV@\s*([0-9]+(?:\.[0-9]+)?)/i.exec(raw.description || '');
+    if (cnv && Number(cnv[1]) > 0) candidate.reportCnvRate = Number(cnv[1]);
   }
   const symbol = bareSymbol(raw.symbol);
   if (symbol && INTERNAL_CODE.test(symbol)) candidate.symbolMapRequired = 'INTERNAL_CODE';
