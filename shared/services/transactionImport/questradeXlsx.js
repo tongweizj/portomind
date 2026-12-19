@@ -15,6 +15,7 @@
 // - 标的可能是裸代码（缺 .TO 后缀）或 Questrade 内部代码：裸代码在 US / CA 已有资产中按报表币种唯一解析；
 //   内部代码与跨币种划转的转入端由用户在页面提供代码映射（symbolMap），否则进入待核对，不猜。
 
+const crypto = require('crypto');
 const ExcelJS = require('exceljs');
 const JSZip = require('jszip');
 const standardCsv = require('./standardCsv');
@@ -172,6 +173,15 @@ function cbrOf({ quantity, net }) {
     return { activity: null, skip: { code: 'ZERO_EFFECT_ACTIVITY', reason: 'CBR 份额与金额均为 0，没有账本影响，已保留原行不入账' } };
   }
   return { activity: null, reason: 'CBR 有份额或金额，含义不明，需人工核对' };
+}
+
+// 描述里「BENEFICIARY: <姓名>」标出供款所属受益人（与待处理 CSV 的遮蔽规则同一标签）。
+// 只保留姓名的摘要键（含账号，截断），不把姓名写入流水字段；没有标签即来源不明，返回 null。
+function beneficiaryKeyOf(raw) {
+  const match = /\bbeneficiary\b\s*[:：=]?\s*([^,;\n\r]+)/i.exec(raw.description || '');
+  const name = match ? match[1].trim().replace(/\s+/g, ' ').toUpperCase() : '';
+  if (!name) return null;
+  return crypto.createHash('sha256').update(JSON.stringify(['beneficiary', raw['account #'] || '', name])).digest('hex').slice(0, 16);
 }
 
 /** 现金流水的资金原因是否仍待补充：补助相关活动、负数供款冲正、正数费用返还。 */
@@ -384,6 +394,10 @@ function decorateCandidate(candidate, raw, symbolMapRequired) {
       candidate.pricesInAssetCurrency = true;
       candidate.listingCurrency = null;
     }
+  }
+  if (candidate.kind === 'cash' && (candidate.action === 'cash_in' || candidate.action === 'cash_out')) {
+    const beneficiaryKey = beneficiaryKeyOf(raw);
+    if (beneficiaryKey) candidate.beneficiaryKey = beneficiaryKey;
   }
   if (fundingReasonPending(raw, candidate)) candidate.fundingReasonStatus = 'unconfirmed';
   if (candidate.action === 'transfer_in') {

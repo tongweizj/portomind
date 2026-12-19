@@ -92,6 +92,8 @@ const TransactionSchema = new mongoose.Schema({
   cashFxRate: { type: Number, min: [Number.EPSILON, 'cashFxRate must be greater than zero'], default: undefined },
   // #173：现金流水的资金原因待补充（补助、供款冲正、费用返还等，券商报表只给出实际现金变动）；已补充时为空
   fundingReasonStatus: { type: String, enum: ['unconfirmed'], default: undefined },
+  // #173：供款所属受益人的摘要键（不存姓名）；同日同额的现金流水据此区分不同受益人，缺失即来源不明
+  beneficiaryKey: { type: String, trim: true, default: undefined },
   feeSource: { type: String, enum: ['broker', 'derived', 'user', 'confirmed_zero'], default: undefined },
   // 成交金额 = 数量 × 单价（无编号成交匹配字段，不含佣金/净额）
   grossAmount: { type: Number, default: undefined },

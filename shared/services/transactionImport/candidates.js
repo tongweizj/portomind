@@ -94,7 +94,9 @@ function rawHashOf(candidate) {
   return sha256([
     candidate.action, candidate.symbol, new Date(candidate.date).toISOString(), candidate.dateKind,
     candidate.quantity, candidate.price, candidate.fee, candidate.cashAmount, candidate.cashCurrency,
-    candidate.externalId, candidate.splitRatio ?? null
+    candidate.externalId, candidate.splitRatio ?? null,
+    // 受益人键只在有值时加入，保持无受益人行的历史 rawHash 不变（#173）
+    ...(candidate.beneficiaryKey ? [candidate.beneficiaryKey] : [])
   ]);
 }
 
