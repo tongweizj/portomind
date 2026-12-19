@@ -166,6 +166,48 @@ test('验收 1：汇率缺失或净额与报表汇率冲突时进入核对（CUR
   assert.equal(data.blocking, true);
 });
 
+// 评审修复（#173）：佣金经用户决议后同样要按报表汇率重新核对净额；冲突进入待核对而非硬错误。
+const rateRow = (commission, net) => qtRow({ 'Transaction Date': '2026-03-02', Symbol: 'SYNU', Quantity: '10.00000', Price: '20.00000000',
+  'Gross Amount': '-200.00', Commission: commission, 'Net Amount': net, Currency: 'CAD',
+  Description: 'SYNTHETIC US ETF WE ACTED AS AGENT EXCHANGE RATE: 1.3500' });
+
+test('评审修复：佣金缺失的跨币种成交，用户补的佣金与净额不符时仍被汇率核对拦下，补对后放行', async (t) => {
+  freshWorld(t);
+  const file = await questradeXlsx([rateRow('', '-271.35')]);
+  const first = byRow(await preview(body(file)))[2];
+  assert.equal(first.code, 'FEE_UNKNOWN');
+  const wrong = byRow(await preview(body(file, { resolutions: { R2: { fee: 5 } } })))[2];
+  assert.deepEqual([wrong.disposition, wrong.code], ['review', 'CURRENCY_MISMATCH'], JSON.stringify(wrong));
+  const zero = byRow(await preview(body(file, { resolutions: { R2: { confirmZeroFee: true } } })))[2];
+  assert.deepEqual([zero.disposition, zero.code], ['review', 'CURRENCY_MISMATCH'], JSON.stringify(zero));
+  const right = byRow(await preview(body(file, { resolutions: { R2: { fee: 1 } } })))[2];
+  assert.equal(right.disposition, 'add', JSON.stringify(right));
+});
+
+test('评审修复：汇率与净额冲突是可处理的待核对：可补佣金或跳过，不用改源文件，且不自动入账', async (t) => {
+  freshWorld(t);
+  const file = await questradeXlsx([rateRow('0.00', '-271.35')]);
+  const conflict = byRow(await preview(body(file)))[2];
+  assert.deepEqual([conflict.disposition, conflict.code], ['review', 'CURRENCY_MISMATCH']);
+  assert.deepEqual(conflict.options, ['fee', 'skip']);
+  const skipped = await preview(body(file, { resolutions: { R2: { action: 'skip' } } }));
+  assert.equal(byRow(skipped)[2].disposition, 'skip');
+  const fixed = byRow(await preview(body(file, { resolutions: { R2: { fee: 1 } } })))[2];
+  assert.deepEqual([fixed.disposition, fixed.candidate.fee, fixed.candidate.feeSource], ['add', 1, 'user']);
+});
+
+test('评审修复：受益人键只认「BENEFICIARY: 姓名」冒号形式，普通描述里的 beneficiary 一词不当作姓名', () => {
+  const { decorateCandidate } = require('@portomind/shared/services/transactionImport/questradeXlsx');
+  const keyOf = description => decorateCandidate(
+    { kind: 'cash', action: 'cash_in' }, { description, currency: 'CAD', 'account #': ACCOUNT_NO }
+  ).beneficiaryKey;
+  assert.match(keyOf('SYNTHETIC RESP CONTRIBUTION BENEFICIARY: SYNTHETIC ALPHA'), /^[0-9a-f]{16}$/);
+  assert.equal(keyOf('SYNTHETIC CONTRIBUTION BENEFICIARY: synthetic   alpha'), keyOf('X beneficiary：SYNTHETIC ALPHA'), '大小写、空白与全角冒号归一');
+  assert.equal(keyOf('BENEFICIARY CHANGE FEE REFUND'), undefined);
+  assert.equal(keyOf('SYNTHETIC CONTRIBUTION BENEFICIARY'), undefined);
+  assert.equal(keyOf('SYNTHETIC CONTRIBUTION BENEFICIARY:'), undefined);
+});
+
 // ─────────────────────────────────────────────────────────────
 // 验收 2：TF6 证券转入 / 现金转入；同账户 BRW 两端共同核对
 // ─────────────────────────────────────────────────────────────
