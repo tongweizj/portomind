@@ -44,6 +44,8 @@ function importedFields(preview, row, { sourceAccountId, importBatchId }) {
     cashCurrency: c.cashCurrency,
     cashAmountSource: c.cashAmountSource || undefined,
     cashFxRate: c.cashFxRate ?? undefined,
+    fundingReasonStatus: c.fundingReasonStatus || undefined,
+    beneficiaryKey: c.beneficiaryKey || undefined,
     feeSource: c.feeSource || undefined,
     grossAmount: c.grossAmount ?? undefined,
     pairGroupId: c.pairGroup || undefined,

@@ -337,6 +337,26 @@ function settleTransfer({ ledger, outProbe, outName, inn, outCurrency, inCurrenc
   };
 }
 
+// 报表承接成本与换算依据的互证容差：相对转出成本（两者都是取整后的报表值）
+const COST_EVIDENCE_TOLERANCE = 0.01;
+
+/**
+ * 跨币种划转两端共同核对（#173）：转入端同时给出承接成本（BOOK VALUE）与换算依据（CNV@）时，
+ * 成本按换算依据折回转出币种应与转出成本一致；换算方向报表没有写明，正反两个方向任一吻合即可。
+ * 局限：方向不明所以接受正反任一；换算依据接近 1（如 1.005）时两个方向互相重叠，检查实际上只能拦住相差超过容差的成本，
+ * 不能证明方向正确。这是证据互证而不是校验，最终入账成本仍可由用户补填覆盖。
+ * 都不吻合 → 返回冲突说明，调用方进入待核对（用户补填承接成本可放行）。用户补填的成本不再核对。
+ */
+function costEvidenceConflict({ inn, carryCost, carryCostSource, removedCost, outCurrency, inCurrency }) {
+  const rate = inn.kind === 'row' ? inn.row.candidate.reportCnvRate : null;
+  if (carryCostSource !== 'report' || !rate || outCurrency === inCurrency) return null;
+  // 转出成本不为正时容差无意义（settleTransfer 已拒绝此情形，此处防御）：不在此给出冲突结论
+  if (!(removedCost > 0) || !(carryCost > 0)) return null;
+  const tolerance = COST_EVIDENCE_TOLERANCE * removedCost;
+  if (Math.abs(carryCost * rate - removedCost) <= tolerance || Math.abs(carryCost / rate - removedCost) <= tolerance) return null;
+  return `转入账面成本 ${carryCost} ${inCurrency} 按换算依据 ${rate} 与转出成本 ${removedCost} ${outCurrency} 不一致：请核对两端的成本币种与换算依据，或补填承接成本`;
+}
+
 const costRequiredReason = (outCurrency, inCurrency) =>
   `跨币种划转（${outCurrency} → ${inCurrency}）缺少转入成本与换算依据：请补充转入成本（${inCurrency}）或换算依据（1 ${outCurrency} = ? ${inCurrency}）其中一项`;
 
@@ -467,6 +487,15 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
       fxRate,
       crossCurrency: outCurrency !== inCurrency
     });
+
+    const conflict = costEvidenceConflict({ inn, carryCost, carryCostSource, removedCost, outCurrency, inCurrency });
+    if (conflict) {
+      pairRows.forEach(item => {
+        markReview(item, 'TRANSFER_COST_CONFLICT', conflict, ['transferCost', 'skip']);
+        item.transfer = transferInfo(item);
+      });
+      continue;
+    }
 
     if (carryCost === null) {
       pairRows.forEach(item => {
