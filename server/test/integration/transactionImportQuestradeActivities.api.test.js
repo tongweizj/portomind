@@ -353,3 +353,59 @@ test('验收 3：CBR 有份额或金额时不猜，按不支持报错并保留�
   assert.deepEqual([row.disposition, row.code], ['error', 'UNSUPPORTED_ACTIVITY']);
   assert.match(row.reason, /CBR/);
 });
+
+// ─────────────────────────────────────────────────────────────
+// 验收 4：同日同额的不同受益人供款分别保留；来源不明的重复证据不足
+// ─────────────────────────────────────────────────────────────
+
+const contribution = (beneficiary, date = '2026-03-09', net = '1000.00') => cashRow('CON', 'Deposits', net, date, {
+  Description: beneficiary ? `SYNTHETIC RESP CONTRIBUTION BENEFICIARY: ${beneficiary}` : 'SYNTHETIC RESP CONTRIBUTION'
+});
+
+test('验收 4：同日同额、明确属于不同受益人的供款分别保留；入账后分币种现金回读，重导全部跳过，跨文件同受益人才提示核对', async (t) => {
+  freshWorld(t);
+  const input = body(await questradeXlsx([contribution('SYNTHETIC BETA'), contribution('SYNTHETIC ALPHA')]));
+  const { preview: data, commit } = await previewAndCommit(input);
+  assert.deepEqual([data.counts.add, data.counts.review], [2, 0], JSON.stringify(data.rows.map(row => [row.rowNumber, row.disposition, row.code])));
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+  const txs = await ledger();
+  assert.equal(cashByCurrency(txs).CAD, 2000);
+  assert.equal(new Set(txs.map(tx => tx.beneficiaryKey)).size, 2);
+  assert.equal(JSON.stringify(txs).includes('ALPHA'), true, '描述原文仍保留在备注');
+  assert.equal(txs.every(tx => !/ALPHA|BETA/.test(tx.beneficiaryKey)), true, '受益人键不含姓名');
+
+  const again = await preview(input);
+  assert.deepEqual([again.counts.add, again.counts.skip], [0, 2]);
+
+  // 另一份报表：同日同额、受益人不同于已入账者 → 直接可入；受益人相同 → 提示核对
+  // 另一份报表（供款不在同一行号，避免与已入账行的来源标识重合）
+  const filler = [cashRow('CBT', 'Other', '1.00', '2026-03-12'), cashRow('CBT', 'Other', '2.00', '2026-03-12')];
+  const other = await preview(body(await questradeXlsx([...filler, contribution('SYNTHETIC GAMMA')])));
+  const gamma = other.rows.find(row => row.candidate?.cashAmount === 1000);
+  assert.equal(gamma.disposition, 'add', JSON.stringify(gamma));
+  const same = await preview(body(await questradeXlsx([...filler, contribution('SYNTHETIC ALPHA')])));
+  const sameBeneficiary = same.rows.find(row => row.candidate?.cashAmount === 1000);
+  assert.equal(sameBeneficiary.disposition, 'review', '另一份报表里同受益人同日同额：证据不足以判断是否同一笔，提示核对');
+  assert.equal(sameBeneficiary.code, 'CASH_DUPLICATE');
+});
+
+test('验收 4：来源不明或只有一方带受益人的同日同额供款证据不足：保留原始字段并提示核对，确认另一笔后才入账', async (t) => {
+  freshWorld(t);
+  const input = body(await questradeXlsx([contribution(null), contribution(null), contribution('SYNTHETIC ALPHA')]));
+  const data = await preview(input);
+  const rows = byRow(data);
+  assert.equal(rows[4].disposition, 'add', JSON.stringify(rows[4]));
+  assert.deepEqual([rows[3].code, rows[2].code], ['CASH_DUPLICATE_IN_FILE', 'CASH_DUPLICATE_IN_FILE']);
+  const flagged = data.rows.filter(row => row.code === 'CASH_DUPLICATE_IN_FILE');
+  for (const row of flagged) {
+    assert.deepEqual(row.options, ['skip', 'add']);
+    assert.equal(row.candidate.cashAmount, 1000);
+    assert.match(row.candidate.notes, /RESP CONTRIBUTION/, '保留原始描述');
+  }
+  assert.equal(data.blocking, true);
+
+  const resolutions = Object.fromEntries(flagged.map(row => [row.rowKey, { action: 'add' }]));
+  const { commit } = await previewAndCommit({ ...input, resolutions });
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+  assert.equal(cashByCurrency(await ledger()).CAD, 3000);
+});

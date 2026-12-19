@@ -109,6 +109,8 @@ function sameCashActivity(left, right) {
   if (left.action !== right.action || dayKeyOf(left) !== dayKeyOf(right)) return false;
   if ((left.cashCurrency || null) !== (right.cashCurrency || null)) return false;
   if (left.cashAmount == null || right.cashAmount == null || !sameValue(left.cashAmount, right.cashAmount)) return false;
+  // #173：两笔都明确标出受益人且不同 → 是不同受益人的供款，不算重复；只有一方标出或都没有则证据不足，仍提示核对
+  if (left.beneficiaryKey && right.beneficiaryKey && left.beneficiaryKey !== right.beneficiaryKey) return false;
   if (left.action === 'div_cash' && (left.symbol || right.symbol) && left.symbol !== right.symbol) return false;
   return true;
 }
