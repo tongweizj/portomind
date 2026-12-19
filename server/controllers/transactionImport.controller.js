@@ -38,6 +38,19 @@ exports.commit = async (req, res, next) => {
   }
 };
 
+// #169：下载待处理流水 CSV。入参与预览相同，服务端重算预览后导出全部错误 / 待核对行。
+exports.downloadPendingCsv = async (req, res, next) => {
+  try {
+    const { csv, count } = await transactionImport.downloadPendingCsv(req.params.id, req.body);
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', 'attachment; filename="portomind-pending-transactions.csv"');
+    res.set('X-Pending-Row-Count', String(count));
+    return res.status(200).send(csv);
+  } catch (error) {
+    return respondError(req, res, next, error);
+  }
+};
+
 // TASK-099：暂存待核对的证券划转一端（先到的一端），以及放弃暂存。
 exports.listStagedTransfers = async (req, res, next) => {
   try {

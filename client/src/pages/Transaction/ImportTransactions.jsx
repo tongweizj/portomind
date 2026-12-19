@@ -31,6 +31,7 @@ import {
   useImportCommit,
   useImportFormat,
   useImportPreview,
+  usePendingCsvDownload,
 } from '../../hooks/useTransactionImport';
 import ImportMatchResolution from './ImportMatchResolution';
 import ImportInstrumentIssues from './ImportInstrumentIssues';
@@ -173,6 +174,8 @@ function AccountImport({ account }) {
   const [file, setFile] = useState(null);
   const [mapping, setMapping] = useState(null);
   const [resolutions, setResolutions] = useState({});
+  // #170：上传的修正 CSV（{ name, text }）；存在时预览与确认都带上它，并以「部分确认」模式处理剩余待处理行
+  const [corrections, setCorrections] = useState(null);
   // TASK-102 / #110 / #111：本批标的选择与「已保存 · 待重新预览」标记（只存于页面 state，见 hook 注释）
   const instruments = useInstrumentSelections();
   const { symbolMap, markSaved } = instruments;
@@ -192,7 +195,9 @@ function AccountImport({ account }) {
   // 只有发起后没有新变化的那次预览才能清除失效与「待重新预览」标记；previewSeq 让过期的响应直接作废。
   const revisionRef = useRef(0);
   const previewSeqRef = useRef(0);
+  const correctionInputRef = useRef(null);
   const commitMutation = useImportCommit(account.id);
+  const pendingCsvMutation = usePendingCsvDownload(account.id);
 
   // #111：接收添加页的保存通知；只更新展示，是否匹配以重新预览时服务端判定为准
   useEffect(() => subscribeInstrumentSaved(importRunId, (message) => {
@@ -227,6 +232,7 @@ function AccountImport({ account }) {
     ...(mapping ? { mapping } : {}),
     ...(timeZone ? { timeZone } : {}),
     resolutions,
+    ...(corrections ? { corrections: { name: corrections.name, encoding: 'text', content: corrections.text }, partial: true } : {}),
     ...overrides,
   });
 
@@ -248,6 +254,7 @@ function AccountImport({ account }) {
       setMapping(null);
       setAccountConfirmed(false);
       setResolutions({});
+      setCorrections(null);
       setPreview(null);
       setStale(false);
       setResult(null);
@@ -285,6 +292,36 @@ function AccountImport({ account }) {
     } finally {
       if (seq === previewSeqRef.current) setLoading(false);
     }
+  };
+
+  // #169：下载待处理 CSV。数据行由服务端按当前输入重算；文件在 Excel 中补填后可经标准 CSV 入口预览
+  const handleDownloadPending = async () => {
+    setError(null);
+    try {
+      saveText('portomind-pending-transactions.csv', await pendingCsvMutation.mutateAsync(buildPayload()));
+    } catch (err) {
+      showError(err, '下载待处理 CSV 失败');
+    }
+  };
+
+  // #170：上传修正 CSV 回本批次并立即重新预览；修正内容只经服务端按来源标识对应原报表行
+  const handleCorrectionFile = (event) => {
+    const picked = event.target.files?.[0];
+    event.target.value = '';
+    if (!picked) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const next = { name: picked.name, text: new TextDecoder('utf-8').decode(new Uint8Array(reader.result || new ArrayBuffer(0))) };
+      revisionRef.current += 1;
+      setCorrections(next);
+      runPreview({ corrections: { name: next.name, encoding: 'text', content: next.text }, partial: true });
+    };
+    reader.readAsArrayBuffer(picked);
+  };
+
+  const removeCorrections = () => {
+    setCorrections(null);
+    invalidate();
   };
 
   const handleCommit = async () => {
@@ -392,6 +429,8 @@ function AccountImport({ account }) {
   // 已按本批选择匹配成功的组：保留展示，便于核对或改选
   const matchedGroups = instruments.matchedGroupsOf(instrumentIssues);
   const pendingCount = preview ? (preview.counts.error || 0) + (preview.counts.review || 0) : 0;
+  const correctionReport = preview?.corrections || null;
+  const rejectedCorrections = (preview?.rows || []).filter(row => row.correction?.status === 'rejected');
   const visibleRows = (preview?.rows || [])
     .filter(row => rowFilter === 'all' || row.disposition === 'error' || row.disposition === 'review');
 
@@ -722,6 +761,22 @@ function AccountImport({ account }) {
                 {preview.blockingReasons.map(item => <li key={item.code}>{item.reason}</li>)}
               </ul>
             )}
+            {correctionReport && (
+              <Banner tone={correctionReport.unmatched.length || rejectedCorrections.length ? 'warning' : 'info'} title={`修正文件「${correctionReport.fileName || corrections?.name || ''}」`}>
+                <p>
+                  共 {correctionReport.total} 条：已应用 {correctionReport.applied}，未改动 {correctionReport.unchanged}，
+                  已入账 {correctionReport.alreadyImported}，未采信 {correctionReport.rejected + correctionReport.unmatched.length}。
+                  本次可确认 {preview.writeCount} 笔，其余 {pendingCount} 行仍留在本批次待处理。
+                </p>
+                {(correctionReport.unmatched.length > 0 || rejectedCorrections.length > 0) && (
+                  <ul className="mt-1 list-disc pl-5">
+                    {correctionReport.unmatched.map(item => <li key={`u-${item.line}`}>CSV 第 {item.line} 行：{item.reason}</li>)}
+                    {rejectedCorrections.map(row => <li key={`r-${row.rowKey}`}>报表第 {row.rowNumber} 行：{row.correction.reason}</li>)}
+                  </ul>
+                )}
+                <Button size="sm" className="mt-2" onClick={removeCorrections} disabled={loading || Boolean(result)}>移除修正文件</Button>
+              </Banner>
+            )}
             {preview.requiresSplit && (
               <Banner tone="info">
                 共 {preview.writeCount} 条待写入，超过每次 {preview.commitLimit} 条上限：
@@ -782,6 +837,19 @@ function AccountImport({ account }) {
           <Card bodyClassName="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className={PANEL_TITLE}>流水明细</h3>
+              <input ref={correctionInputRef} type="file" accept=".csv,text/csv" className="hidden"
+                aria-label="上传修正 CSV" onChange={handleCorrectionFile} />
+              <Button size="sm" onClick={() => correctionInputRef.current?.click()} disabled={loading || Boolean(result)}
+                title="上传在表格中补填后的待处理 CSV，按来源标识回填到本批次对应的原报表行">
+                上传修正 CSV
+              </Button>
+              {pendingCount > 0 && (
+                <Button size="sm" onClick={handleDownloadPending}
+                  disabled={loading || stale || pendingCsvMutation.isPending}
+                  title={stale ? '输入已变化，请先重新预览' : '导出全部错误与待核对行，在表格中补填后用标准 CSV 导入'}>
+                  {pendingCsvMutation.isPending ? '正在生成…' : `下载待处理 CSV（${pendingCount} 行）`}
+                </Button>
+              )}
               <Segmented role="group" label="流水明细筛选" value={rowFilter} onChange={setRowFilter}
                 items={[
                   { key: 'all', label: `全部 ${preview.rows.length} 行` },

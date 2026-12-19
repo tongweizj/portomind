@@ -138,6 +138,27 @@ async function skipCommittedRows(rows, { accountId }) {
 }
 
 /**
+ * 来源标识续传识别（#170）：本账户已有流水记着同一原报表行的来源标识（含修正后入账、内容已与原报表不同的行）
+ * → 这一行已入账，显示已有结果。错误行（如原报表不支持的活动）也适用；已被其他原因跳过的行不动。
+ * 返回参与识别的旧流水快照键（计入账本指纹）。
+ */
+async function skipCommittedRefs(rows, { accountId }) {
+  const candidates = rows.filter(row => row.sourceRef && ['pending', 'error', 'review'].includes(row.disposition));
+  if (!candidates.length) return [];
+  const committed = await Transaction.find(visibleQuery({
+    sourceAccountId: accountId, 'source.sourceRef': { $in: candidates.map(row => row.sourceRef) }
+  })).lean();
+  const byRef = new Map(committed.map(tx => [tx.source.sourceRef, tx]));
+  for (const row of candidates) {
+    const tx = byRef.get(row.sourceRef);
+    if (!tx) continue;
+    setSkip(row, tx, `本账户已入账本报表第 ${row.rowNumber} 行`);
+    row.claimedId = String(tx._id);
+  }
+  return committed.map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`);
+}
+
+/**
  * 对 disposition === 'pending' 的行执行匹配；返回参与匹配的旧流水快照键（计入账本指纹）。
  */
 async function matchRows(rows, { accountId }) {
@@ -315,4 +336,4 @@ function applyResolutions(rows, resolutions = {}) {
   }
 }
 
-module.exports = { skipCommittedRows, matchRows, applyResolutions, diffOf, DIFF_FIELDS };
+module.exports = { skipCommittedRefs, skipCommittedRows, matchRows, applyResolutions, diffOf, DIFF_FIELDS };

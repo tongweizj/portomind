@@ -5,7 +5,8 @@ const { IMPORT_COMMIT_LIMIT, IMPORT_PREVIEW_LIMIT, IMPORT_DISPOSITIONS, IMPORT_T
 const standardCsv = require('./standardCsv');
 const { describeAccounts } = require('../brokerageAccount.service');
 const { requireImportAccount, assertAccountScope, checkReportAccount } = require('./account');
-const { skipCommittedRows, matchRows, applyResolutions } = require('./matching');
+const { skipCommittedRows, skipCommittedRefs, matchRows, applyResolutions } = require('./matching');
+const { sourceRefOf, applyCorrections } = require('./corrections');
 const transfers = require('./transfers');
 const { pairRows, enforcePairIntegrity } = require('./pairing');
 const { FX_PAIR_SPEC } = require('./fxPairSpec');
@@ -19,6 +20,9 @@ const { assignChronologicalSequence, planBatches, firstBatchProblem } = require(
 // 预览口径版本，计入 previewToken：匹配或重放口径改变时递增，旧口径下生成的预览一律不能确认。
 // account-1（TASK-119）：匹配、重放、指纹都以券商账户为界（此前以组合为界）。
 const PREVIEW_SCOPE = 'account-1';
+
+// 部分确认（#170）：只放宽这两类「行级」阻塞，整批问题（缺列、时区待确认、首批不成立）仍然阻塞。
+const ROW_LEVEL_BLOCKS = Object.freeze(['ROW_ERRORS', 'UNRESOLVED_REVIEW']);
 
 function ledgerFingerprintOf({ accountId, ledger, matchedIds }) {
   const ledgerKeys = ledger.map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`).sort();
@@ -75,6 +79,9 @@ async function computePreview(requestedAccountId, input) {
   assertAccountScope(input, requestedAccountId);
   const account = await requireImportAccount(requestedAccountId);
   const accountId = String(account._id);
+  const partial = input.partial === true;
+  // 修正文件对应的原行与下载时的导出值，取自同一输入、不带修正的预览
+  const baseline = input.corrections ? await computePreview(requestedAccountId, { ...input, corrections: undefined }) : null;
 
   const file = decodeFile(input.file, format);
   const parser = PARSERS[format];
@@ -90,6 +97,10 @@ async function computePreview(requestedAccountId, input) {
   if (parsed.rows.length > IMPORT_PREVIEW_LIMIT) {
     throw businessError(413, 'IMPORT_FILE_TOO_LARGE', `单个文件最多 ${IMPORT_PREVIEW_LIMIT} 行`);
   }
+  for (const row of parsed.rows) row.sourceRef = sourceRefOf(accountId, format, row);
+  const correctionReport = baseline
+    ? applyCorrections({ corrections: input.corrections, rows: parsed.rows, baselineRows: baseline.rows, defaultTimeZone: input.timeZone || undefined })
+    : null;
   const mappedColumns = new Set(Object.values(parsed.mapping));
   // 标的 / 数量 / 单价 / 金额按活动类型逐行校验（现金类文件可以没有数量单价列）；
   // 只有划转行的文件（TASK-099）不涉及现金，可以不映射币种列
@@ -113,6 +124,8 @@ async function computePreview(requestedAccountId, input) {
     markReview(row, 'TIME_ZONE_UNCONFIRMED', '报表有成交时间但没有时区：请确认按北京或多伦多时间解读', ['timeZone', 'skip']);
   }
 
+  // #170：原报表行已入账（含修正后入账）→ 显示已有结果，不再写入
+  const committedRefs = await skipCommittedRefs(rows, { accountId });
   const accountCheck = await checkReportAccount(rows, account, format);
   // 其他账户的行已跳过，不再要求确认时区
   const requiresTimeZone = rows.some(row => row.code === 'TIME_ZONE_UNCONFIRMED');
@@ -132,7 +145,7 @@ async function computePreview(requestedAccountId, input) {
     if (row.disposition === 'review' && row.code === 'FEE_UNKNOWN') row.rawHash = rawHashOf({ ...row.candidate, fee: null });
   }
   // 决定 8：已入账的报表行（账户 + 行号 + 内容）自动跳过，重新上传同一文件即续传下一批
-  const committedKeys = await skipCommittedRows(rows, { accountId });
+  const committedKeys = [...committedRefs, ...await skipCommittedRows(rows, { accountId })];
   // TASK-101：换汇两端配对（显式组号 / 用户指定 / 同账户同日唯一建议）；未配对端进入待核对
   pairRows(rows, FX_PAIR_SPEC, resolutions);
   // 划转行（TASK-099）不参与成交匹配，由 transfers.resolveTransfers 配对 / 暂存 / 核对承接成本
@@ -169,11 +182,13 @@ async function computePreview(requestedAccountId, input) {
   if (counts.error) blockingReasons.push({ code: 'ROW_ERRORS', reason: `${counts.error} 行存在错误` });
   if (counts.review) blockingReasons.push({ code: 'UNRESOLVED_REVIEW', reason: `${counts.review} 行待核对` });
   const batches = planBatches(rows);
-  if (!blockingReasons.length) {
+  // 部分确认时，错误行与待核对行不阻塞（其余行仍须通过首批与非空校验）
+  const isHard = reason => !partial || !ROW_LEVEL_BLOCKS.includes(reason.code);
+  if (!blockingReasons.some(isHard)) {
     const problem = firstBatchProblem(rows, batches, ledger, transferPlan.extraProbes);
     if (problem) blockingReasons.push({ code: 'FIRST_BATCH_INVALID', reason: problem });
   }
-  if (!blockingReasons.length && counts.add + counts.update + counts.stage === 0) {
+  if (!blockingReasons.some(isHard) && counts.add + counts.update + counts.stage === 0) {
     blockingReasons.push({ code: 'NOTHING_TO_IMPORT', reason: '没有需要写入的流水' });
   }
 
@@ -184,6 +199,8 @@ async function computePreview(requestedAccountId, input) {
     identity: [account.broker, account.accountKeyHash],
     accountCheck: accountCheck.status,
     format,
+    // partial 决定哪些阻塞放行：预览与确认不一致须作为输入变化（409）而不是晚到的 IMPORT_BLOCKED（422）
+    partial,
     rows: rows.map(row => [row.rowKey, row.disposition, row.code || null, row.rawHash || null, row.candidate?.notes || null, row.targetId || null, row.orderRank ?? null, row.pair?.groupId || null,
       row.transfer ? [row.pairKey || null, row.transfer.partner?.id || null, row.transfer.carryCost ?? null, row.transfer.fxRate ?? null] : null]),
     counterpartAccountIds: transferPlan.counterpartAccountIds
@@ -205,7 +222,9 @@ async function computePreview(requestedAccountId, input) {
     rows,
     counts,
     batches,
-    blocking: blockingReasons.length > 0,
+    blocking: blockingReasons.some(isHard),
+    partial,
+    corrections: correctionReport,
     blockingReasons,
     previewToken,
     ledgerFingerprint,
@@ -241,6 +260,8 @@ async function toPreviewResponse(preview) {
       reason: row.reason || null,
       options: row.options || [],
       resolved: Boolean(row.resolved),
+      // #170：修正文件对这一行的处理结果（applied / unchanged / rejected / already_imported）；无修正为 null
+      correction: row.correction || null,
       matches: row.matches || [],
       duplicateOf: row.duplicateOf || null,
       targetId: row.targetId || null,
@@ -262,6 +283,9 @@ async function toPreviewResponse(preview) {
     positionsAfter: preview.positionsAfter,
     counts: preview.counts,
     blocking: preview.blocking,
+    // #170：部分确认模式（错误 / 待核对行留在原批次，只确认可成立的行）与修正文件处理汇总
+    partial: preview.partial,
+    corrections: preview.corrections,
     blockingReasons: preview.blockingReasons,
     commitLimit: IMPORT_COMMIT_LIMIT,
     // 全部批次待写入的来源流水总数（add / update / stage）
