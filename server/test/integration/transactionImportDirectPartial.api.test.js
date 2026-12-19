@@ -177,15 +177,30 @@ test('AC-03：账户不匹配、缺必需列、预览过期仍阻止确认', asy
   assert.equal(world.transactions.length, 1);
 });
 
-test('AC-03：时区未确认仍阻止确认（确认时区前不写入）', async (t) => {
+test('AC-03：时区未确认（成交时间无时区）在 partial:true 下仍阻止确认，提供时区后可确认', async (t) => {
   const world = freshWorld(t);
-  const input = body(await xlsx([qtRow({ 'Transaction Date': '2026-03-02 09:30:00 AM' })]));
+  const header = 'activity_type,trade_date,trade_time,time_zone,symbol,market,quantity,unit_price,cash_currency,commission';
+  const line = (date, time) => `buy,${date},${time},,SYNQ,CA,10,20,CAD,0`;
+  const input = {
+    format: 'standard', partial: true,
+    file: { name: 'synthetic-tz.csv', encoding: 'text', content: [header, line('2026-03-02', '10:30:00'), line('2026-03-03', '')].join('\n') }
+  };
   const preview = await previewOf(input);
-  if (preview.requiresTimeZone) {
-    assert.equal(preview.blocking, true);
-    assert.equal((await commit(input, preview)).status, 422);
-    assert.equal(world.transactions.length, 0);
-  }
+  assert.equal(preview.requiresTimeZone, true);
+  assert.equal(rowOf(preview, 2).code, 'TIME_ZONE_UNCONFIRMED');
+  assert.equal(rowOf(preview, 3).disposition, 'add');
+  assert.equal(preview.blocking, true);
+  assert.ok(preview.blockingReasons.some(item => item.code === 'TIME_ZONE_REQUIRED'));
+  const blocked = await commit(input, preview);
+  assert.equal(blocked.status, 422);
+  assert.equal((await blocked.json()).code, 'IMPORT_BLOCKED');
+  assert.equal(world.transactions.length, 0);
+
+  const confirmed = { ...input, timeZone: 'America/Toronto' };
+  const ok = await previewOf(confirmed);
+  assert.equal(ok.blocking, false);
+  assert.equal((await commit(confirmed, ok)).status, 201);
+  assert.equal(world.transactions.length, 2);
 });
 
 test('AC-03：依赖未入账买入的卖出留待核对，不单独入账', async (t) => {
