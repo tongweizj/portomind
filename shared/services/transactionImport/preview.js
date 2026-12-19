@@ -12,7 +12,7 @@ const { pairRows, enforcePairIntegrity } = require('./pairing');
 const { FX_PAIR_SPEC } = require('./fxPairSpec');
 const { businessError, sha256, markReview } = require('./common');
 const { PARSERS, decodeFile, applySymbolMap, validateInput } = require('./input');
-const { resolveAssets, rawHashOf, applyCashDerivation, applyFeeResolution } = require('./candidates');
+const { resolveAssets, rawHashOf, applyCashDerivation, applyFeeResolution, applyRateCheck } = require('./candidates');
 const { probeOf, validateLedger } = require('./ledger');
 const { buildInstrumentIssues } = require('./instrumentIssues');
 const { assignChronologicalSequence, planBatches, firstBatchProblem } = require('./batching');
@@ -139,7 +139,8 @@ async function computePreview(requestedAccountId, input) {
     if (row.disposition !== 'pending') continue;
     const resolution = resolutions[row.rowKey];
     applyFeeResolution(row, resolution);
-    if (row.disposition === 'pending') {
+    if (row.disposition === 'pending') applyRateCheck(row, resolution);
+    if (row.disposition === 'pending' || row.code === 'CURRENCY_MISMATCH') {
       applyCashDerivation(row);
       row.rawHash = rawHashOf(row.candidate);
     }
