@@ -103,8 +103,8 @@ const CASH_RATE_TOLERANCE = Object.freeze({ absolute: 0.02, relative: 0.001 });
 
 /**
  * 跨币种成交（#173，Questrade EXCHANGE RATE）：报表单价 / 佣金已是资产币种，现金净额为现金币种。
- * 不换算单价与佣金，只记录报表汇率（1 资产币种 = rate 现金币种），并按 (成交金额 ± 佣金) × 汇率核对券商净额。
- * 净额与按汇率推算的值相差超过容差 → 返回冲突说明（调用方进入待核对）；一致或无法比较返回 null。
+ * 不换算单价与佣金，只记录报表汇率（1 资产币种 = rate 现金币种）；净额核对见 reportedCashRateConflict，
+ * 须在佣金确定（含用户补值 / 确认按零）之后执行。
  */
 function applyReportedCashRate(candidate, rate) {
   candidate.cashFxRate = rate;
@@ -112,15 +112,33 @@ function applyReportedCashRate(candidate, rate) {
   if (candidate.feeSource === 'derived') { candidate.fee = null; candidate.feeSource = 'unknown'; }
   candidate.reportGrossAmount = roundAmount(candidate.grossAmount * rate);
   candidate.reportFee = candidate.fee === null ? undefined : roundAmount(candidate.fee * rate);
-  if (candidate.cashAmountSource !== 'broker' || candidate.fee === null) return null;
-  const sign = candidate.action === 'buy' ? -1 : 1;
-  const expected = roundAmount(sign === -1
-    ? -(candidate.reportGrossAmount + candidate.reportFee)
-    : candidate.reportGrossAmount - candidate.reportFee);
+}
+
+/** 用户补填佣金（资产币种）：覆盖当前佣金并同步报表币种佣金。非法值返回 false。 */
+function overrideFee(candidate, value) {
+  const fee = Number(value);
+  if (value === undefined || value === null || value === '' || !Number.isFinite(fee) || fee < 0) return false;
+  candidate.fee = fee;
+  candidate.feeSource = 'user';
+  if (candidate.cashFxRate) candidate.reportFee = roundAmount(fee * candidate.cashFxRate);
+  return true;
+}
+
+/**
+ * 按 (成交金额 ± 佣金) × 报表汇率 核对券商净额。净额与推算值相差超过容差 → 返回冲突说明；
+ * 一致，或无券商净额 / 佣金未知而无法比较 → null。
+ */
+function reportedCashRateConflict(candidate) {
+  const rate = candidate.cashFxRate;
+  if (!rate || candidate.cashAmountSource !== 'broker' || candidate.fee === null) return null;
+  const reportFee = roundAmount(candidate.fee * rate);
+  const expected = roundAmount(candidate.action === 'buy'
+    ? -(candidate.reportGrossAmount + reportFee)
+    : candidate.reportGrossAmount - reportFee);
   const tolerance = Math.max(CASH_RATE_TOLERANCE.absolute, CASH_RATE_TOLERANCE.relative * Math.abs(expected));
   const difference = roundAmount(candidate.cashAmount - expected);
   if (Math.abs(difference) <= tolerance) return null;
-  return `报表现金净额 ${candidate.cashAmount} ${candidate.cashCurrency} 与按报表汇率 ${rate} 推算的 ${expected} 相差 ${difference}：汇率与金额证据冲突，请核对原报表`;
+  return `报表现金净额 ${candidate.cashAmount} ${candidate.cashCurrency} 与按报表汇率 ${rate} 推算的 ${expected} 相差 ${difference}：汇率与金额证据冲突，请核对原报表；可补填佣金（${candidate.currency || '资产币种'}）后重新核对，或跳过此行`;
 }
 
 /** 券商净额与「成交金额 ± 佣金」之差（保留分币差异，仅供核对展示）；无法比较或一致时为 null。 */
@@ -587,6 +605,8 @@ module.exports = {
   deriveCashAmount,
   convertTradeToAssetCurrency,
   applyReportedCashRate,
+  reportedCashRateConflict,
+  overrideFee,
   cashDifferenceOf,
   buildTemplate,
   autoMapping,

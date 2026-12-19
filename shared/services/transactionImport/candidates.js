@@ -49,8 +49,10 @@ async function resolveAssets(rows) {
   const bySymbol = new Map(assets.map(asset => [asset.symbol, asset]));
   for (const row of rows) {
     if (row.disposition !== 'pending' || !row.candidate.symbolOptions) continue;
-    // 报表给出证券交易币种（#102 Questrade）时，只接受币种一致的资产
-    const listingCurrency = row.candidate.listingCurrency;
+    // 报表给出证券交易币种（#102 Questrade）时，只接受币种一致的资产；
+    // 带报表汇率的跨币种成交（#173）例外：Currency 是现金净额币种，不能据此限定资产（币种一致反而是错误信号），
+    // 保留 listingCurrency 原值供分组与提示使用，多个资产同名时仍交用户选择。
+    const listingCurrency = row.candidate.pricesInAssetCurrency ? null : row.candidate.listingCurrency;
     const found = row.candidate.symbolOptions.filter(symbol => bySymbol.has(symbol) &&
       (!listingCurrency || bySymbol.get(symbol).currency === listingCurrency));
     if (found.length === 1) { row.candidate.symbol = found[0]; continue; }
@@ -79,9 +81,8 @@ async function resolveAssets(rows) {
         continue;
       }
       if (row.candidate.pricesInAssetCurrency) {
-        // Questrade（#173）：单价 / 佣金本就是资产币种，只按报表汇率核对净额，冲突不入账
-        const conflict = standardCsv.applyReportedCashRate(row.candidate, row.candidate.reportFxRate);
-        if (conflict) { markError(row, 'CURRENCY_MISMATCH', conflict); continue; }
+        // Questrade（#173）：单价 / 佣金本就是资产币种，只记录报表汇率；净额核对在佣金确定后进行（applyRateCheck）
+        standardCsv.applyReportedCashRate(row.candidate, row.candidate.reportFxRate);
       } else {
         standardCsv.convertTradeToAssetCurrency(row.candidate, row.candidate.reportFxRate);
       }
@@ -106,6 +107,18 @@ function applyCashDerivation(row) {
   row.candidate.cashDifference = standardCsv.cashDifferenceOf(row.candidate);
 }
 
+// #173：跨币种成交在佣金确定之后（含用户补值 / 确认按零）按报表汇率核对净额。
+// 冲突是待核对而非硬错误：用户可补填佣金重新核对，或跳过；不会在冲突时自动放行入账（缺价不猜）。
+function applyRateCheck(row, resolution) {
+  const candidate = row.candidate;
+  if (!candidate.pricesInAssetCurrency || !candidate.cashFxRate) return;
+  let conflict = standardCsv.reportedCashRateConflict(candidate);
+  if (conflict && resolution && standardCsv.overrideFee(candidate, resolution.fee)) {
+    conflict = standardCsv.reportedCashRateConflict(candidate);
+  }
+  if (conflict) markReview(row, 'CURRENCY_MISMATCH', conflict, ['fee', 'skip']);
+}
+
 // 佣金未知：需用户补值（fee）或明确按零（confirmZeroFee）。决议后成为 user / confirmed_zero。
 function applyFeeResolution(row, resolution) {
   if (row.candidate.fee !== null) return;
@@ -125,4 +138,4 @@ function applyFeeResolution(row, resolution) {
   markReview(row, 'FEE_UNKNOWN', '佣金缺失且无法由现金净额推导：请补填佣金或确认按 0 处理', ['fee', 'confirmZeroFee', 'skip']);
 }
 
-module.exports = { resolveAssets, rawHashOf, applyCashDerivation, applyFeeResolution };
+module.exports = { resolveAssets, rawHashOf, applyCashDerivation, applyFeeResolution, applyRateCheck };
