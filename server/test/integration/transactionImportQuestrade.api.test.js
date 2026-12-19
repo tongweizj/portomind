@@ -10,7 +10,6 @@ process.env.LOG_DIR = require('node:path').join(require('node:os').tmpdir(), 'po
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const JSZip = require('jszip');
 const ExcelJS = require('exceljs');
 
 const app = require('../../app');
@@ -18,10 +17,10 @@ const { installAdminSession, uninstallSessionStub, authHeaders } = require('../h
 const { installImportWorld } = require('../helpers/importWorld');
 const { completeAccount, importPath, commitBody } = require('../helpers/accountImport');
 const marketData = require('@portomind/shared/services/marketData.service');
+const { ACCOUNT_NO, QT_HEADERS, ZERO, qtRow, questradeXlsx } = require('../helpers/questradeXlsx');
 
 const ACCOUNT = '64b000000000000000000d01';
 const PORTFOLIO_A = '64b000000000000000000c51';
-const ACCOUNT_NO = '90000001';
 
 let server;
 let baseUrl;
@@ -46,54 +45,6 @@ async function call(method, pathname, body) {
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   return { status: response.status, body: await response.json() };
-}
-
-const QT_HEADERS = ['Transaction Date', 'Settlement Date', 'Action', 'Symbol', 'Description', 'Quantity', 'Price',
-  'Gross Amount', 'Commission', 'Net Amount', 'Currency', 'Account #', 'Activity Type', 'Account Type'];
-
-const ZERO = { Quantity: '0.00000', Price: '0.00000000', 'Gross Amount': '0.00', Commission: '0.00' };
-
-// 合成行（默认一笔加股买入）；日期按原报表写成「YYYY-MM-DD 12:00:00 AM」
-function qtRow(row) {
-  const base = {
-    'Transaction Date': '2026-03-02', 'Settlement Date': '2026-03-03', Action: 'Buy', Symbol: 'SYNQ.TO',
-    Description: 'SYNTHETIC CA EQUITY ETF WE ACTED AS AGENT', Quantity: '10.00000', Price: '20.00000000',
-    'Gross Amount': '-200.00', Commission: '0.00', 'Net Amount': '-200.00', Currency: 'CAD',
-    'Account #': ACCOUNT_NO, 'Activity Type': 'Trades', 'Account Type': 'Individual Margin'
-  };
-  const merged = { ...base, ...row };
-  for (const key of ['Transaction Date', 'Settlement Date']) {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(merged[key])) merged[key] = `${merged[key]} 12:00:00 AM`;
-  }
-  return merged;
-}
-
-function escapeXml(text) {
-  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-function columnName(index) {
-  let name = '';
-  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
-  return name;
-}
-
-// 仿原报表包结构：BOM + x: 前缀命名空间、xl/worksheets/sheet.xml、绝对路径关系、t="str" 字符串单元格
-async function questradeXlsx(rows, { sheetName = 'Activities', headers = QT_HEADERS } = {}) {
-  const bom = '\uFEFF<?xml version="1.0" encoding="utf-8"?>';
-  const ns = 'xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
-  const records = [headers, ...rows.map(row => headers.map(header => row[header] ?? ''))];
-  const sheetRows = records.map((cells, r) => `<x:row r="${r + 1}">${cells.map((value, c) => (value === ''
-    ? ''
-    : `<x:c r="${columnName(c)}${r + 1}" t="str"><x:v>${escapeXml(value)}</x:v></x:c>`)).join('')}</x:row>`).join('');
-  const zip = new JSZip();
-  zip.file('[Content_Types].xml', `${bom}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml" /><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml" /><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml" /><Override PartName="/xl/worksheets/sheet.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml" /></Types>`);
-  zip.file('_rels/.rels', `${bom}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="/xl/workbook.xml" Id="R0000000000000001" /></Relationships>`);
-  zip.file('xl/workbook.xml', `${bom}<x:workbook ${ns}><x:bookViews><x:workbookView /></x:bookViews><x:sheets><x:sheet name="${escapeXml(sheetName)}" sheetId="1" r:id="R0000000000000002" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" /></x:sheets></x:workbook>`);
-  zip.file('xl/_rels/workbook.xml.rels', `${bom}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="/xl/styles.xml" Id="rIdStyles" /><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet.xml" Id="R0000000000000002" /></Relationships>`);
-  zip.file('xl/styles.xml', `${bom}<x:styleSheet ${ns} />`);
-  zip.file('xl/worksheets/sheet.xml', `${bom}<x:worksheet ${ns}><x:sheetData>${sheetRows}</x:sheetData></x:worksheet>`);
-  return (await zip.generateAsync({ type: 'nodebuffer' })).toString('base64');
 }
 
 // 普通工作簿（如用 Excel 另存）：exceljs 写出，数字为数值、日期为日期
@@ -230,7 +181,7 @@ test('换汇两端按同账户同日配对，拆股按描述推算比例，跨�
   // 原报表新 → 旧：第 2–3 行划转（最新），4–5 行换汇，6 行拆股，7–8 行买入（最早）
   const content = await questradeXlsx([
     qtRow({ 'Transaction Date': '2026-04-10', 'Settlement Date': '2026-04-10', 'Activity Type': 'Other', Action: 'BRW', Symbol: 'SYNJ',
-      Description: 'SYNTHETIC USD ETF JOURNAL POSITION FROM CAD BOOK VALUE: $1,020.00 CNV@ 1.3700', ...ZERO, Quantity: '100.00000', 'Net Amount': '0.00', Currency: 'USD' }),
+      Description: 'SYNTHETIC USD ETF JOURNAL POSITION FROM CAD BOOK VALUE: $948.91 CNV@ 1.3700', ...ZERO, Quantity: '100.00000', 'Net Amount': '0.00', Currency: 'USD' }),
     qtRow({ 'Transaction Date': '2026-04-10', 'Settlement Date': '2026-04-10', 'Activity Type': 'Other', Action: 'BRW', Symbol: 'SYNJ',
       Description: 'SYNTHETIC USD ETF JOURNAL POSITION TO USD', ...ZERO, Quantity: '-100.00000', 'Net Amount': '0.00', Currency: 'CAD' }),
     qtRow({ 'Transaction Date': '2026-04-02', 'Settlement Date': '2026-04-02', 'Activity Type': 'FX conversion', Action: 'FXT', Symbol: '',
@@ -253,7 +204,7 @@ test('换汇两端按同账户同日配对，拆股按描述推算比例，跨�
     ['add', 'split', 9, 2]);
   // 划转：转入端为另一币种上市代码，待提供代码映射（依赖证据缺失 → 阻塞）
   assert.deepEqual([byRow[2].code, byRow[2].symbolMapKey, byRow[2].candidate.transferCost, byRow[2].candidate.transferCostCurrency],
-    ['SYMBOL_UNMAPPED', 'SYNJ@USD', 1020, 'USD']);
+    ['SYMBOL_UNMAPPED', 'SYNJ@USD', 948.91, 'USD']);
   assert.equal(byRow[2].candidate.pairGroup, byRow[3].candidate.pairGroup);
   assert.equal(first.blocking, true);
 
@@ -275,7 +226,7 @@ test('换汇两端按同账户同日配对，拆股按描述推算比例，跨�
   assert.equal(list.find(p => p.symbol === 'SYNJ.TO'), undefined);
   const usdLine = list.find(p => p.symbol === 'SYNJ.U.TO');
   assert.equal(usdLine.quantity, 100);
-  assert.equal(usdLine.totalCost ?? usdLine.costBasis, 1020);
+  assert.equal(usdLine.totalCost ?? usdLine.costBasis, 948.91);
 });
 
 test('另存为普通工作簿（数值与日期单元格）同样可导入', async (t) => {
