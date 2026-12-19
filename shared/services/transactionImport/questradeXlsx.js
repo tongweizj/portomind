@@ -197,6 +197,13 @@ function bookValueOf(description) {
   return match ? match[1].replace(/,/g, '') : '';
 }
 
+// 描述中的券商汇率「EXCHANGE RATE: 1.3500」（1 资产币种折合多少现金币种）；缺失或非正数为 null
+function exchangeRateOf(description) {
+  const match = /EXCHANGE RATE\s*[:=@]?\s*([0-9]+(?:\.[0-9]+)?)/i.exec(description || '');
+  const rate = match ? Number(match[1]) : NaN;
+  return rate > 0 ? rate : null;
+}
+
 function toStandardFields(raw, activity, line) {
   const description = raw.description || '';
   const fields = {
@@ -312,6 +319,15 @@ function decorateCandidate(candidate, raw, symbolMapRequired) {
   candidate.marketCandidates = MARKET_CANDIDATES;
   // Questrade 的 Currency 是该行证券的交易币种：裸代码按此在 US / CA 资产中消歧
   candidate.listingCurrency = String(raw.currency || '').toUpperCase() || null;
+  if (candidate.kind === 'trade' && (candidate.action === 'buy' || candidate.action === 'sell')) {
+    const rate = exchangeRateOf(raw.description);
+    if (rate) {
+      // #173：跨币种成交的单价 / 佣金是资产币种，Currency 只是现金净额币种，不能据此限定资产
+      candidate.reportFxRate = rate;
+      candidate.pricesInAssetCurrency = true;
+      candidate.listingCurrency = null;
+    }
+  }
   const symbol = bareSymbol(raw.symbol);
   if (symbol && INTERNAL_CODE.test(symbol)) candidate.symbolMapRequired = 'INTERNAL_CODE';
   if (symbolMapRequired) candidate.symbolMapRequired = symbolMapRequired;

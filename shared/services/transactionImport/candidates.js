@@ -78,7 +78,13 @@ async function resolveAssets(rows) {
         markError(row, 'CURRENCY_MISMATCH', `成交币种 ${row.candidate.cashCurrency} 与资产币种 ${asset.currency} 不一致，且报表未给出汇率（跨币种成交需要报表汇率）`);
         continue;
       }
-      standardCsv.convertTradeToAssetCurrency(row.candidate, row.candidate.reportFxRate);
+      if (row.candidate.pricesInAssetCurrency) {
+        // Questrade（#173）：单价 / 佣金本就是资产币种，只按报表汇率核对净额，冲突不入账
+        const conflict = standardCsv.applyReportedCashRate(row.candidate, row.candidate.reportFxRate);
+        if (conflict) { markError(row, 'CURRENCY_MISMATCH', conflict); continue; }
+      } else {
+        standardCsv.convertTradeToAssetCurrency(row.candidate, row.candidate.reportFxRate);
+      }
     }
     row.asset = { type: asset.type, market: asset.market, currency: asset.currency };
   }
