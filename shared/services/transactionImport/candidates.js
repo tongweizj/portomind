@@ -78,7 +78,13 @@ async function resolveAssets(rows) {
         markError(row, 'CURRENCY_MISMATCH', `成交币种 ${row.candidate.cashCurrency} 与资产币种 ${asset.currency} 不一致，且报表未给出汇率（跨币种成交需要报表汇率）`);
         continue;
       }
-      standardCsv.convertTradeToAssetCurrency(row.candidate, row.candidate.reportFxRate);
+      if (row.candidate.pricesInAssetCurrency) {
+        // Questrade（#173）：单价 / 佣金本就是资产币种，只按报表汇率核对净额，冲突不入账
+        const conflict = standardCsv.applyReportedCashRate(row.candidate, row.candidate.reportFxRate);
+        if (conflict) { markError(row, 'CURRENCY_MISMATCH', conflict); continue; }
+      } else {
+        standardCsv.convertTradeToAssetCurrency(row.candidate, row.candidate.reportFxRate);
+      }
     }
     row.asset = { type: asset.type, market: asset.market, currency: asset.currency };
   }
@@ -88,7 +94,9 @@ function rawHashOf(candidate) {
   return sha256([
     candidate.action, candidate.symbol, new Date(candidate.date).toISOString(), candidate.dateKind,
     candidate.quantity, candidate.price, candidate.fee, candidate.cashAmount, candidate.cashCurrency,
-    candidate.externalId, candidate.splitRatio ?? null
+    candidate.externalId, candidate.splitRatio ?? null,
+    // 受益人键只在有值时加入，保持无受益人行的历史 rawHash 不变（#173）
+    ...(candidate.beneficiaryKey ? [candidate.beneficiaryKey] : [])
   ]);
 }
 

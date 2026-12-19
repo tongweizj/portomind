@@ -98,6 +98,31 @@ function convertTradeToAssetCurrency(candidate, rate) {
   if (candidate.fee) candidate.fee = roundAmount(candidate.fee / rate);
 }
 
+// 报表汇率核对容差（现金币种）：汇率与金额均为取整后的报表值，允许分币与万分位汇率舍入
+const CASH_RATE_TOLERANCE = Object.freeze({ absolute: 0.02, relative: 0.001 });
+
+/**
+ * 跨币种成交（#173，Questrade EXCHANGE RATE）：报表单价 / 佣金已是资产币种，现金净额为现金币种。
+ * 不换算单价与佣金，只记录报表汇率（1 资产币种 = rate 现金币种），并按 (成交金额 ± 佣金) × 汇率核对券商净额。
+ * 净额与按汇率推算的值相差超过容差 → 返回冲突说明（调用方进入待核对）；一致或无法比较返回 null。
+ */
+function applyReportedCashRate(candidate, rate) {
+  candidate.cashFxRate = rate;
+  // 佣金由净额推算出的值混用了两种币种，不可信：退回未知，由用户补值或确认按零
+  if (candidate.feeSource === 'derived') { candidate.fee = null; candidate.feeSource = 'unknown'; }
+  candidate.reportGrossAmount = roundAmount(candidate.grossAmount * rate);
+  candidate.reportFee = candidate.fee === null ? undefined : roundAmount(candidate.fee * rate);
+  if (candidate.cashAmountSource !== 'broker' || candidate.fee === null) return null;
+  const sign = candidate.action === 'buy' ? -1 : 1;
+  const expected = roundAmount(sign === -1
+    ? -(candidate.reportGrossAmount + candidate.reportFee)
+    : candidate.reportGrossAmount - candidate.reportFee);
+  const tolerance = Math.max(CASH_RATE_TOLERANCE.absolute, CASH_RATE_TOLERANCE.relative * Math.abs(expected));
+  const difference = roundAmount(candidate.cashAmount - expected);
+  if (Math.abs(difference) <= tolerance) return null;
+  return `报表现金净额 ${candidate.cashAmount} ${candidate.cashCurrency} 与按报表汇率 ${rate} 推算的 ${expected} 相差 ${difference}：汇率与金额证据冲突，请核对原报表`;
+}
+
 /** 券商净额与「成交金额 ± 佣金」之差（保留分币差异，仅供核对展示）；无法比较或一致时为 null。 */
 function cashDifferenceOf(candidate) {
   if (candidate.cashAmountSource !== 'broker' || candidate.fee === null || candidate.feeSource === 'derived') return null;
@@ -561,6 +586,7 @@ module.exports = {
   ACTIVITY_RULES,
   deriveCashAmount,
   convertTradeToAssetCurrency,
+  applyReportedCashRate,
   cashDifferenceOf,
   buildTemplate,
   autoMapping,
