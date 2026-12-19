@@ -165,3 +165,116 @@ test('验收 1：汇率缺失或净额与报表汇率冲突时进入核对（CUR
   assert.match(rows[3].reason, /冲突/);
   assert.equal(data.blocking, true);
 });
+
+// ─────────────────────────────────────────────────────────────
+// 验收 2：TF6 证券转入 / 现金转入；同账户 BRW 两端共同核对
+// ─────────────────────────────────────────────────────────────
+
+function standardBody(accountId, content) {
+  return { format: 'standard', file: { name: 'synthetic-transfer.csv', content }, sourceAccount: { id: accountId } };
+}
+
+function seededBuy(overrides = {}) {
+  return {
+    _id: '64b000000000000000000c91', sourceAccountId: ACCOUNT_B,
+    symbol: 'SYNQ.TO', assetType: 'etf', market: 'CA', currency: 'CAD', action: 'buy', quantity: 100, price: 10, fee: 0,
+    date: new Date('2026-01-05T00:00:00.000Z'),
+    createdAt: new Date('2026-01-05T00:00:00.000Z'), updatedAt: new Date('2026-01-05T00:00:00.000Z'),
+    ...overrides
+  };
+}
+
+const TF6_FILE = [
+  // 原报表新 → 旧
+  qtRow({ 'Transaction Date': '2026-03-05', 'Settlement Date': '2026-03-05', 'Activity Type': 'Deposits', Action: 'TF6', Symbol: '',
+    Description: 'SYNTHETIC CASH TRANSFER IN', ...ZERO, 'Net Amount': '500.00' }),
+  qtRow({ 'Transaction Date': '2026-03-04', Action: 'Sell', Symbol: 'SYNQ.TO', Quantity: '-50.00000', Price: '12.00000000',
+    'Gross Amount': '600.00', Commission: '0.00', 'Net Amount': '600.00' }),
+  qtRow({ 'Transaction Date': '2026-03-03', Action: 'Sell', Symbol: 'SYNQ.TO', Quantity: '-40.00000', Price: '12.00000000',
+    'Gross Amount': '480.00', Commission: '0.00', 'Net Amount': '480.00' }),
+  qtRow({ 'Transaction Date': '2026-03-02', 'Settlement Date': '2026-03-02', 'Activity Type': 'Transfers', Action: 'TF6', Symbol: 'SYNQ.TO',
+    Description: 'SYNTHETIC SECURITY TRANSFER IN BOOK VALUE: $1,000.00', ...ZERO, Quantity: '100.00000', 'Net Amount': '0.00' })
+];
+
+test('验收 2：TF6 区分证券转入与现金转入；证券转入保留份额与成本证据，缺对手端待配对且卖出超卖，证据齐备后重放通过并入账、重导', async (t) => {
+  freshWorld(t, { transactions: [seededBuy()] });
+  const input = body(await questradeXlsx(TF6_FILE));
+
+  // 对手端尚未到达：证券转入进入待配对（暂存），其后的卖出超卖，现金转入照常
+  const first = await preview(input);
+  const rows = byRow(first);
+  assert.deepEqual([rows[2].disposition, rows[2].candidate.action, rows[2].candidate.cashAmount, rows[2].candidate.cashCurrency],
+    ['add', 'cash_in', 500, 'CAD']);
+  assert.deepEqual([rows[5].disposition, rows[5].code, rows[5].candidate.action, rows[5].candidate.quantity, rows[5].candidate.transferCost, rows[5].candidate.transferCostCurrency],
+    ['stage', 'TRANSFER_AWAITING_COUNTERPART', 'transfer_in', 100, 1000, 'CAD']);
+  assert.deepEqual([rows[3].code, rows[4].code], ['INSUFFICIENT_POSITION', 'INSUFFICIENT_POSITION']);
+  assert.equal(first.blocking, true);
+
+  // 对手端（乙账户转出）先暂存
+  const out = standardBody(ACCOUNT_B, 'activity_type,trade_date,symbol,market,quantity\ntransfer_out,2026-03-02,SYNQ,CA,100');
+  const stagedPreview = await preview(out, ACCOUNT_B);
+  assert.equal(stagedPreview.rows[0].code, 'TRANSFER_AWAITING_COUNTERPART', JSON.stringify(stagedPreview.rows[0]));
+  const staged = await call('POST', importPath(ACCOUNT_B, 'commit'), commitBody(ACCOUNT_B, out, stagedPreview));
+  assert.equal(staged.status, 201, JSON.stringify(staged.body));
+
+  // 证据齐备：配对后重放，原先的超卖卖出通过
+  const { preview: second, commit } = await previewAndCommit(input);
+  const paired = byRow(second);
+  assert.equal(second.blocking, false, JSON.stringify(second.blockingReasons));
+  assert.deepEqual([paired[5].disposition, paired[5].transfer.partner.kind, paired[5].transfer.carryCost, paired[5].transfer.carryCostSource],
+    ['add', 'staged', 1000, 'report']);
+  assert.deepEqual([paired[3].disposition, paired[4].disposition], ['add', 'add']);
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+
+  const txs = await ledger();
+  assert.deepEqual(txs.map(tx => tx.action).sort(), ['cash_in', 'sell', 'sell', 'transfer_in']);
+  assert.equal(cashByCurrency(txs).CAD, 1580, '现金转入 500 + 卖出净额 480 + 600');
+  const synq = (await positions()).find(item => item.symbol === 'SYNQ.TO');
+  assert.equal(synq.quantity, 10);
+  assert.equal((await positions(ACCOUNT_B)).find(item => item.symbol === 'SYNQ.TO')?.quantity ?? 0, 0, '乙账户转出后清零');
+
+  const again = await preview(input);
+  assert.deepEqual([again.counts.add, again.counts.skip], [0, 4], JSON.stringify(again.rows.map(row => [row.rowNumber, row.disposition, row.code])));
+});
+
+function brwFile(bookValue) {
+  return [
+    qtRow({ 'Transaction Date': '2026-04-10', 'Settlement Date': '2026-04-10', 'Activity Type': 'Other', Action: 'BRW', Symbol: 'SYNJ',
+      Description: `SYNTHETIC USD ETF JOURNAL POSITION FROM CAD BOOK VALUE: $${bookValue} CNV@ 1.3700`, ...ZERO, Quantity: '100.00000', 'Net Amount': '0.00', Currency: 'USD' }),
+    qtRow({ 'Transaction Date': '2026-04-10', 'Settlement Date': '2026-04-10', 'Activity Type': 'Other', Action: 'BRW', Symbol: 'SYNJ',
+      Description: 'SYNTHETIC USD ETF JOURNAL POSITION TO USD', ...ZERO, Quantity: '-100.00000', 'Net Amount': '0.00', Currency: 'CAD' }),
+    qtRow({ Symbol: 'SYNJ.TO', Quantity: '100.00000', Price: '13.00000000', 'Gross Amount': '-1300.00', 'Net Amount': '-1300.00' })
+  ];
+}
+const SYMBOL_MAP = { symbolMap: { 'SYNJ@USD': 'SYNJ.U.TO' } };
+
+test('验收 2：同账户 BRW 两端共同核对成本币种与换算依据：一致则入账，冲突进入核对，补填成本后放行', async (t) => {
+  freshWorld(t);
+  // 转出成本 1300 CAD；账面成本 948.91 USD × CNV 1.3700 ≈ 1300 CAD：一致
+  const consistent = body(await questradeXlsx(brwFile('948.91')), SYMBOL_MAP);
+  const { preview: ok, commit } = await previewAndCommit(consistent);
+  const okRows = byRow(ok);
+  assert.deepEqual([okRows[2].disposition, okRows[2].transfer.carryCost, okRows[2].transfer.carryCostCurrency, okRows[2].transfer.carryCostSource],
+    ['add', 948.91, 'USD', 'report'], JSON.stringify(okRows[2]));
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+  const usdLine = (await positions()).find(item => item.symbol === 'SYNJ.U.TO');
+  assert.deepEqual([usdLine.quantity, usdLine.totalCost ?? usdLine.costBasis], [100, 948.91]);
+});
+
+test('验收 2：BRW 账面成本与换算依据同转出成本不符时两端进入核对，用户补填承接成本后入账', async (t) => {
+  freshWorld(t);
+  const input = body(await questradeXlsx(brwFile('1,020.00')), SYMBOL_MAP);
+  const first = await preview(input);
+  const rows = byRow(first);
+  for (const line of [2, 3]) {
+    assert.deepEqual([rows[line].disposition, rows[line].code], ['review', 'TRANSFER_COST_CONFLICT'], JSON.stringify(rows[line]));
+  }
+  assert.deepEqual(rows[2].options, ['transferCost', 'skip']);
+  assert.equal(first.blocking, true);
+
+  const resolved = body(await questradeXlsx(brwFile('1,020.00')), { ...SYMBOL_MAP, resolutions: { R2: { transferCost: 948.91 } } });
+  const { preview: second, commit } = await previewAndCommit(resolved);
+  const fixed = byRow(second);
+  assert.deepEqual([fixed[2].disposition, fixed[2].transfer.carryCost, fixed[2].transfer.carryCostSource], ['add', 948.91, 'user']);
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+});
