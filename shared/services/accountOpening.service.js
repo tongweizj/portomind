@@ -11,7 +11,6 @@ const utc = require('dayjs/plugin/utc');
 const SourceAccount = require('../models/sourceAccount');
 const Asset = require('../models/asset');
 const Transaction = require('../models/transaction');
-const { ASSET_CURRENCIES } = require('../constants/asset.constants');
 const { todayString } = require('../utils/marketTime');
 const { normalizeSymbol } = require('../utils/symbol');
 const { visibleQuery } = require('./transaction/visibility');
@@ -21,7 +20,7 @@ const { replayLedger, localTradeDay } = require('./transaction/positionCalculato
 const { SETTLED_TRADE_ACTIONS, cashCurrencyOf, hasCashAmount, hasCashEffect, deriveCashAmount, settlementKnown } = require('./transaction/cashFlow');
 const { withAccountLock } = require('./transaction/accountLock');
 const { accountKeyHash, normalizeAccountNumber } = require('./brokerageAccount.service');
-const { DURABLE, businessError, sha256 } = require('./transactionImport/common');
+const { DURABLE, businessError, sha256, assertCurrency } = require('./transactionImport/common');
 const { invalidateApprovals } = require('./transactionImport/approvalInvalidation');
 
 dayjs.extend(utc);
@@ -63,10 +62,7 @@ function readNumber(value, path, { min } = {}) {
 function readCurrency(value, path) {
   if (value === undefined || value === null || value === '') return null;
   const currency = String(value).trim().toUpperCase();
-  if (!ASSET_CURRENCIES.includes(currency)) {
-    throw businessError(400, 'INVALID_CURRENCY', `${path} 须为 ${ASSET_CURRENCIES.join(' / ')} 之一`);
-  }
-  return currency;
+  return assertCurrency(currency, `${path} `);
 }
 
 function readText(value, path) {

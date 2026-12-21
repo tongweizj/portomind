@@ -92,7 +92,7 @@ async function loadSession(accountId, sessionId) {
 }
 
 /** 重算预览并生成视图；刷新持久化的逐行状态快照与「待核对保持」。 */
-async function refresh(session, { approval = null } = {}) {
+async function refresh(session, { approval = session.approval || null } = {}) {
   const input = inputOf(session);
   const options = { held: session.held, approval };
   const preview = await computePreview(String(session.sourceAccountId), input, options);
