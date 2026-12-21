@@ -10,6 +10,9 @@
 // - 现金类行的数量 / 单价为 0，忽略；金额取 Net Amount（带符号）。
 // - 换汇（FXT）：每端一行，不设组号，由预览按同账户同日配对（#101）。
 // - 拆股（Dividends / DIS，描述含 SPLIT ON n SHS）：拆股比例 = (n + 份额变动) : n（#98）。
+// - RESP 双端转户（#186）：独立 RESP 的 TFO（转出，证券与现金）与 Family RESP 的 TF6（转入，承接成本在描述的 TRANSFER BOOK VALUE，
+//   冒号可有可无）。Activity Type 为 Transfers 的无标的 TFO / TF6 是跨账户现金划转的一端（candidate.cashTransfer），
+//   与对端账户的另一端成对入账；其余 TF6 现金流入（如 Deposits）仍是普通入金。
 // - 证券划转（Other / BRW，跨币种 journal）：数量负为转出、正为转入；同账户同日同代码一出一入设共同组号；
 //   转入行描述中的 BOOK VALUE 为转入币种的承接成本（#99）。
 // - 标的可能是裸代码（缺 .TO 后缀）或 Questrade 内部代码：裸代码在 US / CA 已有资产中按报表币种唯一解析；
@@ -144,6 +147,17 @@ function trimNumber(value) {
 
 // TF6（#173）：外部转入。有标的且份额为正是证券转入（承接成本见描述 BOOK VALUE），无标的是现金转入；
 // 份额与金额证据不足以区分时不猜，按不支持报错并说明原因。
+// TFO（#186）：外部转出（对应另一账户的 TF6 转入）。有标的且份额为负是证券转出，无标的且金额为负是现金转出。
+function tfoOf({ symbol, quantity, net }) {
+  if (symbol) {
+    if (quantity < 0) return { activity: 'transfer_out' };
+    return { activity: null, reason: 'TFO 有标的但份额不为负，无法确认是证券转出，需人工核对' };
+  }
+  if (Number.isFinite(quantity) && quantity !== 0) return { activity: null, reason: 'TFO 份额不为 0 但没有标的，需人工核对' };
+  if (net < 0) return { activity: 'cash_out' };
+  return { activity: null, reason: 'TFO 没有标的且金额不为负，无法确认是现金转出，需人工核对' };
+}
+
 function tf6Of({ symbol, quantity, net }) {
   if (symbol) {
     if (quantity > 0) return { activity: 'transfer_in' };
@@ -221,6 +235,7 @@ function activityOf(raw) {
   if (GRANT_ACTIONS.includes(action)) return grantOf(net);
   if (action === 'CBR') return cbrOf({ quantity, net });
   if (withholdingOf(raw)) return { activity: 'tax' };
+  if (action === 'TFO') return tfoOf({ symbol: String(raw.symbol || '').trim(), quantity, net });
   if (action === 'TF6') return tf6Of({ symbol: String(raw.symbol || '').trim(), quantity, net });
   switch (type) {
     case 'Trades':
@@ -271,7 +286,8 @@ function splitRatioOf(description, quantity) {
 }
 
 function bookValueOf(description) {
-  const match = /BOOK VALUE:\s*\$?\s*([0-9][0-9,]*(?:\.[0-9]+)?)/i.exec(description);
+  // 冒号可有可无（Family RESP 的「TRANSFER BOOK VALUE」无冒号，#186）
+  const match = /BOOK VALUE\s*:?\s*\$?\s*([0-9][0-9,]*(?:\.[0-9]+)?)/i.exec(description);
   return match ? match[1].replace(/,/g, '') : '';
 }
 
@@ -464,6 +480,13 @@ function decorateCandidate(candidate, raw, symbolMapRequired) {
     candidate.withholdingSource = withholding.source;
   }
   if (fundingReasonPending(raw, candidate)) candidate.fundingReasonStatus = 'unconfirmed';
+  // #186：RESP 转户。Transfers 类的无标的 TFO / TF6 现金是跨账户划转的一端；TF6 证券转入的账面成本须与转出成本互核
+  const rawAction = String(raw.action || '').toUpperCase();
+  if (candidate.kind === 'cash' && !String(raw.symbol || '').trim() && raw['activity type'] === 'Transfers') {
+    if (rawAction === 'TFO' && candidate.action === 'cash_out') candidate.cashTransfer = 'out';
+    if (rawAction === 'TF6' && candidate.action === 'cash_in') candidate.cashTransfer = 'in';
+  }
+  if (candidate.isTransfer && rawAction === 'TF6' && candidate.action === 'transfer_in') candidate.costCrossCheck = true;
   if (candidate.action === 'transfer_in') {
     // #173：日记账描述的换算依据「CNV@ 1.3700」，只作为与转出成本互相核对的证据（方向不猜，不直接换算成本）
     const cnv = /CNV@\s*([0-9]+(?:\.[0-9]+)?)/i.exec(raw.description || '');
