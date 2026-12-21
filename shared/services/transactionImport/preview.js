@@ -16,6 +16,7 @@ const { applyVerifiedMappings } = require('./brokerSymbolMapping');
 const { resolveAssets, rawHashOf, applyCashDerivation, applyFeeResolution, applyRateCheck } = require('./candidates');
 const { probeOf, validateLedger } = require('./ledger');
 const { buildInstrumentIssues } = require('./instrumentIssues');
+const { openingStampOf } = require('../transaction/accountOpening');
 const { assignChronologicalSequence, planBatches, firstBatchProblem } = require('./batching');
 const { assignRowIdentities, applyHeldRows, applyApprovalGate } = require('./heldRows');
 
@@ -223,7 +224,8 @@ async function computePreview(requestedAccountId, input, options = {}) {
   });
   const ledgerFingerprint = ledgerFingerprintOf({
     accountId, ledger, matchedIds: [...committedKeys, ...matchedIds, ...transferPlan.fingerprintKeys],
-    epoch: account.ledgerEpoch
+    // 账户期初录入、更正或被历史取代（#185）同样使旧预览作废
+    epoch: [account.ledgerEpoch, openingStampOf(account)].filter(Boolean).join('|') || undefined
   });
 
   // #110：标的缺失 / 无法识别的行按报表标的分组（不改处置）

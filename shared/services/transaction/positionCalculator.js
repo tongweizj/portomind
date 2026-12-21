@@ -9,6 +9,13 @@ dayjs.extend(timezone);
 
 const EPSILON = 1e-10;
 
+// 账户期初（#185）：结单日终的持仓以合成条目并入重放，不是真实流水（见 transaction/accountOpening.js）。
+// opening 条目 = 某标的在期初日终的份额与剩余成本（carryCost），coverDay 之前（含当日）成交的份额 / 成本影响已含在其中；
+// opening_cash 条目只服务现金汇总，不进持仓重放。
+const OPENING_ACTION = 'opening';
+const OPENING_CASH_ACTION = 'opening_cash';
+const isOpeningCash = transaction => String(transaction?.action || '').trim().toLowerCase() === OPENING_CASH_ACTION;
+
 function calculationError(code, message) {
   const error = new Error(message);
   error.status = 400;
@@ -151,12 +158,32 @@ function replayLedger(transactions, options = {}) {
   }
 
   const positions = new Map();
+  // 有期初条目的标的：成交日不晚于期初日的流水已含在期初里，不再重放（不重复计入）
+  const coverDays = new Map();
+  for (const transaction of transactions) {
+    if (transaction.action === OPENING_ACTION) coverDays.set(String(transaction.symbol).toUpperCase(), transaction.coverDay);
+  }
   const ordered = [...transactions].sort(compareTransactions);
 
   for (const transaction of ordered) {
     const action = String(transaction.action || '').trim().toLowerCase();
-    if (isCashAction(action)) continue;
+    if (isCashAction(action) || action === OPENING_CASH_ACTION) continue;
     const symbol = String(transaction.symbol || '').trim().toUpperCase();
+    if (action === OPENING_ACTION) {
+      const opened = {
+        symbol,
+        assetType: transaction.assetType,
+        market: transaction.market,
+        currency: transaction.currency,
+        quantity: Number(transaction.quantity),
+        remainingCost: Number(transaction.carryCost),
+        realizedPnl: 0
+      };
+      positions.set(symbol, opened);
+      if (options.onApply) options.onApply(transaction, { removedCost: 0, position: { ...opened } });
+      continue;
+    }
+    if (coverDays.has(symbol) && (localTradeDay(transaction) || '') <= coverDays.get(symbol)) continue;
     const quantity = Number(transaction.quantity);
     const tradePrice = Number(transaction.price);
     const fee = Number(transaction.fee) || 0;
@@ -322,7 +349,7 @@ function calculatePositionHistory(transactions, prices, interval = 'day', positi
   const add = (map, key, value) => map.set(key, [...(map.get(key) || []), value]);
 
   // 现金类流水不影响持仓，也不应产生额外币种行（TASK-097）
-  for (const transaction of transactions.filter(item => !isCashAction(String(item.action || '').trim().toLowerCase()))) {
+  for (const transaction of transactions.filter(item => !isCashAction(String(item.action || '').trim().toLowerCase()) && !isOpeningCash(item))) {
     const key = periodKey(transaction.date, interval);
     periodKeys.add(key);
     add(transactionGroups, key, transaction);
@@ -386,6 +413,8 @@ function calculatePositionHistory(transactions, prices, interval = 'day', positi
 
 module.exports = {
   EPSILON,
+  OPENING_ACTION,
+  OPENING_CASH_ACTION,
   calculatePositions,
   valuePosition,
   stalePricesOf,

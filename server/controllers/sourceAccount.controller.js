@@ -6,6 +6,7 @@ const accountLedger = require('@portomind/shared/services/transaction/accountLed
 const accountTransfer = require('@portomind/shared/services/transaction/accountTransfer');
 const transactions = require('@portomind/shared/services/transaction.service');
 const cashReconciliation = require('@portomind/shared/services/transactionImport/cashReconciliation');
+const accountOpening = require('@portomind/shared/services/accountOpening.service');
 const { success, pagination, parsePagination } = require('../utils/apiResponse');
 const { validPagination } = require('../utils/pagination');
 const { respondServiceError } = require('../utils/errorResponse');
@@ -32,6 +33,19 @@ exports.previewDeleteAccount = handle(req => accountClear.previewDeleteAccount(r
 exports.deleteAccount = handle(req => accountClear.deleteAccount(req.params.id, req.body));
 // TASK-103：按币种核对已结算现金（只读计算；期初 / 期末余额随请求提供，不落库）
 exports.reconcileCash = handle(req => cashReconciliation.reconcileCash(req.params.id, req.body || {}));
+
+// #185：结单期初。录入 / 更正 / 与补齐的历史核对（apply=false 只读）；同一内容重试幂等
+exports.getOpening = handle(req => accountOpening.getOpening(req.params.id));
+exports.createOpening = async (req, res, next) => {
+  try {
+    const result = await accountOpening.createOpening(req.params.id, req.body);
+    return success(res, result, { status: result.replayed ? 200 : 201 });
+  } catch (error) {
+    return respondServiceError(req, res, next, error);
+  }
+};
+exports.correctOpening = handle(req => accountOpening.correctOpening(req.params.id, req.body));
+exports.reconcileOpening = handle(req => accountOpening.reconcileOpening(req.params.id, { apply: req.body?.apply === true }));
 
 // ── TASK-118：账户账本。写入目标只由路由中的账户决定 ──
 
