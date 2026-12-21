@@ -38,21 +38,26 @@ const { businessError, sha256, markError, markReview, markSkip } = require('./co
 const EPSILON = 1e-9;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const isTransferRow = row => Boolean(row.candidate?.isTransfer);
+// 证券划转行，或跨账户现金划转的一端（#186：Questrade RESP 的无标的 TFO / TF6，candidate.cashTransfer = out | in）
+const isTransferRow = row => Boolean(row.candidate?.isTransfer || row.candidate?.cashTransfer);
 
 // 统一的一端视图：本文件行（kind=row）或服务端暂存的一端（kind=staged）。
 function legOfRow(row, ctx) {
   const c = row.candidate;
+  const cash = Boolean(c.cashTransfer);
   return {
     kind: 'row',
     id: row.rowKey,
     row,
-    direction: c.direction,
+    cash,
+    direction: cash ? c.cashTransfer : c.direction,
     accountId: ctx.accountId,
-    symbol: c.symbol,
+    symbol: cash ? null : c.symbol,
     mappedFrom: c.mappedFrom || null,
-    currency: row.asset.currency,
-    quantity: c.quantity,
+    currency: cash ? c.cashCurrency : row.asset.currency,
+    // 现金划转：数量即原币金额绝对值
+    quantity: cash ? Math.abs(c.cashAmount) : c.quantity,
+    costCrossCheck: Boolean(c.costCrossCheck),
     date: c.date,
     pairGroup: c.pairGroup,
     transferCost: c.transferCost,
@@ -68,6 +73,8 @@ function legOfStaged(leg) {
     kind: 'staged',
     id: String(leg._id),
     leg,
+    cash: leg.kind === 'cash',
+    costCrossCheck: Boolean(leg.costCrossCheck),
     direction: leg.direction,
     accountId: leg.sourceAccountId ? String(leg.sourceAccountId) : null,
     symbol: leg.symbol,
@@ -87,10 +94,13 @@ function legOfStaged(leg) {
 // 同一证券：存储代码相同，或去掉市场后缀后相同（跨币种日记账 XEQ.TO → XEQ.US），
 // 或经代码映射（#102 symbolMap）前的报表代码与对端一致。
 function securityKeysOf(leg) {
+  if (leg.cash) return new Set();
   return new Set([leg.symbol, leg.mappedFrom].filter(Boolean).map(baseSymbol));
 }
 
 function sameSecurity(left, right) {
+  // 现金划转（#186）：两端都是现金且原币币种相同；现金与证券永不互配
+  if (left.cash || right.cash) return Boolean(left.cash && right.cash && left.currency && left.currency === right.currency);
   const keys = securityKeysOf(left);
   if ([...securityKeysOf(right)].some(key => keys.has(key))) return true;
   return sameCounterSecurity(left, right);
@@ -128,6 +138,7 @@ function sameMovement(left, right) {
 function legSummary(leg, names) {
   return {
     kind: leg.kind,
+    cash: Boolean(leg.cash),
     id: leg.id,
     rowKey: leg.kind === 'row' ? leg.id : null,
     legId: leg.kind === 'staged' ? leg.id : null,
@@ -221,7 +232,7 @@ function skipStaged(row, leg) {
 /** 账户内直接发起的划转没有报表来源，无法认定与报表行是同一笔：同标的同方向同份额、日期相近即请用户核对。 */
 async function reviewRecordedTransfers(transfers, ctx, result) {
   const { accountId, resolutions = {} } = ctx;
-  const active = transfers.filter(row => row.disposition === 'transfer');
+  const active = transfers.filter(row => row.disposition === 'transfer' && !row.candidate.cashTransfer);
   if (!active.length) return;
   const recorded = await Transaction.find(visibleQuery({
     sourceAccountId: accountId, 'source.kind': 'manual', action: { $in: [...TRANSFER_ACTIONS] },
@@ -374,6 +385,18 @@ function costEvidenceConflict({ inn, carryCost, carryCostSource, removedCost, ou
   return `转入账面成本 ${carryCost} ${inCurrency} 按换算依据 ${rate} 与转出成本 ${removedCost} ${outCurrency} 不一致：请核对两端的成本币种与换算依据，或补填承接成本`;
 }
 
+/** 报表承接成本与转出成本的绝对容差（报表取整到分）。 */
+const COST_CROSS_CHECK_ABSOLUTE = 0.02;
+
+/** 同币种、转入端标记须互核（RESP TF6）的报表账面成本与转出账本成本不一致 → 冲突说明；否则 null。 */
+function sameCurrencyCostConflict({ inn, carryCost, carryCostSource, removedCost, outCurrency, inCurrency }) {
+  if (!inn.costCrossCheck || carryCostSource !== 'report' || outCurrency !== inCurrency) return null;
+  if (!(removedCost >= 0) || !(carryCost >= 0)) return null;
+  const tolerance = Math.max(COST_CROSS_CHECK_ABSOLUTE, COST_EVIDENCE_TOLERANCE * removedCost * 0.1);
+  if (Math.abs(carryCost - removedCost) <= tolerance) return null;
+  return `转入端报表账面成本 ${carryCost} ${inCurrency} 与转出账户账本成本 ${removedCost} ${outCurrency} 不一致：请核对转出账户的期初与历史成本，或补填承接成本`;
+}
+
 /** 换算依据的方向：'out_to_in' 转入成本 × 汇率 ≈ 转出成本（汇率 = 1 单位转入币种折合转出币种）；'in_to_out' 转入成本 ÷ 汇率 ≈ 转出成本；都不吻合为 null。 */
 function cnvDirectionOf({ rate, carryCost, removedCost }) {
   const tolerance = COST_EVIDENCE_TOLERANCE * removedCost;
@@ -500,6 +523,26 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
       continue;
     }
 
+    if (self.cash) {
+      // 现金划转（#186）：原币金额一致、币种相同即成对；现金不进持仓重放，没有承接成本，余额由现金核对另行校验
+      for (const item of pairRows) {
+        const leg = rowLegs.get(item.rowKey);
+        item.disposition = 'add';
+        item.code = item.code || null;
+        item.pairKey = pairKey;
+        item.transferWrite = { direction: leg.direction, counterpartAccountId: (leg === out ? inn : out).accountId, stagedLegId: item.ownStagedLeg?._id };
+        item.transfer = {
+          direction: leg.direction, pairKey, partner: legSummary(item === row ? partner : self, names),
+          cash: true, cashCurrency: out.currency, cashAmount: out.quantity
+        };
+      }
+      if (partner.kind === 'staged') {
+        result.partnerWrites.push({ rowKey: row.rowKey, leg: partner.leg, pairKey, cash: true, carry: {} });
+        if (!result.counterpartAccountIds.includes(partner.accountId) && partner.accountId !== accountId) result.counterpartAccountIds.push(partner.accountId);
+      }
+      continue;
+    }
+
     const ledger = await ledgerOf(out.accountId, out.symbol);
     const context = [
       ...ledger,
@@ -519,6 +562,8 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
       continue;
     }
     const { removedCost, carryCost, carryCostSource, fxRate, outPrice, inPrice } = settled;
+    // RESP 转户（#186）：同币种的报表账面成本须与转出账户的账本成本一致，否则两端待核对（补填承接成本可放行）
+    const crossCheck = sameCurrencyCostConflict({ inn, carryCost, carryCostSource, removedCost, outCurrency, inCurrency });
 
     const verification = costVerificationOf({ inn, carryCost, carryCostSource, removedCost, outCurrency, inCurrency });
     const transferInfo = item => ({
@@ -538,7 +583,7 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
       counterEvidence: row.candidate.counterEvidence || partner.row?.candidate.counterEvidence || null
     });
 
-    const conflict = costEvidenceConflict({ inn, carryCost, carryCostSource, removedCost, outCurrency, inCurrency });
+    const conflict = crossCheck || costEvidenceConflict({ inn, carryCost, carryCostSource, removedCost, outCurrency, inCurrency });
     if (conflict) {
       pairRows.forEach(item => {
         markReview(item, 'TRANSFER_COST_CONFLICT', conflict, ['transferCost', 'skip']);
@@ -598,6 +643,7 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
 
   // 暂存对端所在的其他账户：对端写入后该标的整本账仍须可重放（不超卖）
   for (const write of result.partnerWrites) {
+    if (write.cash) continue;
     const legAccountId = String(write.leg.sourceAccountId);
     if (legAccountId === accountId) continue;
     const key = `${legAccountId}|${write.leg.symbol}`;
@@ -634,6 +680,7 @@ function transferFieldsOfRow(row) {
 
 function partnerDocument(write, ctx) {
   const leg = write.leg;
+  if (leg.kind === 'cash') return cashPartnerDocument(write, ctx);
   return {
     sourceAccountId: leg.sourceAccountId,
     symbol: leg.symbol,
@@ -674,8 +721,75 @@ function partnerDocument(write, ctx) {
   };
 }
 
+// 现金划转的暂存对端写入对端账户的入金 / 出金流水（原币、带符号金额）；两端以 pairGroupId 关联并标明对端账户，不是外部出入金
+function cashPartnerDocument(write, ctx) {
+  const leg = write.leg;
+  return {
+    sourceAccountId: leg.sourceAccountId,
+    currency: leg.cashCurrency || leg.currency,
+    action: leg.direction === 'out' ? 'cash_out' : 'cash_in',
+    fee: 0,
+    date: leg.date,
+    notes: leg.notes || undefined,
+    source: {
+      kind: 'import',
+      format: leg.source?.format,
+      fileName: leg.source?.fileName || undefined,
+      rowNumber: leg.source?.rowNumber,
+      rowNumberKind: leg.source?.rowNumberKind,
+      externalId: leg.source?.externalId ?? null,
+      importBatchId: ctx.importBatchId,
+      rawHash: leg.source?.rawHash
+    },
+    dateKind: leg.dateKind,
+    timeZone: leg.timeZone || undefined,
+    timeZoneSource: leg.timeZoneSource || undefined,
+    settlementDate: leg.settlementDate || undefined,
+    settlementStatus: leg.settlementStatus,
+    cashAmount: leg.cashAmount,
+    cashCurrency: leg.cashCurrency || leg.currency,
+    sequence: leg.sequence,
+    pairGroupId: write.pairKey,
+    transfer: {
+      direction: leg.direction,
+      counterpartSourceAccountId: ctx.sourceAccountId,
+      stagedLegId: leg._id
+    },
+    status: 'pending'
+  };
+}
+
 function stagedLegDocument(row, preview, ctx) {
   const c = row.candidate;
+  if (c.cashTransfer) {
+    return {
+      sourceAccountId: ctx.sourceAccountId,
+      kind: 'cash',
+      direction: c.cashTransfer,
+      currency: c.cashCurrency,
+      cashCurrency: c.cashCurrency,
+      cashAmount: c.cashAmount,
+      quantity: Math.abs(c.cashAmount),
+      date: c.date,
+      dateKind: c.dateKind,
+      timeZone: c.timeZone || undefined,
+      timeZoneSource: c.timeZoneSource || undefined,
+      settlementDate: c.settlementDate || undefined,
+      settlementStatus: c.settlementStatus,
+      sequence: row.sequence,
+      notes: c.notes || undefined,
+      source: {
+        format: preview.format,
+        fileName: preview.file.name || undefined,
+        rowNumber: row.rowNumber,
+        rowNumberKind: row.rowNumberKind,
+        externalId: c.externalId,
+        rawHash: row.rawHash
+      },
+      status: 'pending',
+      stagedBatchId: ctx.importBatchId
+    };
+  }
   return {
     sourceAccountId: ctx.sourceAccountId,
     direction: c.direction,
@@ -695,6 +809,7 @@ function stagedLegDocument(row, preview, ctx) {
     transferCost: c.transferCost ?? undefined,
     transferCostCurrency: c.transferCostCurrency || undefined,
     transferFxRate: c.transferFxRate ?? undefined,
+    costCrossCheck: c.costCrossCheck || undefined,
     sequence: row.sequence,
     notes: c.notes || undefined,
     source: {
@@ -729,9 +844,11 @@ function publicLeg(leg, accounts, staged) {
     sourceAccountId: leg.sourceAccountId ? String(leg.sourceAccountId) : null,
     sourceAccountAlias: account ? displayName(account) : null,
     direction: leg.direction,
-    symbol: leg.symbol,
+    kind: leg.kind || 'security',
+    symbol: leg.symbol || null,
     currency: leg.currency,
     quantity: leg.quantity,
+    cashAmount: leg.cashAmount ?? null,
     date: leg.date,
     dateKind: leg.dateKind || 'date',
     pairGroup: leg.pairGroup || null,

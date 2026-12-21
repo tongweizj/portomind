@@ -19,7 +19,7 @@ function groupKeyOf(row) {
 }
 
 function isTransferLeg(row) {
-  return Boolean(row.candidate?.isTransfer) || Boolean(row.fields?.pair_group && /^transfer_(in|out)$/.test(row.fields.activity_type || ''));
+  return Boolean(row.candidate?.isTransfer) || Boolean(row.candidate?.cashTransfer) || Boolean(row.fields?.pair_group && /^transfer_(in|out)$/.test(row.fields.activity_type || ''));
 }
 
 /**
