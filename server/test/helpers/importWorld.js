@@ -10,6 +10,7 @@ const Asset = require('@portomind/shared/models/asset');
 const Portfolio = require('@portomind/shared/models/portfolio');
 const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const ImportBatch = require('@portomind/shared/models/importBatch');
+const ImportSession = require('@portomind/shared/models/importSession');
 const TransferLeg = require('@portomind/shared/models/transferLeg');
 const LedgerLock = require('@portomind/shared/models/ledgerLock');
 const LedgerWriteBoundary = require('@portomind/shared/models/ledgerWriteBoundary');
@@ -292,6 +293,26 @@ function installImportWorld(t, world = {}, hooks = {}) {
     return { matchedCount: doc ? 1 : 0 };
   });
 
+  // TASK-183：可续办的导入批次
+  const importSessions = world.importSessions || [];
+  t.mock.method(ImportSession, 'create', async (docs) => {
+    const created = docs.map(doc => ({ _id: nextId(), createdAt: new Date(), updatedAt: new Date(), leaseToken: null, leaseUntil: null, ...clone(doc) }));
+    importSessions.push(...created);
+    return created.map(doc => ({ ...doc, toObject: () => clone(doc) }));
+  });
+  t.mock.method(ImportSession, 'find', (filter) => query(() => importSessions.filter(doc => matches(doc, filter))));
+  const updateSessions = async (filter, update) => {
+    const matched = importSessions.filter(doc => matches(doc, filter));
+    matched.forEach(doc => applyUpdate(doc, clone(update)));
+    return { matchedCount: matched.length };
+  };
+  t.mock.method(ImportSession, 'updateOne', async (filter, update) => {
+    const doc = importSessions.find(item => matches(item, filter));
+    if (doc) { applyUpdate(doc, clone(update)); }
+    return { matchedCount: doc ? 1 : 0 };
+  });
+  t.mock.method(ImportSession, 'updateMany', updateSessions);
+
   t.mock.method(LedgerMigration, 'find', (filter) => query(() => ledgerMigrations.filter(doc => matches(doc, filter))));
 
   // 账户账本锁：_id 唯一 + 条件更新接管（真实并发由 scripts/verify-account-ledger.cjs 验证）
@@ -319,7 +340,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
     ledgerLocks.splice(0, ledgerLocks.length, ...keep);
   });
 
-  return { portfolios, assets, transactions, sourceAccounts, importBatches, transferLegs, ledgerLocks, ledgerMigrations };
+  return { portfolios, assets, transactions, sourceAccounts, importBatches, importSessions, transferLegs, ledgerLocks, ledgerMigrations };
 }
 
 module.exports = { installImportWorld, matches };

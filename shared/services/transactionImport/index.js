@@ -25,6 +25,7 @@ const transfers = require('./transfers');
 const { previewImport } = require('./preview');
 const { commitImport } = require('./confirm');
 const { downloadPendingCsv } = require('./pendingCsv');
+const session = require('./session');
 
 function describeStandardFormat() {
   return {
@@ -50,5 +51,12 @@ module.exports = {
   describeStandardFormat,
   previewImport,
   commitImport,
-  downloadPendingCsv
+  downloadPendingCsv,
+  createSession: session.createSession,
+  listSessions: session.listSessions,
+  getSession: session.getSession,
+  saveDecisions: session.saveDecisions,
+  closeSession: session.closeSession,
+  commitSession: session.commitSession,
+  invalidateApprovals: session.invalidateApprovals
 };
