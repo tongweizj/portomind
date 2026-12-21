@@ -1,0 +1,104 @@
+// server/test/integration/transactionImportBrokerSymbolMap.api.test.js
+//
+// TASK-184（#184，Spec #182）：QT 成交币种校验（错配资产恰好与结算币种相同）与券商代码映射复用。
+// 全部为合成数据（仓库为 public）：SYNU.US（USD）、SYNQ.TO（CAD）、CAD 结算。
+
+process.env.LOG_DIR = require('node:path').join(require('node:os').tmpdir(), 'portomind-transaction-import-logs');
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const app = require('../../app');
+const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
+const { installImportWorld } = require('../helpers/importWorld');
+const { completeAccount, importPath, commitBody } = require('../helpers/accountImport');
+const marketData = require('@portomind/shared/services/marketData.service');
+const { ACCOUNT_NO, qtRow, questradeXlsx } = require('../helpers/questradeXlsx');
+
+const ACCOUNT = '64b000000000000000000d11';
+const PORTFOLIO = '64b000000000000000000c61';
+
+let server;
+let baseUrl;
+
+test.before(async () => {
+  installAdminSession();
+  await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+});
+
+test.after(async () => {
+  uninstallSessionStub();
+  await new Promise((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
+});
+
+async function call(method, pathname, body) {
+  const headers = { cookie: authHeaders().cookie };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const response = await fetch(`${baseUrl}${pathname}`, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  return { status: response.status, body: await response.json().catch(() => null) };
+}
+
+function freshWorld(t, extra = {}) {
+  const world = installImportWorld(t, {
+    portfolios: [{ _id: PORTFOLIO, name: '合成组合 QT', currency: 'CAD' }],
+    assets: [
+      { _id: '64b000000000000000000e61', symbol: 'SYNQ.TO', type: 'etf', market: 'CA', currency: 'CAD', active: true },
+      { _id: '64b000000000000000000e62', symbol: 'SYNU.US', type: 'etf', market: 'US', currency: 'USD', active: true }
+    ],
+    sourceAccounts: [completeAccount(ACCOUNT, { broker: 'questrade', accountNumber: ACCOUNT_NO, portfolioId: PORTFOLIO })],
+    ...extra
+  });
+  t.mock.method(marketData, 'getLatestPrices', async () => ({}));
+  return world;
+}
+
+const body = (content, overrides = {}) => ({
+  format: 'questrade', partial: true,
+  file: { name: 'synthetic-activities.xlsx', encoding: 'base64', content }, ...overrides
+});
+
+async function preview(input) {
+  const response = await call('POST', importPath(ACCOUNT, 'preview'), input);
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  return response.body.data;
+}
+const rowOf = (data, rowNumber) => data.rows.find(row => row.rowNumber === rowNumber);
+
+// 复现夹具：USD 标的 SYNU、CAD 结算；USD 单价 20 × 10 + 佣金 1，EXCHANGE RATE 1.35 → CAD 净额 -271.35
+const usdTrade = (overrides = {}) => qtRow({
+  'Transaction Date': '2026-03-02', Symbol: 'SYNU', Quantity: '10.00000', Price: '20.00000000', 'Gross Amount': '-200.00',
+  Commission: '-1.00', 'Net Amount': '-271.35', Currency: 'CAD',
+  Description: 'SYNTHETIC US ETF WE ACTED AS AGENT EXCHANGE RATE: 1.3500', ...overrides
+});
+// 同一报表里另一笔可独立确认的加元成交
+const independentBuy = () => qtRow({ 'Transaction Date': '2026-03-04', Symbol: 'SYNQ.TO', Quantity: '5.00000', Price: '30.00000000',
+  'Gross Amount': '-150.00', 'Net Amount': '-150.00', Currency: 'CAD' });
+
+test('#184 复现：SYNU 正确匹配 USD 资产时保留原币单价、佣金、报表汇率与 CAD 净额', async (t) => {
+  freshWorld(t);
+  const row = rowOf(await preview(body(await questradeXlsx([usdTrade()]))), 2);
+  assert.deepEqual([row.disposition, row.candidate.symbol, row.candidate.price, row.candidate.fee, row.candidate.cashAmount, row.candidate.cashCurrency, row.candidate.cashFxRate],
+    ['add', 'SYNU.US', 20, 1, -271.35, 'CAD', 1.35]);
+});
+
+test('#184 复现：symbolMap 把 USD 成交错配到 CAD 资产（与结算币种相同）时报告冲突并留待核对，部分确认只写其他独立行', async (t) => {
+  const world = freshWorld(t);
+  const input = body(await questradeXlsx([usdTrade(), independentBuy()]), { symbolMap: { SYNU: 'SYNQ.TO' } });
+  const data = await preview(input);
+  const bad = rowOf(data, 2);
+  assert.deepEqual([bad.disposition, bad.code], ['review', 'CURRENCY_MISMATCH'], JSON.stringify(bad));
+  assert.match(bad.reason, /SYNQ\.TO/);
+  assert.match(bad.reason, /汇率|币种/);
+  assert.ok(bad.options.includes('symbolMap') && bad.options.includes('skip'));
+  assert.equal(rowOf(data, 3).disposition, 'add');
+
+  const commit = await call('POST', importPath(ACCOUNT, 'commit'), commitBody(ACCOUNT, input, data));
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+  const ledger = (await call('GET', `/api/source-accounts/${ACCOUNT}/transactions`)).body.data;
+  assert.equal(ledger.length, 1, '错配行不入账，同批独立行入账');
+  assert.equal(ledger[0].symbol, 'SYNQ.TO');
+  assert.equal(world.transactions.filter(tx => tx.quantity === 10).length, 0);
+});
