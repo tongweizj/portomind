@@ -9,7 +9,11 @@ router.get('/', controller.list);
 router.post('/', controller.create);
 router.get('/:id', controller.get);
 router.patch('/:id', controller.update);
-router.delete('/:id', controller.remove);
+router.delete('/:id', controller.deleteAccount);
+// #190：清空全部流水 / 删除账户（含有流水的账户）：预览确认范围 → 带 scopeToken 确认
+router.post('/:id/clear-ledger/preview', controller.previewClearLedger);
+router.post('/:id/clear-ledger', controller.clearLedger);
+router.post('/:id/delete/preview', controller.previewDeleteAccount);
 // TASK-118：账户账本（流水、持仓、现金）
 router.get('/:id/transactions', controller.listTransactions);
 router.post('/:id/transactions', controller.createTransaction);

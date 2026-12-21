@@ -1,16 +1,17 @@
 // 券商账户详情：账户资料、资料待补提示、编辑与删除入口（TASK-117）；流水、持仓、现金（TASK-118）。
-// 删除规则由服务端判定；界面按已知流水数提前禁用按钮，仍展示服务端拒绝原因。
+// 清空全部流水与删除账户（#190）都先预览确认范围；删除规则与范围复核由服务端判定。
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
+import AccountScopeDialog from '../../components/brokerageAccount/AccountScopeDialog';
 import AccountCash from '../../components/brokerageAccount/AccountCash';
 import AccountPositions from '../../components/brokerageAccount/AccountPositions';
 import AccountTransactions from '../../components/brokerageAccount/AccountTransactions';
 import { ErrorState, LoadingState } from '../../components/DataState';
 import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
-import { Banner, Button, Card, Chip, Modal, Tabs } from '../../components/ui';
+import { Banner, Button, Card, Chip, Tabs } from '../../components/ui';
 import { colors } from '../../constants/design-tokens';
 import { ROUTES } from '../../constants/routes';
-import { useBrokerageAccount, useDeleteBrokerageAccount } from '../../hooks/useBrokerageAccounts';
+import { useBrokerageAccount } from '../../hooks/useBrokerageAccounts';
 import { getApiErrorMessage } from '../../services/api.client';
 import {
   brokerLabel, isProfilePending, maskedAccountNumber, missingFieldsText, portfolioText,
@@ -22,46 +23,11 @@ const LEDGER_TABS = [
   { key: 'cash', label: '现金' },
 ];
 
-function DeleteModal({ account, onClose }) {
-  const navigate = useNavigate();
-  const deleteAccount = useDeleteBrokerageAccount();
-
-  const confirm = async (event) => {
-    event.preventDefault();
-    try {
-      await deleteAccount.mutateAsync(account.id);
-      navigate(ROUTES.BROKERAGE_ACCOUNT_LIST, { replace: true });
-    } catch {
-      // 失败原因由下方 Banner 按 mutation 状态展示
-    }
-  };
-
-  return (
-    <Modal
-      title="删除券商账户"
-      width={420}
-      onClose={onClose}
-      onSubmit={confirm}
-      dismissible={!deleteAccount.isPending}
-      footer={(
-        <>
-          <Button onClick={onClose} disabled={deleteAccount.isPending}>取消</Button>
-          <Button type="submit" variant="danger" disabled={deleteAccount.isPending}>
-            {deleteAccount.isPending ? '删除中…' : '删除'}
-          </Button>
-        </>
-      )}
-    >
-      <p className="text-sm">确定删除「{account.alias}」吗？删除后不能恢复。</p>
-      {deleteAccount.isError && <Banner tone="danger">{getApiErrorMessage(deleteAccount.error, '删除券商账户失败')}</Banner>}
-    </Modal>
-  );
-}
-
 export default function BrokerageAccountDetail() {
   const { id } = useParams();
   const { data: account, isLoading, isError, error } = useBrokerageAccount(id);
-  const [deleting, setDeleting] = useState(false);
+  const navigate = useNavigate();
+  const [dialog, setDialog] = useState(null);
   const [tab, setTab] = useState('transactions');
   useBreadcrumbLabel(account?.alias);
 
@@ -69,7 +35,6 @@ export default function BrokerageAccountDetail() {
   if (isError) return <ErrorState>{getApiErrorMessage(error, '加载券商账户失败')}</ErrorState>;
 
   const pending = isProfilePending(account);
-  const hasTransactions = account.transactionCount > 0;
   const fields = [
     ['券商', brokerLabel(account)],
     ['账户标识', maskedAccountNumber(account)],
@@ -96,14 +61,8 @@ export default function BrokerageAccountDetail() {
         extra={(
           <div className="flex gap-2">
             <Button to={ROUTES.BROKERAGE_ACCOUNT_EDIT(id)}>编辑</Button>
-            <Button
-              variant="danger"
-              disabled={hasTransactions}
-              title={hasTransactions ? '该账户已有流水，不能删除' : undefined}
-              onClick={() => setDeleting(true)}
-            >
-              删除
-            </Button>
+            <Button variant="danger" onClick={() => setDialog('clear')}>清空全部流水</Button>
+            <Button variant="danger" onClick={() => setDialog('delete')}>删除券商账户</Button>
           </div>
         )}
       >
@@ -120,7 +79,17 @@ export default function BrokerageAccountDetail() {
       {tab === 'transactions' && <AccountTransactions key={id} account={account} />}
       {tab === 'positions' && <AccountPositions accountId={id} />}
       {tab === 'cash' && <AccountCash key={id} account={account} />}
-      {deleting && <DeleteModal account={account} onClose={() => setDeleting(false)} />}
+      {dialog && (
+        <AccountScopeDialog
+          accountId={id}
+          mode={dialog}
+          onClose={() => setDialog(null)}
+          onDone={() => {
+            if (dialog === 'delete') navigate(ROUTES.BROKERAGE_ACCOUNT_LIST, { replace: true });
+            else setDialog(null);
+          }}
+        />
+      )}
     </div>
   );
 }
