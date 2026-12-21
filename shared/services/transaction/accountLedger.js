@@ -53,7 +53,7 @@ async function readAccountLedgers(accountIds, { symbol } = {}) {
   if (symbol) query.symbol = String(symbol).trim().toUpperCase();
   const [transactions, accounts] = await Promise.all([
     Transaction.find(visibleQuery(query)).lean(),
-    SourceAccount.find({ _id: { $in: ids }, opening: { $exists: true } }).select('opening').lean()
+    SourceAccount.find({ _id: { $in: ids }, opening: { $exists: true } }).lean()
   ]);
   for (const tx of transactions) ledgers.get(String(tx.sourceAccountId)).push(tx);
   for (const account of accounts) {
