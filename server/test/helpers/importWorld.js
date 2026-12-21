@@ -11,6 +11,7 @@ const Portfolio = require('@portomind/shared/models/portfolio');
 const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const ImportBatch = require('@portomind/shared/models/importBatch');
 const TransferLeg = require('@portomind/shared/models/transferLeg');
+const BrokerSymbolMapping = require('@portomind/shared/models/brokerSymbolMapping');
 const LedgerLock = require('@portomind/shared/models/ledgerLock');
 const LedgerWriteBoundary = require('@portomind/shared/models/ledgerWriteBoundary');
 const LedgerMigration = require('@portomind/shared/models/ledgerMigration');
@@ -124,6 +125,21 @@ function installImportWorld(t, world = {}, hooks = {}) {
   const transferLegs = world.transferLegs || [];
   const ledgerLocks = world.ledgerLocks || [];
   const ledgerMigrations = world.ledgerMigrations || [];
+  const symbolMappings = world.symbolMappings || [];
+
+  // #184：已核实券商代码映射（唯一键 broker + format + key + assetSymbol）
+  t.mock.method(BrokerSymbolMapping, 'find', (filter) => query(() => symbolMappings.filter(doc => matches(doc, filter))));
+  t.mock.method(BrokerSymbolMapping, 'updateOne', async (filter, update) => {
+    let doc = symbolMappings.find(item => matches(item, filter));
+    if (!doc) { doc = { _id: nextId(), ...filter }; symbolMappings.push(doc); }
+    applyUpdate(doc, update);
+    return { matchedCount: 1 };
+  });
+  t.mock.method(BrokerSymbolMapping, 'deleteOne', async (filter) => {
+    const index = symbolMappings.findIndex(item => matches(item, filter));
+    if (index >= 0) symbolMappings.splice(index, 1);
+    return { deletedCount: index >= 0 ? 1 : 0 };
+  });
 
   t.mock.method(Portfolio, 'exists', async (filter) => (portfolios.some(doc => matches(doc, filter)) ? { _id: filter._id } : null));
   t.mock.method(Portfolio, 'find', (filter) => query(() => portfolios.filter(doc => matches(doc, filter))));
@@ -319,7 +335,7 @@ function installImportWorld(t, world = {}, hooks = {}) {
     ledgerLocks.splice(0, ledgerLocks.length, ...keep);
   });
 
-  return { portfolios, assets, transactions, sourceAccounts, importBatches, transferLegs, ledgerLocks, ledgerMigrations };
+  return { portfolios, assets, transactions, sourceAccounts, importBatches, transferLegs, ledgerLocks, ledgerMigrations, symbolMappings };
 }
 
 module.exports = { installImportWorld, matches };
