@@ -285,13 +285,12 @@ test('导入正在确认时更正券商或标识：409 且资料不变；只改�
 
 // ── 删除 ──
 
-const remove = (id) => call('DELETE', `/api/source-accounts/${id}`);
+const remove = (id, body) => call('DELETE', `/api/source-accounts/${id}`, body);
 
-test('有流水的账户拒绝删除；没有流水的账户可删除，组合与其他账户不受影响', async (t) => {
+test('没有流水的账户可直接删除，组合与其他账户不受影响；有流水的账户须先预览并带确认令牌（#190）', async (t) => {
   const world = await historicalWorld(t);
   const refused = await remove(LEGACY);
-  assert.equal(refused.status, 409);
-  assert.equal(refused.body.code, 'SOURCE_ACCOUNT_HAS_TRANSACTIONS');
+  assert.deepEqual([refused.status, refused.body.code], [400, 'CLEAR_SCOPE_REQUIRED']);
   assert.equal((await open(LEGACY)).transactionCount, 1);
 
   const removed = await remove(TEMPORARY);
@@ -303,19 +302,19 @@ test('有流水的账户拒绝删除；没有流水的账户可删除，组合�
   assert.equal((await remove(TEMPORARY)).status, 404);
 });
 
-test('导入写入中的流水（pending）与暂存待配对的划转同样阻止删除', async (t) => {
+test('导入写入中的流水（pending）与暂存待配对的划转纳入删除范围，确认后一并清理（#190）', async (t) => {
   const world = installImportWorld(t, {
     sourceAccounts: [{ _id: LEGACY, alias: '合成账户', portfolioIds: [] }, { _id: TEMPORARY, portfolioIds: [] }],
     transactions: [{ _id: HISTORY, sourceAccountId: LEGACY, status: 'pending', action: 'interest' }],
     transferLegs: [{ _id: '64b000000000000000000d41', sourceAccountId: TEMPORARY, direction: 'out', status: 'staged' }]
   });
-  assert.equal((await remove(LEGACY)).body.code, 'SOURCE_ACCOUNT_HAS_TRANSACTIONS');
-  const staged = await remove(TEMPORARY);
-  assert.equal(staged.status, 409);
-  assert.equal(staged.body.code, 'SOURCE_ACCOUNT_HAS_STAGED_TRANSFERS');
-  // 已放弃的暂存不再阻止
-  world.transferLegs[0].status = 'discarded';
-  assert.equal((await remove(TEMPORARY)).status, 200);
+  assert.equal((await remove(LEGACY, {})).body.code, 'CLEAR_SCOPE_REQUIRED');
+  assert.equal((await remove(TEMPORARY, {})).body.code, 'CLEAR_SCOPE_REQUIRED');
+  for (const id of [LEGACY, TEMPORARY]) {
+    const scope = (await call('POST', `/api/source-accounts/${id}/delete/preview`)).body.data;
+    assert.equal((await remove(id, { scopeToken: scope.scopeToken })).status, 200);
+  }
+  assert.deepEqual([world.transactions, world.transferLegs, world.sourceAccounts], [[], [], []]);
 });
 
 test('账户接口受全站认证闸门保护；非法或不存在的 id 分别返回 400 / 404', async (t) => {

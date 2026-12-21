@@ -16,7 +16,9 @@ const SourceAccountSchema = new mongoose.Schema({
   temporaryName: { type: String, trim: true, maxlength: 60, default: undefined },
   accountType: { type: String, trim: true, maxlength: 60 },
   portfolioId: { type: mongoose.Schema.Types.ObjectId, ref: 'Portfolio', default: null },
-  portfolioIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Portfolio' }]
+  portfolioIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Portfolio' }],
+  // 「清空全部流水」（#190）写入的纪元：计入导入预览的账本指纹，清空前生成的预览一律作废。由请求键派生，重试幂等
+  ledgerEpoch: { type: String, default: undefined }
 }, { timestamps: true, versionKey: false });
 
 SourceAccountSchema.index(
