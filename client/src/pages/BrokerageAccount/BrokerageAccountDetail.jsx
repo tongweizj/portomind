@@ -35,7 +35,6 @@ export default function BrokerageAccountDetail() {
   if (isError) return <ErrorState>{getApiErrorMessage(error, '加载券商账户失败')}</ErrorState>;
 
   const pending = isProfilePending(account);
-  const hasTransactions = account.transactionCount > 0;
   const fields = [
     ['券商', brokerLabel(account)],
     ['账户标识', maskedAccountNumber(account)],
@@ -62,7 +61,7 @@ export default function BrokerageAccountDetail() {
         extra={(
           <div className="flex gap-2">
             <Button to={ROUTES.BROKERAGE_ACCOUNT_EDIT(id)}>编辑</Button>
-            <Button variant="danger" disabled={!hasTransactions} onClick={() => setDialog('clear')}>清空全部流水</Button>
+            <Button variant="danger" onClick={() => setDialog('clear')}>清空全部流水</Button>
             <Button variant="danger" onClick={() => setDialog('delete')}>删除券商账户</Button>
           </div>
         )}
