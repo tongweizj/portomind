@@ -1,0 +1,107 @@
+// 已核实券商代码映射的复用（#184 / Spec #182）：预览时对未显式映射、需要映射的行查找同券商同格式的已核实记录。
+// 规则：显式 symbolMap 优先；唯一候选才采用并附依据；多候选 / 币种冲突列出差异，留待核对；绝不猜。
+
+const BrokerSymbolMapping = require('../../models/brokerSymbolMapping');
+const Asset = require('../../models/asset');
+const { IMPORT_FORMATS } = require('../../constants/import.constants');
+const { businessError, markReview } = require('./common');
+const { symbolMapKeyOf } = require('./input');
+
+const EVIDENCE_SOURCES = ['report_description', 'statement', 'instrument', 'manual'];
+
+const publicMapping = doc => ({
+  id: String(doc._id), format: doc.format, key: doc.key, assetSymbol: doc.assetSymbol,
+  evidence: { source: doc.evidence?.source, reference: doc.evidence?.reference || '', note: doc.evidence?.note || '' },
+  verifiedAt: doc.verifiedAt
+});
+
+function normalizeKey(value) {
+  const key = String(value || '').trim().toUpperCase();
+  if (!key || key.length > 64) throw businessError(400, 'INVALID_SYMBOL_MAPPING', 'key is required (e.g. CODE@CAD)');
+  return key;
+}
+
+async function listVerifiedMappings(account, { format } = {}) {
+  const filter = { broker: account.broker };
+  if (format) filter.format = format;
+  const docs = await BrokerSymbolMapping.find(filter).sort({ key: 1 }).lean();
+  return docs.map(publicMapping);
+}
+
+async function saveVerifiedMapping(account, input = {}) {
+  const format = String(input.format || '');
+  if (!IMPORT_FORMATS.includes(format)) throw businessError(400, 'INVALID_SYMBOL_MAPPING', 'format is not a supported import format');
+  const key = normalizeKey(input.key);
+  const assetSymbol = String(input.assetSymbol || '').trim().toUpperCase();
+  const asset = assetSymbol ? await Asset.findOne({ symbol: assetSymbol }).lean() : null;
+  if (!asset) throw businessError(404, 'ASSET_NOT_FOUND', `资产 ${assetSymbol || ''} 不存在：已核实映射必须指向资产库中的标的`);
+  const evidence = input.evidence || {};
+  if (!EVIDENCE_SOURCES.includes(evidence.source) || !String(evidence.reference || '').trim()) {
+    throw businessError(400, 'EVIDENCE_REQUIRED', `已核实映射需要核实依据：evidence.source（${EVIDENCE_SOURCES.join(' / ')}）与 evidence.reference（如 2021-11 月结单）`);
+  }
+  const doc = {
+    broker: account.broker, format, key, assetSymbol,
+    evidence: { source: evidence.source, reference: String(evidence.reference).trim().slice(0, 200), note: String(evidence.note || '').slice(0, 500) },
+    verifiedAt: new Date()
+  };
+  await BrokerSymbolMapping.updateOne({ broker: doc.broker, format, key, assetSymbol }, { $set: doc }, { upsert: true });
+  return publicMapping(doc);
+}
+
+async function removeVerifiedMapping(account, id) {
+  const result = await BrokerSymbolMapping.deleteOne({ _id: id, broker: account.broker });
+  if (!result.deletedCount) throw businessError(404, 'SYMBOL_MAPPING_NOT_FOUND', '映射不存在');
+  return { deleted: true };
+}
+
+/**
+ * 对仍未映射、且需要映射（内部代码 / 跨币种划转转入端）的行应用已核实映射。须在 applySymbolMap 之后、resolveAssets 之前调用。
+ */
+async function applyVerifiedMappings(rows, { broker, format }) {
+  const targets = rows.filter(row => row.candidate?.rawSymbol && row.candidate.symbolMapRequired &&
+    (row.disposition === 'pending' || row.code === 'SYMBOL_UNMAPPED'));
+  if (!targets.length || !broker) return;
+  const keys = [...new Set(targets.flatMap(row => {
+    const key = symbolMapKeyOf(row.candidate);
+    return [key, key.split('@')[0]];
+  }))];
+  const mappings = await BrokerSymbolMapping.find({ broker, format, key: { $in: keys } }).lean();
+  if (!mappings.length) return;
+  const assets = await Asset.find({ symbol: { $in: [...new Set(mappings.map(item => item.assetSymbol))] } }).lean();
+  const currencyOf = new Map(assets.map(asset => [asset.symbol, asset.currency]));
+  for (const row of targets) {
+    const key = symbolMapKeyOf(row.candidate);
+    // 精确键（含币种）优先于仅代码键
+    const exact = mappings.filter(item => item.key === key);
+    const found = exact.length ? exact : mappings.filter(item => item.key === key.split('@')[0]);
+    if (!found.length) continue;
+    const describe = item => `${item.assetSymbol}（${currencyOf.get(item.assetSymbol) || '资产不存在'}；依据 ${item.evidence?.source} ${item.evidence?.reference}）`;
+    const candidate = row.candidate;
+    if (found.length > 1) {
+      candidate.verifiedMappingOptions = found.map(item => item.assetSymbol);
+      markReview(row, 'SYMBOL_AMBIGUOUS', `代码 ${key} 有多个已核实映射候选：${found.map(describe).join(' / ')}，无法自动选择：请在代码映射中选择其一或跳过`, ['symbolMap', 'skip']);
+      row.symbolMapKey = key;
+      continue;
+    }
+    const [mapping] = found;
+    const assetCurrency = currencyOf.get(mapping.assetSymbol);
+    const listingCurrency = candidate.pricesInAssetCurrency ? null : candidate.listingCurrency;
+    if (assetCurrency && listingCurrency && assetCurrency !== listingCurrency) {
+      markReview(row, 'CURRENCY_MISMATCH', `已核实映射 ${key} → ${describe(mapping)} 的资产币种与报表证券币种 ${listingCurrency} 不一致：请核对映射依据，或在代码映射中另选标的 / 跳过`, ['symbolMap', 'skip']);
+      row.symbolMapKey = key;
+      continue;
+    }
+    // applySymbolMap 已把未映射行标为 SYMBOL_UNMAPPED：采用已核实映射后恢复为待处理，由后续资产解析继续校验
+    row.disposition = 'pending'; row.code = undefined; row.reason = undefined; row.options = undefined;
+    candidate.mappedFrom = candidate.rawSymbol;
+    candidate.reportMarket = candidate.market || null;
+    candidate.rawSymbol = mapping.assetSymbol;
+    candidate.market = null;
+    candidate.marketCandidates = null;
+    candidate.symbolMapRequired = null;
+    row.symbolMapKey = key;
+    row.symbolMapSource = { type: 'verified', mappingId: String(mapping._id), assetSymbol: mapping.assetSymbol, evidence: publicMapping(mapping).evidence };
+  }
+}
+
+module.exports = { listVerifiedMappings, saveVerifiedMapping, removeVerifiedMapping, applyVerifiedMappings };

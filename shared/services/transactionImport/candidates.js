@@ -87,6 +87,17 @@ async function resolveAssets(rows) {
         standardCsv.convertTradeToAssetCurrency(row.candidate, row.candidate.reportFxRate);
       }
     }
+    // #184：报表给出跨币种汇率（EXCHANGE RATE / FX Rate），说明证券币种与结算币种不同；
+    // 匹配到的资产币种却等于结算币种 → 证券身份与报表汇率冲突（如代码映射错配到同币种资产），
+    // 不能因「币种一致」放行；留在待核对，由用户改选标的或跳过。
+    if (row.candidate.reportFxRate && row.candidate.kind !== 'cash' && !row.candidate.isTransfer && row.candidate.action !== 'split' &&
+        asset.currency === row.candidate.cashCurrency) {
+      markReview(row, 'CURRENCY_MISMATCH',
+        `报表给出汇率 ${row.candidate.reportFxRate}（证券币种与结算币种 ${row.candidate.cashCurrency} 不同），但匹配的资产 ${asset.symbol} 币种也是 ${asset.currency}：证券身份与汇率冲突，请重新选择标的或跳过`,
+        ['symbolMap', 'skip']);
+      row.symbolMapKey = row.symbolMapKey || symbolMapKeyOf(row.candidate);
+      continue;
+    }
     row.asset = { type: asset.type, market: asset.market, currency: asset.currency };
   }
 }
