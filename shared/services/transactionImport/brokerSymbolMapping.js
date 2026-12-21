@@ -6,6 +6,7 @@ const Asset = require('../../models/asset');
 const { IMPORT_FORMATS } = require('../../constants/import.constants');
 const { businessError, markReview } = require('./common');
 const { symbolMapKeyOf } = require('./input');
+const { invalidateApprovalsForBroker } = require('./approvalInvalidation');
 
 const EVIDENCE_SOURCES = ['report_description', 'statement', 'instrument', 'manual'];
 
@@ -45,12 +46,14 @@ async function saveVerifiedMapping(account, input = {}) {
     verifiedAt: new Date()
   };
   await BrokerSymbolMapping.updateOne({ broker: doc.broker, format, key, assetSymbol }, { $set: doc }, { upsert: true });
+  await invalidateApprovalsForBroker(account.broker, 'symbol-mapping-saved');
   return publicMapping(doc);
 }
 
 async function removeVerifiedMapping(account, id) {
   const result = await BrokerSymbolMapping.deleteOne({ _id: id, broker: account.broker });
   if (!result.deletedCount) throw businessError(404, 'SYMBOL_MAPPING_NOT_FOUND', '映射不存在');
+  await invalidateApprovalsForBroker(account.broker, 'symbol-mapping-removed');
   return { deleted: true };
 }
 

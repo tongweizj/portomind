@@ -11,7 +11,6 @@ const utc = require('dayjs/plugin/utc');
 const SourceAccount = require('../models/sourceAccount');
 const Asset = require('../models/asset');
 const Transaction = require('../models/transaction');
-const { ASSET_CURRENCIES } = require('../constants/asset.constants');
 const { todayString } = require('../utils/marketTime');
 const { normalizeSymbol } = require('../utils/symbol');
 const { visibleQuery } = require('./transaction/visibility');
@@ -21,7 +20,8 @@ const { replayLedger, localTradeDay } = require('./transaction/positionCalculato
 const { SETTLED_TRADE_ACTIONS, cashCurrencyOf, hasCashAmount, hasCashEffect, deriveCashAmount, settlementKnown } = require('./transaction/cashFlow');
 const { withAccountLock } = require('./transaction/accountLock');
 const { accountKeyHash, normalizeAccountNumber } = require('./brokerageAccount.service');
-const { DURABLE, businessError, sha256 } = require('./transactionImport/common');
+const { DURABLE, businessError, sha256, assertCurrency } = require('./transactionImport/common');
+const { invalidateApprovals } = require('./transactionImport/approvalInvalidation');
 
 dayjs.extend(utc);
 
@@ -62,10 +62,7 @@ function readNumber(value, path, { min } = {}) {
 function readCurrency(value, path) {
   if (value === undefined || value === null || value === '') return null;
   const currency = String(value).trim().toUpperCase();
-  if (!ASSET_CURRENCIES.includes(currency)) {
-    throw businessError(400, 'INVALID_CURRENCY', `${path} 须为 ${ASSET_CURRENCIES.join(' / ')} 之一`);
-  }
-  return currency;
+  return assertCurrency(currency, `${path} `);
 }
 
 function readText(value, path) {
@@ -325,6 +322,8 @@ async function writeOpening(accountId, filter, opening) {
   if (!outcome?.matchedCount) {
     throw businessError(409, 'OPENING_CHANGED', '期初已被其他操作修改，没有写入；请刷新后重试');
   }
+  // 期初录入 / 更正 / 取代都改变账本重放：未结束导入批次的旧确认作废，须重新预览并确认
+  await invalidateApprovals(accountId, `opening-revision-${opening.revision}-${opening.state}`);
 }
 
 /**
@@ -422,7 +421,7 @@ function comparePosition(position, history, positionsKnown) {
   const detail = { ...base, historyQuantity: round(history.quantity), historyCost: round(history.remainingCost), quantityDifference: quantityDiff, costDifference: costDiff };
   if (!near(history.quantity, position.quantity, QUANTITY_TOLERANCE)) return { ...detail, status: 'mismatch' };
   if (!costComparable) return { ...detail, status: 'cost_unverifiable', reason: '结单成本不是资产原币种，无法与流水成本核对' };
-  return near(history.remainingCost, position.cost.amount ?? 0, MONEY_TOLERANCE) ? { ...detail, status: 'match' } : { ...detail, status: 'mismatch' };
+  return near(history.remainingCost, position.quantity === 0 ? 0 : position.cost.amount, MONEY_TOLERANCE) ? { ...detail, status: 'match' } : { ...detail, status: 'mismatch' };
 }
 
 function compareCash(currency, amount, history, cashKnown) {

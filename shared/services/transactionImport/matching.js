@@ -21,7 +21,7 @@ const timezone = require('dayjs/plugin/timezone');
 const Transaction = require('../../models/transaction');
 const { visibleQuery } = require('../transaction/visibility');
 const { CASH_ACTIONS, isCashAction } = require('../../constants/transaction.constants');
-const { markReview, markSkip } = require('./common');
+const { markReview, markSkip, ledgerKeyOf } = require('./common');
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -136,7 +136,7 @@ async function skipCommittedRows(rows, { accountId }) {
     setSkip(row, tx, `本账户已入账本报表第 ${row.rowNumber} 行（内容一致）`);
     row.claimedId = String(tx._id);
   }
-  return committed.map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`);
+  return committed.map(ledgerKeyOf);
 }
 
 /**
@@ -157,7 +157,7 @@ async function skipCommittedRefs(rows, { accountId }) {
     setSkip(row, tx, `本账户已入账本报表第 ${row.rowNumber} 行`);
     row.claimedId = String(tx._id);
   }
-  return committed.map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`);
+  return committed.map(ledgerKeyOf);
 }
 
 /**
@@ -295,7 +295,7 @@ async function matchRows(rows, { accountId }) {
     }
   }
 
-  return [...byExternal, ...sameSymbol, ...cash].map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`);
+  return [...byExternal, ...sameSymbol, ...cash].map(ledgerKeyOf);
 }
 
 /**

@@ -33,7 +33,7 @@ const { TRANSFER_ACTIONS } = require('../../constants/transaction.constants');
 const { baseSymbol } = require('../../utils/symbol');
 const { displayName, isProfilePending } = require('../brokerageAccount.service');
 const { mutualUniquePairs } = require('./pairing');
-const { businessError, sha256, markError, markReview, markSkip } = require('./common');
+const { businessError, sha256, markError, markReview, markSkip, ledgerKeyOf } = require('./common');
 
 const EPSILON = 1e-9;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -208,7 +208,7 @@ async function skipKnownTransfers(transfers, staged, ctx, result) {
   const existing = hashes.length
     ? await Transaction.find(visibleQuery({ sourceAccountId: accountId, 'source.rawHash': { $in: hashes } })).lean()
     : [];
-  result.fingerprintKeys.push(...existing.map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`));
+  result.fingerprintKeys.push(...existing.map(ledgerKeyOf));
   for (const row of transfers) {
     if (row.disposition !== 'transfer') continue;
     const done = existing.find(tx => tx.action === row.candidate.action && tx.source?.rawHash === row.rawHash);
@@ -238,7 +238,7 @@ async function reviewRecordedTransfers(transfers, ctx, result) {
     sourceAccountId: accountId, 'source.kind': 'manual', action: { $in: [...TRANSFER_ACTIONS] },
     symbol: { $in: [...new Set(active.map(row => row.candidate.symbol))] }
   })).lean();
-  result.fingerprintKeys.push(...recorded.map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`));
+  result.fingerprintKeys.push(...recorded.map(ledgerKeyOf));
   for (const row of active) {
     const hits = recorded.filter(tx => tx.action === row.candidate.action && tx.symbol === row.candidate.symbol && sameMovement(tx, row.candidate));
     if (!hits.length || resolutions[row.rowKey]?.action === 'add') continue;
@@ -463,7 +463,7 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
     if (!ledgerCache.has(key)) {
       const list = await Transaction.find(visibleQuery({ sourceAccountId: legAccountId, symbol })).lean();
       if (legAccountId !== accountId) {
-        result.fingerprintKeys.push(...list.map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`));
+        result.fingerprintKeys.push(...list.map(ledgerKeyOf));
       }
       // 账户有结单期初（#185）：转出成本与份额以期初为起点重放
       const owner = accounts.get(legAccountId);
