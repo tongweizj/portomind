@@ -51,6 +51,23 @@ exports.downloadPendingCsv = async (req, res, next) => {
   }
 };
 
+// TASK-183：可续办的导入批次。原文件只上传一次；重开、续办、确认进度都按批次号。
+const sessionHandler = (name, status = 200) => async (req, res, next) => {
+  try {
+    const args = { createSession: [req.body], listSessions: [], getSession: [req.params.sid], saveDecisions: [req.params.sid, req.body],
+      commitSession: [req.params.sid, req.body], closeSession: [req.params.sid] }[name];
+    return success(res, await transactionImport[name](req.params.id, ...args), { status });
+  } catch (error) {
+    return respondError(req, res, next, error);
+  }
+};
+exports.createSession = sessionHandler('createSession', 201);
+exports.listSessions = sessionHandler('listSessions');
+exports.getSession = sessionHandler('getSession');
+exports.saveSessionDecisions = sessionHandler('saveDecisions');
+exports.commitSession = sessionHandler('commitSession', 201);
+exports.closeSession = sessionHandler('closeSession');
+
 // TASK-099：暂存待核对的证券划转一端（先到的一端），以及放弃暂存。
 exports.listStagedTransfers = async (req, res, next) => {
   try {
