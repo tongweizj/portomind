@@ -309,3 +309,22 @@ test('回归：同日多组 FXT 互为多候选时全部待核对，不凭空配
   assert.equal(data.counts.add, 0, JSON.stringify(data.rows.map(row => [row.rowNumber, row.disposition, row.code])));
   assert.ok(data.rows.every(row => row.code === 'FX_PAIR_AMBIGUOUS'));
 });
+
+test('评审修复：重叠重传时一端已入账，另一端不因已入账的伙伴而被降级为 TRANSFER_PAIR_BLOCKED', async (t) => {
+  const world = freshWorld(t);
+  const content = await questradeXlsx([
+    brw('2026-04-10', 'SYNJ.U', '100.00000', 'USD', IN_DESC),
+    brw('2026-04-10', 'SYNJ', '-100.00000', 'CAD', OUT_DESC),
+    BUY
+  ]);
+  const input = body(content, { partial: true });
+  const first = await previewAndCommit(input);
+  assert.equal(first.commit.status, 201, JSON.stringify(first.commit.body));
+  // 转入端缺失（例如旧账本只保留了一端）：重传同一文件，转出端与买入已入账
+  const inIndex = world.transactions.findIndex(tx => tx.action === 'transfer_in');
+  world.transactions.splice(inIndex, 1);
+  const data = await preview(input);
+  const rows = byRow(data);
+  assert.equal(rows[3].code, 'ALREADY_IMPORTED', JSON.stringify(data.rows.map(row => [row.rowNumber, row.disposition, row.code])));
+  assert.notEqual(rows[2].code, 'TRANSFER_PAIR_BLOCKED', JSON.stringify(rows[2]));
+});
