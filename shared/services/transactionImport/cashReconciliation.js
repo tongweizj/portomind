@@ -15,7 +15,6 @@ const Transaction = require('../../models/transaction');
 const SourceAccount = require('../../models/sourceAccount');
 const ImportBatch = require('../../models/importBatch');
 const LedgerMigration = require('../../models/ledgerMigration');
-const { ASSET_CURRENCIES } = require('../../constants/asset.constants');
 const { PAIRED_ACTIONS } = require('../../constants/transaction.constants');
 const { visibleQuery, pendingQuery } = require('../transaction/visibility');
 const { localTradeDay } = require('../transaction/positionCalculator');
@@ -23,7 +22,7 @@ const {
   SETTLED_TRADE_ACTIONS, roundMoney, utcDay, cashCurrencyOf, hasCashAmount, settlementKnown, hasCashEffect, cashDateOf
 } = require('../transaction/cashFlow');
 const { toView } = require('../brokerageAccount.service');
-const { businessError } = require('./common');
+const { businessError, assertCurrency } = require('./common');
 
 dayjs.extend(utc);
 
@@ -65,9 +64,7 @@ function parseInput(input = {}) {
   const raw = input.balances ?? {};
   if (typeof raw !== 'object' || Array.isArray(raw)) throw businessError(400, 'INVALID_BALANCE', 'balances 须为按币种的对象');
   for (const [currency, entry] of Object.entries(raw)) {
-    if (!ASSET_CURRENCIES.includes(currency)) {
-      throw businessError(400, 'INVALID_CURRENCY', `币种须为 ${ASSET_CURRENCIES.join(' / ')} 之一：${currency}`);
-    }
+    assertCurrency(currency);
     if (entry !== null && (typeof entry !== 'object' || Array.isArray(entry))) {
       throw businessError(400, 'INVALID_BALANCE', `balances.${currency} 须为 {opening, closing}`);
     }

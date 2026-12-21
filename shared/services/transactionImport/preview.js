@@ -11,7 +11,7 @@ const transfers = require('./transfers');
 const { pairRows, enforcePairIntegrity } = require('./pairing');
 const { enforceTransferPairIntegrity } = require('./transferPairGuard');
 const { FX_PAIR_SPEC } = require('./fxPairSpec');
-const { businessError, sha256, markReview } = require('./common');
+const { businessError, sha256, markReview, ledgerKeyOf } = require('./common');
 const { PARSERS, decodeFile, applySymbolMap, validateInput } = require('./input');
 const { applyVerifiedMappings } = require('./brokerSymbolMapping');
 const { resolveAssets, rawHashOf, applyCashDerivation, applyFeeResolution, applyRateCheck } = require('./candidates');
@@ -29,7 +29,7 @@ const PREVIEW_SCOPE = 'account-1';
 const ROW_LEVEL_BLOCKS = Object.freeze(['ROW_ERRORS', 'UNRESOLVED_REVIEW']);
 
 function ledgerFingerprintOf({ accountId, ledger, matchedIds, epoch }) {
-  const ledgerKeys = ledger.map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`).sort();
+  const ledgerKeys = ledger.map(ledgerKeyOf).sort();
   return sha256({ accountId, ledgerKeys, matched: [...matchedIds].sort(), epoch: epoch || null });
 }
 
@@ -182,9 +182,12 @@ async function computePreview(requestedAccountId, input, options = {}) {
   const transferPlan = await transfers.resolveTransfers(rows, {
     account, resolutions, probeOf
   });
+  // 划转行在 resolveTransfers 之后才落到 add / stage：确认范围也要对它们再核对一次（幂等）
+  applyApprovalGate(rows, approval);
+  const liveProbes = () => transferPlan.extraProbes.filter(probe => rows.find(row => row.rowKey === probe.importRowKey)?.disposition === 'add');
   // 重放 → 成对写入校验 → 必要时重放，直到收敛：一端在重放中失败，另一端即使自己通过也不得单独写入（#188）。
   // 降级一端会改变后续行的账本可行性，所以每次降级之后都重新重放（每轮至少降级一行，必然收敛）。
-  let replay = await validateLedger(rows, accountId, resolutions, transferPlan.extraProbes);
+  let replay = await validateLedger(rows, accountId, resolutions, liveProbes());
   for (;;) {
     // 换汇两端要么都写入、要么都不写入（TASK-101）
     enforcePairIntegrity(rows, FX_PAIR_SPEC, resolutions);
@@ -192,7 +195,7 @@ async function computePreview(requestedAccountId, input, options = {}) {
     const guard = enforceTransferPairIntegrity(rows, { resolutions, partnerWrites: transferPlan.partnerWrites });
     transferPlan.partnerWrites = guard.partnerWrites;
     if (!guard.changed) break;
-    replay = await validateLedger(rows, accountId, resolutions, transferPlan.extraProbes.filter(probe => rows.find(row => row.rowKey === probe.importRowKey)?.disposition === 'add'));
+    replay = await validateLedger(rows, accountId, resolutions, liveProbes());
   }
   const { ledger, positionsAfter } = replay;
 

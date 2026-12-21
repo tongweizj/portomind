@@ -20,6 +20,8 @@ const { assertAccountScope, requireImportAccount } = require('./account');
 const { computePreview, toPreviewResponse } = require('./preview');
 const { commitImport } = require('./confirm');
 const { HELD_CODES, approvalSnapshotOf } = require('./heldRows');
+const { invalidateApprovals } = require('./approvalInvalidation');
+const { openingStampOf } = require('../transaction/accountOpening');
 
 const LEASE_MS = 5 * 60 * 1000;
 const MAX_CHUNKS = 50;
@@ -90,7 +92,7 @@ async function loadSession(accountId, sessionId) {
 }
 
 /** 重算预览并生成视图；刷新持久化的逐行状态快照与「待核对保持」。 */
-async function refresh(session, { approval = null } = {}) {
+async function refresh(session, { approval = session.approval || null } = {}) {
   const input = inputOf(session);
   const options = { held: session.held, approval };
   const preview = await computePreview(String(session.sourceAccountId), input, options);
@@ -211,14 +213,6 @@ async function closeSession(accountId, sessionId) {
   return { sessionId: String(session._id), status: 'closed' };
 }
 
-/** 使账户下未结束批次的确认失效（期初更正、代码映射或资产变化后调用）；已写入的流水不受影响。 */
-async function invalidateApprovals(accountId, reason) {
-  await ImportSession.updateMany(
-    { sourceAccountId: accountId, status: 'open', approval: { $ne: null } },
-    { $set: { approval: null, approvalInvalidated: { reason: String(reason), at: new Date().toISOString() } } }
-  );
-}
-
 async function acquireLease(session) {
   const token = crypto.randomUUID();
   const until = new Date(Date.now() + LEASE_MS);
@@ -244,6 +238,11 @@ async function commitSession(accountId, sessionId, body = {}) {
   if (resuming && !session.approval) {
     throw businessError(400, 'PREVIEW_REQUIRED', '尚无已确认的预览：请先查看预览并带 previewToken、ledgerFingerprint 确认');
   }
+  // 续办不带预览指纹（账本在逐批写入中本就会变），改核对确认时记录的期初印记：期初被录入 / 更正 / 取代后，旧确认不得继续写入
+  if (resuming && (session.approval.openingStamp ?? null) !== (openingStampOf(await requireImportAccount(accountId)) ?? null)) {
+    await invalidateApprovals(accountId, 'opening-changed-since-approval');
+    throw businessError(409, 'PREVIEW_STALE', '确认之后账户期初已变化，请重新预览并确认', { reason: 'OPENING_CHANGED' });
+  }
   const token = await acquireLease(session);
   const written = { added: 0, updated: 0, staged: 0, chunks: 0 };
   let interrupted = null;
@@ -262,6 +261,7 @@ async function commitSession(accountId, sessionId, body = {}) {
         previewToken: body.previewToken,
         approvedAt: new Date().toISOString(),
         confirmedAccountId: body.confirmedAccountId,
+        openingStamp: openingStampOf(view.preview.account) ?? null,
         total: view.preview.batches.reduce((sum, batch) => sum + batch.count, 0),
         rows: planned.map(approvalSnapshotOf)
       };

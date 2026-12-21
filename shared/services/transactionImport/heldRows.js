@@ -12,7 +12,8 @@ const HELD_CODES = Object.freeze([
   'EXTERNAL_ID_CHANGED', 'EXTERNAL_ID_CONFLICT_IN_FILE', 'TRADE_CHANGED', 'AMOUNT_CHANGED', 'HELD_FOR_REVIEW'
 ]);
 
-const WRITABLE = Object.freeze(['add', 'update']);
+// stage = 划转一端在服务端暂存（resolveTransfers 之后才产生），同样受确认范围约束
+const WRITABLE = Object.freeze(['add', 'update', 'stage']);
 
 function assignRowIdentities(rows) {
   const seen = new Map();
