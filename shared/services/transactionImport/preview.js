@@ -17,6 +17,7 @@ const { probeOf, validateLedger } = require('./ledger');
 const { buildInstrumentIssues } = require('./instrumentIssues');
 const { openingStampOf } = require('../transaction/accountOpening');
 const { assignChronologicalSequence, planBatches, firstBatchProblem } = require('./batching');
+const { assignRowIdentities, applyHeldRows, applyApprovalGate } = require('./heldRows');
 
 // 预览口径版本，计入 previewToken：匹配或重放口径改变时递增，旧口径下生成的预览一律不能确认。
 // account-1（TASK-119）：匹配、重放、指纹都以券商账户为界（此前以组合为界）。
@@ -77,7 +78,7 @@ function publicCandidate(row) {
 /**
  * 计算完整预览（只读，不写库）。返回内部结构，previewImport / commitImport 共用。
  */
-async function computePreview(requestedAccountId, input) {
+async function computePreview(requestedAccountId, input, options = {}) {
   const format = validateInput(input);
   assertAccountScope(input, requestedAccountId);
   const account = await requireImportAccount(requestedAccountId);
@@ -85,6 +86,8 @@ async function computePreview(requestedAccountId, input) {
   const partial = input.partial === true;
   // 修正文件对应的原行与下载时的导出值，取自同一输入、不带修正的预览
   const baseline = input.corrections ? await computePreview(requestedAccountId, { ...input, corrections: undefined }) : null;
+  // TASK-183：续办批次的行级保护（options.held 待核对保持、options.approval 确认范围）；普通预览不传
+  const { held = null, approval = null } = options;
 
   const file = decodeFile(input.file, format);
   const parser = PARSERS[format];
@@ -149,6 +152,7 @@ async function computePreview(requestedAccountId, input) {
   for (const row of rows) {
     if (row.disposition === 'review' && row.code === 'FEE_UNKNOWN') row.rawHash = rawHashOf({ ...row.candidate, fee: null });
   }
+  assignRowIdentities(rows);
   // 决定 8：已入账的报表行（账户 + 行号 + 内容）自动跳过，重新上传同一文件即续传下一批
   const committedKeys = [...committedRefs, ...await skipCommittedRows(rows, { accountId })];
   // TASK-101：换汇两端配对（显式组号 / 用户指定 / 同账户同日唯一建议）；未配对端进入待核对
@@ -163,7 +167,9 @@ async function computePreview(requestedAccountId, input) {
     if (row.disposition === 'pending') row.disposition = 'add';
   }
   // 用户对 review 行的显式决议：skip / add / update（#95）；同日顺序决议在 validateLedger 内处理（#96）
+  applyHeldRows(rows, held, resolutions);
   applyResolutions(rows, resolutions);
+  applyApprovalGate(rows, approval);
   const transferPlan = await transfers.resolveTransfers(rows, {
     account, resolutions, probeOf
   });
@@ -261,6 +267,9 @@ async function toPreviewResponse(preview) {
       rowKey: row.rowKey,
       rowNumber: row.rowNumber,
       rowNumberKind: row.rowNumberKind,
+      // TASK-183：不依赖行号的行身份（rawHash#序号），续办批次据此认出同一笔活动
+      identity: row.identity || null,
+      heldFrom: row.heldFrom || null,
       fileLine: row.fileLine,
       disposition: row.disposition,
       code: row.code || null,
