@@ -5,6 +5,7 @@
 // - tradingCurrencyOf：候选行的证券交易币种（报表给出的 listingCurrency，否则现金币种），无则 null。
 
 const crypto = require('crypto');
+const { ASSET_CURRENCIES } = require('../../constants/asset.constants');
 
 /**
  * 账本批次（导入、划转、成对删除）各步写入的写关注：落盘日志后才应答。
@@ -48,4 +49,15 @@ function tradingCurrencyOf(candidate) {
   return candidate.listingCurrency || candidate.cashCurrency || null;
 }
 
-module.exports = { DURABLE, businessError, sha256, markError, markReview, markSkip, tradingCurrencyOf };
+/** 账本流水在指纹中的键：流水号 + 最后更新时间（任一变化都使旧预览作废）。 */
+const ledgerKeyOf = tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`;
+
+/** 币种必须是支持的资产币种，否则 400 INVALID_CURRENCY（subject 为出错字段的描述）。 */
+function assertCurrency(currency, subject = '币种') {
+  if (!ASSET_CURRENCIES.includes(currency)) {
+    throw businessError(400, 'INVALID_CURRENCY', `${subject}须为 ${ASSET_CURRENCIES.join(' / ')} 之一：${currency}`);
+  }
+  return currency;
+}
+
+module.exports = { ledgerKeyOf, assertCurrency, DURABLE, businessError, sha256, markError, markReview, markSkip, tradingCurrencyOf };

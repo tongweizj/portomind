@@ -95,6 +95,9 @@ const TransactionSchema = new mongoose.Schema({
   fundingReasonStatus: { type: String, enum: ['unconfirmed'], default: undefined },
   // #173：供款所属受益人的摘要键（不存姓名）；同日同额的现金流水据此区分不同受益人，缺失即来源不明
   beneficiaryKey: { type: String, trim: true, default: undefined },
+  // #187：非居民预扣税（withheld）与退款（refund）的类别及报表描述中的来源依据；金额沿用带符号 cashAmount
+  withholdingKind: { type: String, enum: ['withheld', 'refund'], default: undefined },
+  withholdingSource: { type: String, trim: true, default: undefined },
   feeSource: { type: String, enum: ['broker', 'derived', 'user', 'confirmed_zero'], default: undefined },
   // 成交金额 = 数量 × 单价（无编号成交匹配字段，不含佣金/净额）
   grossAmount: { type: Number, default: undefined },
@@ -110,6 +113,8 @@ const TransactionSchema = new mongoose.Schema({
   carryCostCurrency: { type: String, enum: ASSET_CURRENCIES, default: undefined },
   // report 报表给出 / carried 同币种承接转出成本 / fx 按换算依据折算 / user 用户补填
   carryCostSource: { type: String, enum: ['report', 'carried', 'fx', 'user'], default: undefined },
+  // 承接成本核实状态（#188）：evidence 报表成本与换算依据同转出成本互证一致 / user 用户补填 / unverified 缺可互证凭据（成本未独立核实）/ not_applicable 同币种
+  carryCostVerification: { type: String, enum: ['evidence', 'user', 'unverified', 'not_applicable'], default: undefined },
   // 换算依据：1 单位转出资产币种折合多少转入资产币种（跨币种划转）
   transferFxRate: { type: Number, default: undefined },
   // 对端归属（两端以 pairGroupId 关联，同一 importBatchId 共同入账）

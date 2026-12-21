@@ -10,6 +10,8 @@ const {
   PREVIEW_BATCH_KEY
 } = require('../transaction/positionCalculator');
 const { visibleQuery } = require('../transaction/visibility');
+const { openingPositionEntries } = require('../transaction/accountOpening');
+const SourceAccount = require('../../models/sourceAccount');
 const { isCashAction } = require('../../constants/transaction.constants');
 const { markError } = require('./common');
 
@@ -76,7 +78,8 @@ function checkSameDayOrder(symbol, existing, newRows, resolutions) {
   const days = [...new Set(newRows.map(row => tradeDayKey(row.candidate)))].sort();
   for (const day of days) {
     const dayNew = newRows.filter(row => tradeDayKey(row.candidate) === day);
-    const dayExisting = existing.filter(tx => localTradeDay(tx) === day);
+    // 结单期初的合成条目（#185）参与重放，但不是同日的已入账流水，不作顺序锚点
+    const dayExisting = existing.filter(tx => !tx.openingEntry && localTradeDay(tx) === day);
     let floating = [];
     let anchors = [];
     if (dayExisting.length) {
@@ -144,6 +147,9 @@ async function validateLedger(rows, accountId, resolutions = {}, extraProbes = [
   const ledger = symbols.length
     ? await Transaction.find(visibleQuery({ sourceAccountId: accountId, symbol: { $in: symbols } })).lean()
     : [];
+  // 账户有结单期初（#185）：期初日及之前的成交已含在期初里，重放以期初为起点（合成条目只用于重放，不进指纹）
+  const account = symbols.length ? await SourceAccount.findById(accountId).lean() : null;
+  const openingEntries = account?.opening ? openingPositionEntries(account, [...ledger, ...writes.map(probeOf)]) : [];
   for (const row of writes) {
     if (row.disposition === 'update' && localTradeDay(row.target) === tradeDayKey(row.candidate)) {
       row.orderRank = row.target.orderRank;
@@ -151,7 +157,7 @@ async function validateLedger(rows, accountId, resolutions = {}, extraProbes = [
   }
   for (const symbol of symbols) {
     // extraProbes：本次确认一并写入本账户的暂存对端（TASK-099），视同已有流水参与校验
-    const existing = [...ledger, ...extraProbes].filter(tx => tx.symbol === symbol);
+    const existing = [...ledger, ...openingEntries, ...extraProbes].filter(tx => tx.symbol === symbol);
     const addRows = writes.filter(row => row.disposition === 'add' && row.candidate.symbol === symbol);
     // 更新行替换的目标不作为同日顺序的锚点
     const updatedIds = new Set(writes.filter(row => row.disposition === 'update').map(row => String(row.target._id)));
@@ -189,7 +195,7 @@ async function validateLedger(rows, accountId, resolutions = {}, extraProbes = [
       }
     }
   }
-  return { ledger, positionsAfter: positionsAfterOf([...ledger, ...extraProbes], rows, symbols) };
+  return { ledger, positionsAfter: positionsAfterOf([...ledger, ...openingEntries, ...extraProbes], rows, symbols) };
 }
 
 function holdSplit(row, error, resolutions) {

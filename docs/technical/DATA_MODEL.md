@@ -46,7 +46,9 @@ const Asset = require('@portomind/shared/models/asset');
 | **Session** | 服务端会话（绝对 7 天 TTL，存 Mongo） | `sid` | [PL-0](../product/lines/PL-0-platform-foundation.md)（认证内核） |
 | **SourceAccount** | 券商账户（TASK-094 的来源账户，TASK-117 起为账户身份） | `{broker, accountKeyHash}`（部分唯一） | [PL-1](../product/lines/PL-1-ledger.md) |
 | **ImportBatch** | 导入整批提交的状态与补偿记录（非长期历史） | 无（互斥由 LedgerLock 承担） | [PL-1](../product/lines/PL-1-ledger.md) |
+| **ImportSession** | 可续办的导入批次：原文件、用户决议、确认范围与逐行状态（TASK-183） | 无 | [PL-1](../product/lines/PL-1-ledger.md) |
 | **TransferLeg** | 证券划转先到一端的服务端暂存（TASK-099，不进账本） | 无 | [PL-1](../product/lines/PL-1-ledger.md) |
+| **BrokerSymbolMapping** | 已核实的券商代码映射（#184）：券商 + 报表格式 + 报表代码键 → 资产代码，附核实依据；不属于账本 | 无 | [PL-1](../product/lines/PL-1-ledger.md) |
 | **LedgerLock** | 账户账本写入锁的租约（TASK-118，非业务数据） | `_id` 即锁键 | [PL-1](../product/lines/PL-1-ledger.md) |
 | **LedgerWriteBoundary** | 账本写入边界：开放 / 冻结（TASK-123，非业务数据） | `_id` 恒为 `ledger` | [PL-1](../product/lines/PL-1-ledger.md) |
 
@@ -400,6 +402,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `portfolioId` | 当前归属组合，单值，`null` / 缺失 = 未分配。**归属的唯一事实**：加入、转入、移出都是对本字段的一次条件更新（`shared/services/portfolio/members.js`），账户因此至多属于一个组合；组合与家庭读数由它实时推导，没有副本 |
 | `portfolioIds` | 旧导入流程留下的历史组合，不推断归属、不参与汇总 |
 | `ledgerEpoch` | 「清空全部流水」（#190）写入的纪元，由请求键派生（重试幂等）；计入导入预览的账本指纹，清空前生成的预览一律作废 |
+| `opening` | #185 结单期初（可空）：账户在结单日终的持仓与分币种现金，账本从结单日次日起重放。**不是流水**：不进 `Transaction`，没有已实现盈亏，也不是家庭外部出入金。字段：`state: 'active'\|'superseded'`、`revision`（更正递增）、`contentHash`（内容摘要，幂等判定）、`statementDate`（YYYY-MM-DD，期初日）、`evidence:{accountLast4, accountVerified, documentLabel, note}`（只存末 4 位；完整标识与本账户核对一致才 `accountVerified`）、`positions:[{symbol, assetType, market, currency, quantity\|null, cost:{amount\|null, currency\|null}}]`、`positionsComplete`（结单持仓清单已确认列全）、`cash:[{currency, amount\|null}]`、`cashComplete`、`corrections:[旧版本快照 + reason]`、`supersededAt`、`reconciliation`。**缺失一律 `null`，永不按 0 补齐**；覆盖范围（positions / cash 为 complete 或 partial、`fullyVerified`、缺项）由内容推导，不单独存。重放口径：成交日不晚于期初日的份额 / 成本已含在期初持仓；现金按现金日期（成交结算日，其余活动日）不晚于期初日的已含在期初现金；只有份额与以资产币种计的剩余成本都已给出的持仓才并入重放（折算币种成本按原口径保留、不并入）。`superseded` 表示补齐的早期流水与期初一致后期初影响被流水取代（状态位，非加减，重试不累加）。`ledgerEpoch` 之外，`opening` 的 `revision:state:contentHash` 同样计入导入预览账本指纹 |
 
 - 唯一索引：`{broker, accountKeyHash}`（`partialFilterExpression: accountKeyHash 为字符串`）。同账号跨批、跨组合识别为同一来源；新建、编辑、补齐资料都由它保证唯一。另有查询索引 `{portfolioId: 1}`。
 - **资料待补**：缺 `broker`、`accountKeyHash` 或 `alias` 任一项即为待补，由 `isProfilePending` 推导，不落库。待补账户可读、可汇总、可编辑，补齐后才能导入（`409 SOURCE_ACCOUNT_PROFILE_PENDING`）。
@@ -427,6 +430,24 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 - 索引：`{sourceAccountId, status}`（查找遗留批次）；`{requestKey}` 部分唯一索引（划转幂等）；`{deletes}` 部分索引（识别重复删除）；`{lockKey}` 部分唯一索引为历史保留。
 - 整批写入：新行先以 `status:'pending'` 写入，单语句翻转为 `committed`；失败即删除本批 pending 行、按 `updates` 恢复旧流水并标 `rolled_back`；进程崩溃留下的批次由下一个取得账户锁的写入者回收（未翻转则回滚，已翻转则补完）。单机 MongoDB 无多文档事务，故采用应用层方案。
 - 跨账户划转（TASK-099）：两端流水同属一次翻转，进程崩溃不会单边可见。mongod 在翻转或成对删除的语句执行途中崩溃时，可能暂时只剩一端可见；租约到期（最多 60 秒）后，任一账户的下一次写入或重试会补完（TASK-121）。批次各步写入都以 `j:true` 写关注（落盘日志后才应答）：mongod 默认约 100ms 才刷日志，否则它崩溃重启时进程先前已应答的写入可能丢失、之后的写入却落在重启后的实例上，恢复失去依据（TASK-121）。
+
+### 4.14a ImportSession（`shared/models/importSession.js`，TASK-183 / Spec #182）
+
+用户视角的「同一份原报表」。原文件只上传一次，关闭页面、超过单次确认上限或写入中断后凭批次号续办。与 ImportBatch（账本写入的预写日志）分工不同：本模型不参与账本事务，账本事实仍以 Transaction 为准，进度由重算预览得出。
+
+| 字段 | 定义 |
+|---|---|
+| `sourceAccountId` / `format` / `fileName` / `fileHash` | 目标账户、格式、文件名与内容摘要 |
+| `file` | `{encoding:'text'｜'base64', content}`：原文件 |
+| `input` | 用户决议与映射：`resolutions`、`symbolMap`、`timeZone`、`partial`、`mapping`、`corrections` |
+| `status` | `open` / `completed`（确认范围内全部写完且无待处理行）/ `closed` |
+| `held` | 行身份（`rawHash#同内容序号`，不依赖行号）→ `{code, reason, rowNumber, since}`：此前因疑似重复待核对的行；缺乏新证据（用户决议）时不因账本变化自动改判为可新增（`HELD_FOR_REVIEW`），新批次沿用同账户未结束批次的 `held` |
+| `approval` | 用户确认过的预览：`{previewToken, approvedAt, confirmedAccountId, total, rows:[{key, disposition, symbol, currency, assetId}]}`；分批写入只放行其中未变化的行，映射 / 资产 / 处置变化或新冒出的可写入行回到待核对（`RECHECK_REQUIRED`）。保存决议或调用 `invalidateApprovals`（期初更正、映射 / 资产变化的挂点）后清空 |
+| `rows` / `lastError` | 最近一次预览的逐行状态快照（含已入账流水号）；最近一次写入失败原因 |
+| `leaseToken` / `leaseUntil` | 同一批次的确认租约（5 分钟，过期可接管）：并发确认只有一个进行，另一个 `409 IMPORT_SESSION_BUSY` |
+
+- 逐行状态 `status`：`written` 已入账、`duplicate` 同文件重复、`skipped`、`staged` 待配对、`needs_review` 待核对、`error`、`ready` 可写入、`approved_pending` 已确认待写入。
+- 索引：`{sourceAccountId, status, updatedAt}`。
 
 ### 4.15 TransferLeg（`shared/models/transferLeg.js`，TASK-099）
 

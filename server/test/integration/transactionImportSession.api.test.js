@@ -1,0 +1,311 @@
+// server/test/integration/transactionImportSession.api.test.js
+//
+// TASK-183（Spec #182）：可续办的导入批次。起真实 Express + 认证闸门；模型层用 helpers/importWorld 内存替身。
+// 样例全为合成数据（仓库为 public，禁止使用真实券商报表）。
+
+process.env.LOG_DIR = require('node:path').join(require('node:os').tmpdir(), 'portomind-transaction-import-logs');
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const app = require('../../app');
+const marketData = require('@portomind/shared/services/marketData.service');
+const ImportBatch = require('@portomind/shared/models/importBatch');
+const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
+const { installImportWorld } = require('../helpers/importWorld');
+const { completeAccount } = require('../helpers/accountImport');
+
+const ACCOUNT = '64b000000000000000000d83';
+const PORTFOLIO = '64b000000000000000000a83';
+
+let server;
+let baseUrl;
+
+test.before(async () => {
+  installAdminSession();
+  await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+});
+
+test.after(async () => {
+  uninstallSessionStub();
+  await new Promise((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
+});
+
+async function call(method, pathname, body) {
+  const headers = { cookie: authHeaders().cookie };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const response = await fetch(`${baseUrl}${pathname}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: response.status, body: await response.json().catch(() => null) };
+}
+
+const base = `/api/source-accounts/${ACCOUNT}/import/sessions`;
+const HEADER = 'activity_type,trade_date,symbol,market,quantity,unit_price,cash_currency,commission,cash_amount';
+
+function csv(rows) {
+  const line = row => {
+    const full = { activity_type: 'buy', trade_date: '2026-03-02', symbol: 'VTI', market: 'US', quantity: '1', unit_price: '100', cash_currency: 'USD', commission: '0', cash_amount: '', ...row };
+    return HEADER.split(',').map(key => full[key]).join(',');
+  };
+  return [HEADER, ...rows.map(line)].join('\n');
+}
+
+// 第 i 天一笔买入：日期互不相同，避免互相构成疑似重复
+const day = i => new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(0, 10);
+const manyBuys = count => csv(Array.from({ length: count }, (_, i) => ({ trade_date: day(i) })));
+
+const input = (content, extra = {}) => ({ format: 'standard', file: { name: 'synthetic.csv', content }, partial: true, ...extra });
+
+function freshWorld(t, extra = {}) {
+  const world = installImportWorld(t, {
+    portfolios: [{ _id: PORTFOLIO, name: '合成组合', currency: 'USD' }],
+    assets: [{ _id: '64b000000000000000000b83', symbol: 'VTI.US', type: 'etf', market: 'US', currency: 'USD', active: true }],
+    sourceAccounts: [completeAccount(ACCOUNT, { portfolioId: PORTFOLIO })],
+    ...extra
+  });
+  t.mock.method(marketData, 'getLatestPrices', async () => ({}));
+  return world;
+}
+
+const create = async (body) => {
+  const response = await call('POST', base, body);
+  assert.equal(response.status, 201, JSON.stringify(response.body));
+  return response.body.data;
+};
+const confirmBody = view => ({
+  previewToken: view.preview.previewToken,
+  ledgerFingerprint: view.preview.ledgerFingerprint,
+  ...(view.preview.accountCheck.requiresConfirmation ? { confirmedAccountId: ACCOUNT } : {})
+});
+const statusOf = (view, rowNumber) => view.preview.rows.find(row => row.rowNumber === rowNumber).status;
+
+// 与同日同标的的手工旧流水构成疑似重复（LEGACY_CANDIDATE → 待核对）
+const legacyBuy = (date, overrides = {}) => ({
+  _id: '64b000000000000000000f83', portfolioId: PORTFOLIO, sourceAccountId: ACCOUNT, symbol: 'VTI.US', assetType: 'etf', market: 'US',
+  currency: 'USD', action: 'buy', quantity: 1, price: 100, fee: 0, date: new Date(`${date}T00:00:00Z`), dateKind: 'date',
+  updatedAt: new Date('2026-01-01'), ...overrides
+});
+
+test('原文件只上传一次：重新打开批次可回查文件、逐行状态与已确认处理', async (t) => {
+  const world = freshWorld(t, { transactions: [legacyBuy('2026-03-03')] });
+  const view = await create(input(csv([{ trade_date: '2026-03-02' }, { trade_date: '2026-03-03' }, { trade_date: '2026-03-04' }])));
+  assert.equal(view.fileName, 'synthetic.csv');
+  assert.equal(statusOf(view, 2), 'ready');
+  assert.equal(statusOf(view, 3), 'needs_review');
+
+  const commit = await call('POST', `${base}/${view.sessionId}/commit`, confirmBody(view));
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+  assert.equal(commit.body.data.written.added, 2);
+
+  // 「关闭页面」后只凭批次号重开：不再上传文件
+  const reopened = (await call('GET', `${base}/${view.sessionId}`)).body.data;
+  assert.equal(reopened.fileName, 'synthetic.csv');
+  assert.equal(statusOf(reopened, 2), 'written');
+  assert.equal(statusOf(reopened, 3), 'needs_review');
+  assert.equal(statusOf(reopened, 4), 'written');
+  assert.deepEqual(reopened.preview.rows.find(row => row.rowNumber === 2).decision, null);
+  assert.equal(world.transactions.length, 3);
+  const listed = (await call('GET', base)).body.data;
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].sessionId, view.sessionId);
+});
+
+test('疑似重复的待核对行：账本变化后缺乏新证据不被改判为可新增，仍可选择新增', async (t) => {
+  const world = freshWorld(t, { transactions: [legacyBuy('2026-03-03')] });
+  const view = await create(input(csv([{ trade_date: '2026-03-02' }, { trade_date: '2026-03-03' }])));
+  assert.equal(statusOf(view, 3), 'needs_review');
+  assert.equal(view.heldCount, 1);
+
+  // 对照旧流水被移走：没有用户决议，不能因此自动变成可新增
+  world.transactions.splice(0, world.transactions.length);
+  const reopened = (await call('GET', `${base}/${view.sessionId}`)).body.data;
+  const row = reopened.preview.rows.find(item => item.rowNumber === 3);
+  assert.equal(row.disposition, 'review');
+  assert.equal(row.code, 'HELD_FOR_REVIEW');
+  assert.deepEqual(row.options, ['add', 'skip']);
+
+  // 保留确认另一笔活动的入口：保存决议后可写入，并按决议回读
+  const saved = await call('PUT', `${base}/${view.sessionId}/decisions`, { resolutions: { [row.rowKey]: { action: 'add' } } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(statusOf(saved.body.data, 3), 'ready');
+  assert.deepEqual(saved.body.data.decisions.resolutions[row.rowKey], { action: 'add' });
+  const commit = await call('POST', `${base}/${view.sessionId}/commit`, confirmBody(saved.body.data));
+  assert.equal(commit.body.data.written.added, 2);
+  assert.equal(world.transactions.length, 2);
+});
+
+test('行号变化的重传：新批次沿用同账户批次里的待核对行，不因行号不同而改判', async (t) => {
+  const world = freshWorld(t, { transactions: [legacyBuy('2026-03-03')] });
+  const first = await create(input(csv([{ trade_date: '2026-03-03' }])));
+  assert.equal(statusOf(first, 2), 'needs_review');
+  world.transactions.splice(0, world.transactions.length);
+
+  // 重叠导出：同一笔活动出现在不同行号
+  const again = await create(input(csv([{ trade_date: '2026-03-01' }, { trade_date: '2026-03-02' }, { trade_date: '2026-03-03' }])));
+  assert.equal(statusOf(again, 4), 'needs_review');
+  assert.equal(statusOf(again, 2), 'ready');
+});
+
+test('超过单次上限：确认一次，系统分批写入并保存进度，原文件只上传一次', async (t) => {
+  const world = freshWorld(t);
+  const view = await create(input(manyBuys(600)));
+  assert.equal(view.preview.batches.length, 2);
+  const commit = await call('POST', `${base}/${view.sessionId}/commit`, confirmBody(view));
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+  assert.equal(commit.body.data.written.chunks, 2);
+  assert.equal(world.transactions.length, 600);
+  assert.deepEqual({ ...commit.body.data.progress, approvedAt: undefined }, { approvedAt: undefined, total: 600, written: 600, remaining: 0, needsRecheck: 0 });
+  assert.equal(commit.body.data.status, 'completed');
+});
+
+test('写入中途中断：从批次看到已写入与剩余，重试续办且不重复入账', async (t) => {
+  const world = freshWorld(t);
+  const view = await create(input(manyBuys(600)));
+  let calls = 0;
+  const original = ImportBatch.create;
+  t.mock.method(ImportBatch, 'create', async (...args) => {
+    calls += 1;
+    if (calls === 2) throw new Error('synthetic connection lost');
+    return original.apply(ImportBatch, args);
+  });
+  const first = await call('POST', `${base}/${view.sessionId}/commit`, confirmBody(view));
+  assert.equal(first.status, 201);
+  assert.equal(first.body.data.interrupted.message, 'synthetic connection lost');
+  assert.equal(world.transactions.length, 500);
+  assert.deepEqual({ written: first.body.data.progress.written, remaining: first.body.data.progress.remaining }, { written: 500, remaining: 100 });
+
+  // 重新打开页面：进度仍在，无需重传文件或重新确认
+  const reopened = (await call('GET', `${base}/${view.sessionId}`)).body.data;
+  assert.equal(reopened.progress.remaining, 100);
+  assert.equal(reopened.statusCounts.written, 500);
+  assert.equal(reopened.statusCounts.approved_pending, 100);
+
+  const resumed = await call('POST', `${base}/${view.sessionId}/commit`, {});
+  assert.equal(resumed.status, 201, JSON.stringify(resumed.body));
+  assert.equal(world.transactions.length, 600);
+  assert.equal(new Set(world.transactions.map(tx => tx.source.sourceRef)).size, 600);
+  assert.equal(resumed.body.data.progress.remaining, 0);
+});
+
+test('账本在续办前变化：受影响的行回到待核对，其余确认过的行照常写入', async (t) => {
+  const world = freshWorld(t);
+  const view = await create(input(manyBuys(600)));
+  let calls = 0;
+  const original = ImportBatch.create;
+  t.mock.method(ImportBatch, 'create', async (...args) => {
+    calls += 1;
+    if (calls === 2) throw new Error('synthetic connection lost');
+    return original.apply(ImportBatch, args);
+  });
+  await call('POST', `${base}/${view.sessionId}/commit`, confirmBody(view));
+  // 中断期间有人手工录入了与剩余某一行同日同标的的流水
+  world.transactions.push(legacyBuy(day(550)));
+
+  const resumed = await call('POST', `${base}/${view.sessionId}/commit`, {});
+  assert.equal(resumed.status, 201, JSON.stringify(resumed.body));
+  assert.equal(world.transactions.length, 600);
+  assert.equal(resumed.body.data.progress.needsRecheck, 1);
+  const affected = resumed.body.data.preview.rows.find(row => row.status === 'needs_review');
+  assert.equal(affected.candidate.date.slice(0, 10), day(550));
+});
+
+test('同一批次并发确认：只有一个写入，另一个得到 409，持仓与单次写入一致', async (t) => {
+  const world = freshWorld(t);
+  const view = await create(input(csv([{ trade_date: '2026-03-02' }, { trade_date: '2026-03-03' }])));
+  const [a, b] = await Promise.all([
+    call('POST', `${base}/${view.sessionId}/commit`, confirmBody(view)),
+    call('POST', `${base}/${view.sessionId}/commit`, confirmBody(view))
+  ]);
+  assert.deepEqual([a.status, b.status].sort(), [201, 409]);
+  assert.equal(world.transactions.length, 2);
+  const retry = await call('POST', `${base}/${view.sessionId}/commit`, {});
+  assert.equal(retry.status, 409); // 批次已完成，重复请求不再写入
+  assert.equal(world.transactions.length, 2);
+  const positions = (await call('GET', `/api/source-accounts/${ACCOUNT}/positions`)).body.data.positions;
+  assert.equal(positions.find(item => item.symbol === 'VTI.US').quantity, 2);
+});
+
+test('未确认预览无法续办；确认用的预览过期返回 409；关闭后不可再写入', async (t) => {
+  freshWorld(t);
+  const view = await create(input(csv([{ trade_date: '2026-03-02' }])));
+  assert.equal((await call('POST', `${base}/${view.sessionId}/commit`, {})).status, 400);
+  const stale = await call('POST', `${base}/${view.sessionId}/commit`, { previewToken: 'x', ledgerFingerprint: 'y' });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.error?.code || stale.body.code, 'PREVIEW_STALE');
+  assert.equal((await call('DELETE', `${base}/${view.sessionId}`)).status, 200);
+  assert.equal((await call('POST', `${base}/${view.sessionId}/commit`, confirmBody(view))).status, 409);
+  assert.equal((await call('GET', `${base}/64b0000000000000000fffff`)).status, 404);
+});
+
+test('确认失效钩子：期初更正等变化调用 invalidateApprovals 后，旧确认不再可续办', async (t) => {
+  freshWorld(t);
+  const transactionImport = require('@portomind/shared/services/transactionImport');
+  const view = await create(input(manyBuys(600)));
+  let calls = 0;
+  const original = ImportBatch.create;
+  t.mock.method(ImportBatch, 'create', async (...args) => {
+    calls += 1;
+    if (calls === 2) throw new Error('synthetic connection lost');
+    return original.apply(ImportBatch, args);
+  });
+  await call('POST', `${base}/${view.sessionId}/commit`, confirmBody(view));
+  await transactionImport.invalidateApprovals(ACCOUNT, 'opening-balance-corrected');
+  const resumed = await call('POST', `${base}/${view.sessionId}/commit`, {});
+  assert.equal(resumed.status, 400);
+  const reopened = (await call('GET', `${base}/${view.sessionId}`)).body.data;
+  assert.equal(reopened.approvalInvalidated.reason, 'opening-balance-corrected');
+});
+
+// ── 评审修复（TASK-182）：确认范围随期初 / 映射变化失效 ──
+
+async function interruptedSession(t) {
+  const world = freshWorld(t);
+  const view = await create(input(manyBuys(600)));
+  let calls = 0;
+  const original = ImportBatch.create;
+  t.mock.method(ImportBatch, 'create', async (...args) => {
+    calls += 1;
+    if (calls === 2) throw new Error('synthetic connection lost');
+    return original.apply(ImportBatch, args);
+  });
+  const first = await call('POST', `${base}/${view.sessionId}/commit`, confirmBody(view));
+  assert.equal(first.body.data.interrupted.message, 'synthetic connection lost');
+  return { world, view };
+}
+
+test('期初录入 / 更正后，中断批次的旧确认失效，续办不再按旧确认写入', async (t) => {
+  const { world, view } = await interruptedSession(t);
+  const before = world.transactions.length;
+  const opening = await call('POST', `/api/source-accounts/${ACCOUNT}/opening`, {
+    statementDate: '2023-12-31', evidence: { accountNumber: `SYN-${ACCOUNT.slice(-8)}`, documentLabel: 'synthetic-statement' },
+    positions: [], positionsComplete: true, cash: [{ currency: 'USD', amount: 0 }], cashComplete: true
+  });
+  assert.equal(opening.status, 201, JSON.stringify(opening.body));
+  const resumed = await call('POST', `${base}/${view.sessionId}/commit`, {});
+  assert.ok([400, 409].includes(resumed.status), JSON.stringify(resumed.body));
+  assert.equal(world.transactions.length, before);
+  const reopened = (await call('GET', `${base}/${view.sessionId}`)).body.data;
+  assert.match(reopened.approvalInvalidated.reason, /opening/);
+});
+
+test('已核实映射保存 / 删除后，中断批次的旧确认失效', async (t) => {
+  const { world, view } = await interruptedSession(t);
+  const before = world.transactions.length;
+  const saved = await call('PUT', `${base.replace('/sessions', '')}/symbol-mappings`, {
+    format: 'standard', key: 'ZZZ@USD', assetSymbol: 'VTI.US', evidence: { source: 'statement', reference: 'synthetic' }
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const resumed = await call('POST', `${base}/${view.sessionId}/commit`, {});
+  assert.equal(resumed.status, 400, JSON.stringify(resumed.body));
+  assert.equal(world.transactions.length, before);
+});
+
+test('续办时账户期初印记与确认时不一致（绕过失效钩子）：409，不写入', async (t) => {
+  const { world, view } = await interruptedSession(t);
+  const before = world.transactions.length;
+  const account = world.sourceAccounts.find(item => String(item._id) === ACCOUNT);
+  account.opening = { revision: 1, state: 'active', contentHash: 'h', statementDate: '2023-12-31', positions: [], cash: [], positionsComplete: true, cashComplete: true };
+  const resumed = await call('POST', `${base}/${view.sessionId}/commit`, {});
+  assert.equal(resumed.status, 409, JSON.stringify(resumed.body));
+  assert.equal(world.transactions.length, before);
+});
