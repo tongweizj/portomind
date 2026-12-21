@@ -17,11 +17,17 @@ const TransferLegSchema = new mongoose.Schema({
   portfolioId: { type: mongoose.Schema.Types.ObjectId, ref: 'Portfolio' },
   sourceAccountId: { type: mongoose.Schema.Types.ObjectId, ref: 'SourceAccount' },
   direction: { type: String, enum: ['out', 'in'], required: true },
-  symbol: { type: String, required: true, trim: true, uppercase: true },
+  // 现金划转的一端（#186）：kind='cash'，没有标的；quantity 记金额绝对值、currency 记现金币种，cashAmount 为带符号的原币净额
+  kind: { type: String, enum: ['security', 'cash'], default: undefined },
+  cashAmount: { type: Number, default: undefined },
+  cashCurrency: { type: String, enum: ASSET_CURRENCIES, default: undefined },
+  // 转入端的报表账面成本须与转出成本互核（RESP 转户，#186）
+  costCrossCheck: { type: Boolean, default: undefined },
+  symbol: { type: String, required() { return this.kind !== 'cash'; }, trim: true, uppercase: true },
   // 经代码映射（symbolMap，#102）前的报表代码：后到一端据此判断是否同一证券
   mappedFrom: { type: String, trim: true, uppercase: true },
-  assetType: { type: String, enum: ASSET_TYPES, required: true },
-  market: { type: String, enum: ASSET_MARKETS, required: true },
+  assetType: { type: String, enum: ASSET_TYPES, required() { return this.kind !== 'cash'; } },
+  market: { type: String, enum: ASSET_MARKETS, required() { return this.kind !== 'cash'; } },
   // 资产原币种（承接成本以转入资产币种计）
   currency: { type: String, enum: ASSET_CURRENCIES, required: true },
   quantity: { type: Number, required: true, min: Number.EPSILON },

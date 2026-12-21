@@ -291,3 +291,15 @@ test('原格式不接受手动列映射；缺少原报表必需列时阻塞并�
   assert.equal(data.blocking, true);
   assert.deepEqual(data.blockingReasons.find(item => item.code === 'MISSING_COLUMNS')?.reason, '未映射必需列：net_cash_amount');
 });
+
+// #184：报表给出 FX Rate（跨币种成交）却匹配到币种等于结算币种的资产（如 CAD 资产以 CAD 结算），身份与汇率冲突，留待核对
+test('#184：FX Rate 成交匹配到与结算币种相同的 CAD 资产时报告冲突并留待核对，不按同币种放行', async (t) => {
+  freshWorld(t);
+  const data = await preview(body(wsCsv([{
+    symbol: 'SYNCA', quantity: '2', unit_price: '137.5', net_cash_amount: '-275',
+    description: 'SYNCA - Synthetic CA ETF: Bought 2.0000 shares at $137.50 per share (executed at 2026-03-02), FX Rate: 1.375'
+  }])));
+  const [row] = data.rows;
+  assert.deepEqual([row.disposition, row.code], ['review', 'CURRENCY_MISMATCH'], JSON.stringify(row));
+  assert.match(row.reason, /SYNCA\.TO/);
+});

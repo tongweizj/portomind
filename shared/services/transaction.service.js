@@ -289,14 +289,20 @@ async function updateAccountTransaction(accountId, id, input) {
 // 必须两端共同存在的成对流水（Human 决定 10）：换汇两端、证券划转两端
 const PAIRED_LEG_ACTIONS = Object.freeze([...PAIRED_ACTIONS, ...TRANSFER_ACTIONS]);
 
+// 跨账户现金划转（#186）：带 transfer 对端标记的入金 / 出金两端，同证券划转一样成对删除
+const CASH_TRANSFER_FAMILY = Object.freeze(['cash_in', 'cash_out']);
+const isCashTransferLeg = tx => CASH_TRANSFER_FAMILY.includes(tx.action) && Boolean(tx.transfer && tx.pairGroupId);
+const familyOf = tx => (isCashTransferLeg(tx) ? CASH_TRANSFER_FAMILY : TRANSFER_ACTIONS.includes(tx.action) ? TRANSFER_ACTIONS : PAIRED_ACTIONS);
+
 /** 成对流水的全部端（含自身）：同一次导入确认（importBatchId）写入的同组号同类流水。 */
 async function pairedLegsOf(transaction) {
-  if (!PAIRED_LEG_ACTIONS.includes(transaction.action) || !transaction.pairGroupId) return [transaction];
-  const family = TRANSFER_ACTIONS.includes(transaction.action) ? TRANSFER_ACTIONS : PAIRED_ACTIONS;
+  if (!(PAIRED_LEG_ACTIONS.includes(transaction.action) || isCashTransferLeg(transaction)) || !transaction.pairGroupId) return [transaction];
+  const family = familyOf(transaction);
   const legs = await Transaction.find(visibleQuery({
     pairGroupId: transaction.pairGroupId,
     'source.importBatchId': transaction.source?.importBatchId,
-    action: { $in: [...family] }
+    action: { $in: [...family] },
+    ...(isCashTransferLeg(transaction) ? { transfer: { $exists: true } } : {})
   })).lean();
   return legs.some(leg => String(leg._id) === String(transaction._id)) ? legs : [transaction, ...legs];
 }
@@ -307,22 +313,24 @@ async function pairedLegsOf(transaction) {
  */
 async function pairedLegsOfMany(transactions) {
   const result = new Map();
-  const isPaired = tx => PAIRED_LEG_ACTIONS.includes(tx.action) && tx.pairGroupId;
+  const isPaired = tx => (PAIRED_LEG_ACTIONS.includes(tx.action) || isCashTransferLeg(tx)) && tx.pairGroupId;
   const paired = transactions.filter(isPaired);
   for (const tx of transactions) if (!isPaired(tx)) result.set(String(tx._id), [tx]);
   const groups = [...new Set(paired.map(tx => tx.pairGroupId))];
   const found = [];
   for (let i = 0; i < groups.length; i += 500) {
     found.push(...await Transaction.find(visibleQuery({
-      pairGroupId: { $in: groups.slice(i, i + 500) }, action: { $in: [...PAIRED_LEG_ACTIONS] }
+      pairGroupId: { $in: groups.slice(i, i + 500) }, action: { $in: [...PAIRED_LEG_ACTIONS, ...CASH_TRANSFER_FAMILY] }
     })).lean());
   }
   const byGroup = new Map();
   for (const leg of found) byGroup.set(leg.pairGroupId, [...(byGroup.get(leg.pairGroupId) || []), leg]);
   const batchOf = leg => String(leg.source?.importBatchId ?? '');
   for (const tx of paired) {
-    const family = TRANSFER_ACTIONS.includes(tx.action) ? TRANSFER_ACTIONS : PAIRED_ACTIONS;
-    const legs = (byGroup.get(tx.pairGroupId) || []).filter(leg => batchOf(leg) === batchOf(tx) && family.includes(leg.action));
+    const family = familyOf(tx);
+    const cashTransfer = isCashTransferLeg(tx);
+    const legs = (byGroup.get(tx.pairGroupId) || [])
+      .filter(leg => batchOf(leg) === batchOf(tx) && family.includes(leg.action) && (!cashTransfer || isCashTransferLeg(leg)));
     result.set(String(tx._id), legs.some(leg => String(leg._id) === String(tx._id)) ? legs : [tx, ...legs]);
   }
   return result;
