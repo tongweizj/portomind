@@ -92,7 +92,24 @@ function securityKeysOf(leg) {
 
 function sameSecurity(left, right) {
   const keys = securityKeysOf(left);
-  return [...securityKeysOf(right)].some(key => keys.has(key));
+  if ([...securityKeysOf(right)].some(key => keys.has(key))) return true;
+  return sameCounterSecurity(left, right);
+}
+
+// #188：加元柜台（DLR）与美元柜台（DLR.U）是同一证券的两个柜台：族键（去掉 .U）相同，且币种相反、
+// 美元柜台一端的资产币种为 USD。只在币种确实不同时成立，避免把同币种的不同代码误认为同一证券。
+const USD_COUNTER_SUFFIX = /\.U$/;
+function counterFamilyKeys(leg) {
+  return [...securityKeysOf(leg)].map(key => key.replace(USD_COUNTER_SUFFIX, ''));
+}
+
+function sameCounterSecurity(left, right) {
+  if (!left.currency || !right.currency || left.currency === right.currency) return false;
+  const isUsdCounter = leg => [...securityKeysOf(leg)].some(key => USD_COUNTER_SUFFIX.test(key));
+  const [usd, other] = left.currency === 'USD' ? [left, right] : [right, left];
+  if (usd.currency !== 'USD' || other.currency !== 'CAD' || !isUsdCounter(usd) || isUsdCounter(other)) return false;
+  const family = new Set(counterFamilyKeys(other));
+  return counterFamilyKeys(usd).some(key => family.has(key));
 }
 
 function compatible(left, right) {
@@ -353,9 +370,34 @@ function costEvidenceConflict({ inn, carryCost, carryCostSource, removedCost, ou
   if (carryCostSource !== 'report' || !rate || outCurrency === inCurrency) return null;
   // 转出成本不为正时容差无意义（settleTransfer 已拒绝此情形，此处防御）：不在此给出冲突结论
   if (!(removedCost > 0) || !(carryCost > 0)) return null;
-  const tolerance = COST_EVIDENCE_TOLERANCE * removedCost;
-  if (Math.abs(carryCost * rate - removedCost) <= tolerance || Math.abs(carryCost / rate - removedCost) <= tolerance) return null;
+  if (cnvDirectionOf({ rate, carryCost, removedCost })) return null;
   return `转入账面成本 ${carryCost} ${inCurrency} 按换算依据 ${rate} 与转出成本 ${removedCost} ${outCurrency} 不一致：请核对两端的成本币种与换算依据，或补填承接成本`;
+}
+
+/** 换算依据的方向：'out_to_in' 转入成本 × 汇率 ≈ 转出成本（汇率 = 1 单位转入币种折合转出币种）；'in_to_out' 转入成本 ÷ 汇率 ≈ 转出成本；都不吻合为 null。 */
+function cnvDirectionOf({ rate, carryCost, removedCost }) {
+  const tolerance = COST_EVIDENCE_TOLERANCE * removedCost;
+  if (Math.abs(carryCost * rate - removedCost) <= tolerance) return 'in_priced_in_out';
+  if (Math.abs(carryCost / rate - removedCost) <= tolerance) return 'out_priced_in_in';
+  return null;
+}
+
+/**
+ * 承接成本的核实状态（#188，供预览展示并随转入流水保存）：
+ * - evidence：报表账面成本与换算依据同转出成本互证一致（同时给出汇率方向 cnvDirection）；
+ * - user：用户补填，不再核对；
+ * - unverified：跨币种但没有可互证的凭据（只有报表账面成本、仅有换算依据等），成本未独立核实；
+ * - not_applicable：同币种承接转出成本，无需核实。
+ */
+function costVerificationOf({ inn, carryCost, carryCostSource, removedCost, outCurrency, inCurrency }) {
+  if (outCurrency === inCurrency) return { status: 'not_applicable', cnvDirection: null };
+  if (carryCostSource === 'user') return { status: 'user', cnvDirection: null };
+  const rate = inn.kind === 'row' ? inn.row.candidate.reportCnvRate : null;
+  if (carryCostSource === 'report' && rate && removedCost > 0 && carryCost > 0) {
+    const cnvDirection = cnvDirectionOf({ rate, carryCost, removedCost });
+    if (cnvDirection) return { status: 'evidence', cnvDirection };
+  }
+  return { status: 'unverified', cnvDirection: null };
 }
 
 const costRequiredReason = (outCurrency, inCurrency) =>
@@ -478,6 +520,7 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
     }
     const { removedCost, carryCost, carryCostSource, fxRate, outPrice, inPrice } = settled;
 
+    const verification = costVerificationOf({ inn, carryCost, carryCostSource, removedCost, outCurrency, inCurrency });
     const transferInfo = item => ({
       direction: rowLegs.get(item.rowKey).direction,
       pairKey,
@@ -488,7 +531,11 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
       carryCostCurrency: inCurrency,
       carryCostSource,
       fxRate,
-      crossCurrency: outCurrency !== inCurrency
+      crossCurrency: outCurrency !== inCurrency,
+      // #188：成本核实状态与汇率方向；柜台转换的识别依据（不同报表代码）
+      costVerification: verification.status,
+      cnvDirection: verification.cnvDirection,
+      counterEvidence: row.candidate.counterEvidence || partner.row?.candidate.counterEvidence || null
     });
 
     const conflict = costEvidenceConflict({ inn, carryCost, carryCostSource, removedCost, outCurrency, inCurrency });
@@ -521,6 +568,7 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
         item.candidate.carryCost = carryCost;
         item.candidate.carryCostCurrency = inCurrency;
         item.candidate.carryCostSource = carryCostSource;
+        item.candidate.carryCostVerification = verification.status;
         item.candidate.transferFxRate = fxRate ?? undefined;
       }
       item.transferWrite = {
@@ -537,7 +585,7 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
         leg: partner.leg,
         pairKey,
         price: isIn ? inPrice : outPrice,
-        carry: isIn ? { carryCost, carryCostCurrency: inCurrency, carryCostSource, transferFxRate: fxRate ?? undefined } : {}
+        carry: isIn ? { carryCost, carryCostCurrency: inCurrency, carryCostSource, carryCostVerification: verification.status, transferFxRate: fxRate ?? undefined } : {}
       };
       result.partnerWrites.push(write);
       const probe = probeOfLeg(partner, { price: write.price, ...write.carry });
@@ -574,6 +622,7 @@ function transferFieldsOfRow(row) {
     carryCost: row.candidate.carryCost ?? undefined,
     carryCostCurrency: row.candidate.carryCostCurrency ?? undefined,
     carryCostSource: row.candidate.carryCostSource ?? undefined,
+    carryCostVerification: row.candidate.carryCostVerification ?? undefined,
     transferFxRate: row.candidate.transferFxRate ?? undefined,
     transfer: {
       direction: write.direction,

@@ -325,14 +325,47 @@ function bareSymbol(symbol) {
   return String(symbol || '').trim().toUpperCase();
 }
 
-// 证券划转：同账户同日同代码恰好一出一入 → 共同组号；跨币种时转入端是另一币种的上市代码，须用户映射
+// BRW 柜台转换（#188）：同一证券在加元柜台（如 DLR）与美元柜台（如 DLR.U）以不同报表代码上市。
+// 柜台族键 = 去掉美元柜台后缀 `.U` 的代码；只有族键相同且「加元柜台 ↔ 带 .U 的美元柜台」两端币种相反时才算候选柜台对。
+const USD_COUNTER_SUFFIX = /\.U$/;
+
+function counterFamily(symbol) {
+  return bareSymbol(symbol).replace(USD_COUNTER_SUFFIX, '');
+}
+
+// 描述中的证券名称部分（去掉成本 / 换算依据 / 币种方向等日记账套话），用于两端互证是同一证券
+const DESCRIPTION_NOISE = new Set(['JOURNAL', 'POSITION', 'FROM', 'TO', 'CAD', 'USD', 'BOOK', 'VALUE', 'CNV', 'THE', 'AND', 'COUNTER', 'ACTED', 'AGENT']);
+
+function nameTokensOf(description) {
+  const name = String(description || '').toUpperCase().split(/BOOK VALUE|CNV@/)[0];
+  return new Set((name.match(/[A-Z]{3,}/g) || []).filter(word => !DESCRIPTION_NOISE.has(word)));
+}
+
+/** 不同柜台代码的两端：币种相反、加元端为裸代码、美元端为 .U 柜台，且描述的证券名称有共同词。返回依据或 null。 */
+function counterEvidenceOf(out, into) {
+  const outCode = bareSymbol(out.raw.symbol);
+  const inCode = bareSymbol(into.raw.symbol);
+  if (outCode === inCode) return null;
+  const outCurrency = String(out.raw.currency || '').toUpperCase();
+  const inCurrency = String(into.raw.currency || '').toUpperCase();
+  const [cadLeg, usdLeg] = outCurrency === 'CAD' && inCurrency === 'USD' ? [out, into]
+    : outCurrency === 'USD' && inCurrency === 'CAD' ? [into, out] : [null, null];
+  if (!cadLeg || USD_COUNTER_SUFFIX.test(bareSymbol(cadLeg.raw.symbol)) || !USD_COUNTER_SUFFIX.test(bareSymbol(usdLeg.raw.symbol))) return null;
+  const left = nameTokensOf(out.raw.description);
+  const shared = [...nameTokensOf(into.raw.description)].filter(word => left.has(word));
+  if (!shared.length) return null;
+  return { basis: 'counter_symbol_and_description', cadSymbol: bareSymbol(cadLeg.raw.symbol), usdSymbol: bareSymbol(usdLeg.raw.symbol), sharedTerms: shared.slice(0, 5) };
+}
+
+// 证券划转：同账户同日同代码（或同柜台族）恰好一出一入 → 共同组号；跨币种时转入端是另一币种的上市代码，须用户映射。
+// 同日多笔、一端缺失、柜台证据不足 → 不设组号，由预览阶段按「互为唯一候选 / 待核对」处理，绝不凭空补一对。
 function pairTransfers(entries) {
   const groups = new Map();
   for (const entry of entries) {
     if (entry.activity !== 'transfer_out' && entry.activity !== 'transfer_in') continue;
     // 只有 BRW（日记账）两端按同日同代码配对；TF6 是外部转入，对手端在别的账户
     if (String(entry.raw.action || '').toUpperCase() !== 'BRW') continue;
-    const key = [entry.raw['account #'], entry.fields.trade_date, bareSymbol(entry.raw.symbol)].join('|');
+    const key = [entry.raw['account #'], entry.fields.trade_date, counterFamily(entry.raw.symbol)].join('|');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(entry);
   }
@@ -340,9 +373,16 @@ function pairTransfers(entries) {
     const out = legs.filter(leg => leg.activity === 'transfer_out');
     const into = legs.filter(leg => leg.activity === 'transfer_in');
     if (out.length !== 1 || into.length !== 1) continue;
-    const group = `qt-brw-${out[0].fields.trade_date}-${bareSymbol(out[0].raw.symbol)}`;
+    const sameCode = bareSymbol(out[0].raw.symbol) === bareSymbol(into[0].raw.symbol);
+    const evidence = sameCode ? null : counterEvidenceOf(out[0], into[0]);
+    if (!sameCode && !evidence) continue;
+    const group = `qt-brw-${out[0].fields.trade_date}-${counterFamily(out[0].raw.symbol)}`;
     out[0].fields.pair_group = group;
     into[0].fields.pair_group = group;
+    if (evidence) {
+      out[0].counterEvidence = evidence;
+      into[0].counterEvidence = evidence;
+    }
     const crossCurrency = (out[0].raw.currency || '') !== (into[0].raw.currency || '');
     if (crossCurrency && !/\.[A-Z]+$/i.test(into[0].raw.symbol || '')) into[0].symbolMapRequired = 'TRANSFER_LISTING';
   }
@@ -378,7 +418,10 @@ async function parseQuestradeXlsx(buffer) {
     } else {
       ({ candidate, error } = standardCsv.normalizeRow(entry.fields));
     }
-    if (candidate) decorateCandidate(candidate, entry.raw, entry.symbolMapRequired);
+    if (candidate) {
+      decorateCandidate(candidate, entry.raw, entry.symbolMapRequired);
+      if (entry.counterEvidence) candidate.counterEvidence = entry.counterEvidence;
+    }
     return {
       rowKey: `R${entry.line}`,
       fileLine: entry.line,
