@@ -6,6 +6,7 @@ import {
   confirmTransfer,
   createAccountTransaction,
   createBrokerageAccount,
+  clearAccountLedger,
   deleteAccountTransaction,
   deleteBrokerageAccount,
   getAccountCash,
@@ -14,6 +15,8 @@ import {
   getBrokerageAccount,
   listAccountTransactions,
   listBrokerageAccounts,
+  previewClearAccountLedger,
+  previewDeleteBrokerageAccount,
   previewTransfer,
   updateAccountTransaction,
   updateBrokerageAccount,
@@ -45,12 +48,37 @@ export function useSaveBrokerageAccount(id) {
   });
 }
 
-export function useDeleteBrokerageAccount() {
+/**
+ * 清空全部流水 / 删除账户（#190）的确认范围预览。key 不在账户 key 之下：
+ * 删除成功后账户查询会被失效，不应连带对已删除的账户再请求一次必然 404 的预览。
+ * 每次打开都重读（gcTime 0），不沿用旧令牌。
+ */
+export function useAccountScopePreview(accountId, mode, enabled = true) {
+  return useQuery({
+    queryKey: ['account-scope', accountId, mode],
+    queryFn: () => (mode === 'delete' ? previewDeleteBrokerageAccount(accountId) : previewClearAccountLedger(accountId)),
+    enabled: Boolean(accountId) && enabled,
+    staleTime: 0,
+    gcTime: 0,
+    retry: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** 带确认令牌执行清空或删除；成功后重读账户、流水、持仓、组合与家庭读数（删除时账户详情不再重读） */
+export function useConfirmAccountScope(accountId, mode) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: deleteBrokerageAccount,
-    // 只失效列表：此时详情页仍挂载，连带失效会对已删除的账户再发一次必然 404 的请求
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: BROKERAGE_ACCOUNTS_KEY, exact: true }),
+    mutationFn: payload => (mode === 'delete' ? deleteBrokerageAccount(accountId, payload) : clearAccountLedger(accountId, payload)),
+    onSuccess: () => {
+      if (mode === 'delete') {
+        queryClient.removeQueries({ queryKey: [...BROKERAGE_ACCOUNTS_KEY, accountId] });
+        queryClient.invalidateQueries({ queryKey: BROKERAGE_ACCOUNTS_KEY, exact: true });
+        invalidateLedgerReadings(queryClient, { predicate: query => query.queryKey[0] !== BROKERAGE_ACCOUNTS_KEY[0] });
+      } else {
+        invalidateLedgerReadings(queryClient);
+      }
+    },
   });
 }
 
@@ -98,7 +126,7 @@ export function useAccountCash(accountId) {
  */
 export function invalidateLedgerReadings(queryClient, options) {
   for (const queryKey of [
-    BROKERAGE_ACCOUNTS_KEY, ['portfolio-overview'], ['portfolio-transactions'], ['portfolios-summary'], ['family-summary']
+    BROKERAGE_ACCOUNTS_KEY, ['portfolio'], ['portfolio-overview'], ['portfolio-transactions'], ['portfolios-summary'], ['family-summary']
   ]) {
     queryClient.invalidateQueries({ queryKey, ...options });
   }

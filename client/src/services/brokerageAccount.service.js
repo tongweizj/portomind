@@ -10,7 +10,14 @@ export const createBrokerageAccount = async (payload) => (await api.post('/sourc
 
 export const updateBrokerageAccount = async (id, patch) => (await api.patch(`/source-accounts/${id}`, patch)).data;
 
-export const deleteBrokerageAccount = async (id) => (await api.delete(`/source-accounts/${id}`)).data;
+// 删除账户与清空全部流水（#190）：两步式。先预览确认范围（含 scopeToken），再带令牌确认；空账户可不带令牌直接删除
+export const previewDeleteBrokerageAccount = async (id) => (await api.post(`/source-accounts/${id}/delete/preview`)).data;
+
+export const deleteBrokerageAccount = async (id, payload) => (await api.delete(`/source-accounts/${id}`, { data: payload })).data;
+
+export const previewClearAccountLedger = async (id) => (await api.post(`/source-accounts/${id}/clear-ledger/preview`)).data;
+
+export const clearAccountLedger = async (id, payload) => (await api.post(`/source-accounts/${id}/clear-ledger`, payload)).data;
 
 // ── 账户账本（TASK-118）──
 const ledgerPath = (accountId, txId) => `/source-accounts/${accountId}/transactions${txId ? `/${txId}` : ''}`;
