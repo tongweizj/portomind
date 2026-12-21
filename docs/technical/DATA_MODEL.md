@@ -400,6 +400,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `portfolioId` | 当前归属组合，单值，`null` / 缺失 = 未分配。**归属的唯一事实**：加入、转入、移出都是对本字段的一次条件更新（`shared/services/portfolio/members.js`），账户因此至多属于一个组合；组合与家庭读数由它实时推导，没有副本 |
 | `portfolioIds` | 旧导入流程留下的历史组合，不推断归属、不参与汇总 |
 | `ledgerEpoch` | 「清空全部流水」（#190）写入的纪元，由请求键派生（重试幂等）；计入导入预览的账本指纹，清空前生成的预览一律作废 |
+| `opening` | #185 结单期初（可空）：账户在结单日终的持仓与分币种现金，账本从结单日次日起重放。**不是流水**：不进 `Transaction`，没有已实现盈亏，也不是家庭外部出入金。字段：`state: 'active'\|'superseded'`、`revision`（更正递增）、`contentHash`（内容摘要，幂等判定）、`statementDate`（YYYY-MM-DD，期初日）、`evidence:{accountLast4, accountVerified, documentLabel, note}`（只存末 4 位；完整标识与本账户核对一致才 `accountVerified`）、`positions:[{symbol, assetType, market, currency, quantity\|null, cost:{amount\|null, currency\|null}}]`、`positionsComplete`（结单持仓清单已确认列全）、`cash:[{currency, amount\|null}]`、`cashComplete`、`corrections:[旧版本快照 + reason]`、`supersededAt`、`reconciliation`。**缺失一律 `null`，永不按 0 补齐**；覆盖范围（positions / cash 为 complete 或 partial、`fullyVerified`、缺项）由内容推导，不单独存。重放口径：成交日不晚于期初日的份额 / 成本已含在期初持仓；现金按现金日期（成交结算日，其余活动日）不晚于期初日的已含在期初现金；只有份额与以资产币种计的剩余成本都已给出的持仓才并入重放（折算币种成本按原口径保留、不并入）。`superseded` 表示补齐的早期流水与期初一致后期初影响被流水取代（状态位，非加减，重试不累加）。`ledgerEpoch` 之外，`opening` 的 `revision:state:contentHash` 同样计入导入预览账本指纹 |
 
 - 唯一索引：`{broker, accountKeyHash}`（`partialFilterExpression: accountKeyHash 为字符串`）。同账号跨批、跨组合识别为同一来源；新建、编辑、补齐资料都由它保证唯一。另有查询索引 `{portfolioId: 1}`。
 - **资料待补**：缺 `broker`、`accountKeyHash` 或 `alias` 任一项即为待补，由 `isProfilePending` 推导，不落库。待补账户可读、可汇总、可编辑，补齐后才能导入（`409 SOURCE_ACCOUNT_PROFILE_PENDING`）。

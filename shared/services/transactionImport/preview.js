@@ -15,6 +15,7 @@ const { PARSERS, decodeFile, applySymbolMap, validateInput } = require('./input'
 const { resolveAssets, rawHashOf, applyCashDerivation, applyFeeResolution, applyRateCheck } = require('./candidates');
 const { probeOf, validateLedger } = require('./ledger');
 const { buildInstrumentIssues } = require('./instrumentIssues');
+const { openingStampOf } = require('../transaction/accountOpening');
 const { assignChronologicalSequence, planBatches, firstBatchProblem } = require('./batching');
 
 // 预览口径版本，计入 previewToken：匹配或重放口径改变时递增，旧口径下生成的预览一律不能确认。
@@ -211,7 +212,8 @@ async function computePreview(requestedAccountId, input) {
   });
   const ledgerFingerprint = ledgerFingerprintOf({
     accountId, ledger, matchedIds: [...committedKeys, ...matchedIds, ...transferPlan.fingerprintKeys],
-    epoch: account.ledgerEpoch
+    // 账户期初录入、更正或被历史取代（#185）同样使旧预览作废
+    epoch: [account.ledgerEpoch, openingStampOf(account)].filter(Boolean).join('|') || undefined
   });
 
   // #110：标的缺失 / 无法识别的行按报表标的分组（不改处置）
