@@ -405,11 +405,12 @@ test('S3 / TASK-118 导入确认写入期间：该账户的手工新增、编辑
   const manual = { symbol: 'VTI.US', action: 'buy', quantity: 1, price: 100, date: '2026-01-07' };
   let responses;
   inside = async () => {
+    const { scopeToken } = (await call('POST', `${account}/delete/preview`)).body.data;
     responses = await Promise.all([
       call('POST', `${account}/transactions`, manual),
       call('PUT', `${account}/transactions/${existing._id}`, { quantity: 2 }),
       call('DELETE', `${account}/transactions/${existing._id}`),
-      call('DELETE', account)
+      call('DELETE', account, { scopeToken })
     ]);
   };
   const { commit } = await previewAndCommit(body(csv([{ external_id: 'S3-3', trade_date: '2026-01-08' }]), { sourceAccount }));
