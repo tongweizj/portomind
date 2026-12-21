@@ -24,9 +24,9 @@ const PREVIEW_SCOPE = 'account-1';
 // 部分确认（#170）：只放宽这两类「行级」阻塞，整批问题（缺列、时区待确认、首批不成立）仍然阻塞。
 const ROW_LEVEL_BLOCKS = Object.freeze(['ROW_ERRORS', 'UNRESOLVED_REVIEW']);
 
-function ledgerFingerprintOf({ accountId, ledger, matchedIds }) {
+function ledgerFingerprintOf({ accountId, ledger, matchedIds, epoch }) {
   const ledgerKeys = ledger.map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`).sort();
-  return sha256({ accountId, ledgerKeys, matched: [...matchedIds].sort() });
+  return sha256({ accountId, ledgerKeys, matched: [...matchedIds].sort(), epoch: epoch || null });
 }
 
 function publicCandidate(row) {
@@ -210,7 +210,8 @@ async function computePreview(requestedAccountId, input) {
     counterpartAccountIds: transferPlan.counterpartAccountIds
   });
   const ledgerFingerprint = ledgerFingerprintOf({
-    accountId, ledger, matchedIds: [...committedKeys, ...matchedIds, ...transferPlan.fingerprintKeys]
+    accountId, ledger, matchedIds: [...committedKeys, ...matchedIds, ...transferPlan.fingerprintKeys],
+    epoch: account.ledgerEpoch
   });
 
   // #110：标的缺失 / 无法识别的行按报表标的分组（不改处置）

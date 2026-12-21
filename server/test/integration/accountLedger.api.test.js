@@ -403,11 +403,12 @@ const leaseOf = (accountId, extra = {}) => ({
 
 async function assertAllWritesBusy(world, accountId, txId, code) {
   const before = structuredClone(world.transactions);
+  const { scopeToken } = (await call('POST', `/api/source-accounts/${accountId}/delete/preview`)).body.data;
   const results = await Promise.all([
     call('POST', ledger(accountId), BUY),
     call('PUT', ledger(accountId, txId), { quantity: 11 }),
     call('DELETE', ledger(accountId, txId)),
-    call('DELETE', `/api/source-accounts/${accountId}`)
+    call('DELETE', `/api/source-accounts/${accountId}`, { scopeToken })
   ]);
   for (const response of results) {
     assert.equal(response.status, 409, JSON.stringify(response.body));
