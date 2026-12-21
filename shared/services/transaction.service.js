@@ -385,5 +385,6 @@ module.exports = {
   createAccountTransaction,
   updateAccountTransaction,
   deleteAccountTransaction,
+  pairedLegsOf,
   detectLotWarnings
 };

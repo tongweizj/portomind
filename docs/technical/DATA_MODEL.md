@@ -399,6 +399,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `accountType` | 账户类型（自由文本，≤60，可后补） |
 | `portfolioId` | 当前归属组合，单值，`null` / 缺失 = 未分配。**归属的唯一事实**：加入、转入、移出都是对本字段的一次条件更新（`shared/services/portfolio/members.js`），账户因此至多属于一个组合；组合与家庭读数由它实时推导，没有副本 |
 | `portfolioIds` | 旧导入流程留下的历史组合，不推断归属、不参与汇总 |
+| `ledgerEpoch` | 「清空全部流水」（#190）写入的纪元，由请求键派生（重试幂等）；计入导入预览的账本指纹，清空前生成的预览一律作废 |
 
 - 唯一索引：`{broker, accountKeyHash}`（`partialFilterExpression: accountKeyHash 为字符串`）。同账号跨批、跨组合识别为同一来源；新建、编辑、补齐资料都由它保证唯一。另有查询索引 `{portfolioId: 1}`。
 - **资料待补**：缺 `broker`、`accountKeyHash` 或 `alias` 任一项即为待补，由 `isProfilePending` 推导，不落库。待补账户可读、可汇总、可编辑，补齐后才能导入（`409 SOURCE_ACCOUNT_PROFILE_PENDING`）。
@@ -411,7 +412,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 
 | 字段 | 定义 |
 |---|---|
-| `kind` | `import`（缺省）/ `transfer` 账户内直接划转 / `deletion` 成对删除 |
+| `kind` | `import`（缺省）/ `transfer` 账户内直接划转 / `deletion` 成对删除，以及整账户清空 / 删除账户（#190，`requestKey = clear:<mode>:<账户>:<scopeToken>`，`counts:{own,counterpart,staged,counterpartAccountIds}`） |
 | `sourceAccountId` | 目标券商账户（划转为转出方） |
 | `accountIds` | 本批写入前锁定的全部账户 |
 | `requestKey` / `requestHash` | 仅 `transfer`：`<转出账户>:<requestId>` 与请求内容摘要，保证同一请求只入账一次；回滚时清除 `requestKey`，允许原样重试 |

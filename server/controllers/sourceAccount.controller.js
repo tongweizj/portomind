@@ -1,6 +1,7 @@
 // TASK-117：券商账户（SourceAccount）协议层。校验、唯一性与删除规则全部在 shared 服务。
 
 const brokerageAccounts = require('@portomind/shared/services/brokerageAccount.service');
+const accountClear = require('@portomind/shared/services/accountClear.service');
 const accountLedger = require('@portomind/shared/services/transaction/accountLedger');
 const accountTransfer = require('@portomind/shared/services/transaction/accountTransfer');
 const transactions = require('@portomind/shared/services/transaction.service');
@@ -24,7 +25,11 @@ exports.list = handle(() => brokerageAccounts.listBrokerageAccounts());
 exports.get = handle(req => brokerageAccounts.getBrokerageAccount(req.params.id));
 exports.create = handle(req => brokerageAccounts.createBrokerageAccount(req.body), { status: 201 });
 exports.update = handle(req => brokerageAccounts.updateBrokerageAccount(req.params.id, req.body));
-exports.remove = handle(req => brokerageAccounts.deleteBrokerageAccount(req.params.id));
+// #190：清空全部流水 / 删除账户均为两步式：先预览确认范围（scopeToken），再带令牌确认
+exports.previewClearLedger = handle(req => accountClear.previewClearLedger(req.params.id));
+exports.clearLedger = handle(req => accountClear.clearLedger(req.params.id, req.body));
+exports.previewRemove = handle(req => accountClear.previewDeleteAccount(req.params.id));
+exports.remove = handle(req => accountClear.deleteAccount(req.params.id, req.body));
 // TASK-103：按币种核对已结算现金（只读计算；期初 / 期末余额随请求提供，不落库）
 exports.reconcileCash = handle(req => cashReconciliation.reconcileCash(req.params.id, req.body || {}));
 
