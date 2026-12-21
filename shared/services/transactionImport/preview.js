@@ -12,6 +12,7 @@ const { pairRows, enforcePairIntegrity } = require('./pairing');
 const { FX_PAIR_SPEC } = require('./fxPairSpec');
 const { businessError, sha256, markReview } = require('./common');
 const { PARSERS, decodeFile, applySymbolMap, validateInput } = require('./input');
+const { applyVerifiedMappings } = require('./brokerSymbolMapping');
 const { resolveAssets, rawHashOf, applyCashDerivation, applyFeeResolution, applyRateCheck } = require('./candidates');
 const { probeOf, validateLedger } = require('./ledger');
 const { buildInstrumentIssues } = require('./instrumentIssues');
@@ -137,6 +138,8 @@ async function computePreview(requestedAccountId, input, options = {}) {
   const requiresTimeZone = rows.some(row => row.code === 'TIME_ZONE_UNCONFIRMED');
 
   applySymbolMap(rows, input.symbolMap || {});
+  // #184：未显式映射的行复用同券商同格式的已核实映射（依据随行返回）
+  await applyVerifiedMappings(rows, { broker: account.broker, format });
   await resolveAssets(rows);
   for (const row of rows) {
     if (row.disposition !== 'pending') continue;
@@ -288,6 +291,8 @@ async function toPreviewResponse(preview) {
       pairCandidates: row.pairCandidates || [],
       // TASK-102：待提供（SYMBOL_UNMAPPED）或已采用代码映射的行对应的 symbolMap 键
       symbolMapKey: row.symbolMapKey || null,
+      // #184：采用已核实映射时的来源与核实依据（可回查）；显式 symbolMap 或无映射为 null
+      symbolMapSource: row.symbolMapSource || null,
       // #110：所属标的问题组（instrumentIssues[].key）；不属于任何组为 null
       instrumentKey: row.instrumentKey || null,
       candidate: publicCandidate(row)

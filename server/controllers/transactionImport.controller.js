@@ -51,6 +51,19 @@ exports.downloadPendingCsv = async (req, res, next) => {
   }
 };
 
+// #184：已核实券商代码映射的查询 / 保存（含核实依据）/ 删除
+const mappingHandler = run => async (req, res, next) => {
+  try {
+    const result = await run(req);
+    return success(res, result, req.method === 'PUT' ? { status: 200 } : undefined);
+  } catch (error) {
+    return respondError(req, res, next, error);
+  }
+};
+exports.listSymbolMappings = mappingHandler(req => transactionImport.listSymbolMappings(req.params.id, { format: req.query.format }));
+exports.saveSymbolMapping = mappingHandler(req => transactionImport.saveSymbolMapping(req.params.id, req.body || {}));
+exports.removeSymbolMapping = mappingHandler(req => transactionImport.removeSymbolMapping(req.params.id, req.params.mappingId));
+
 // TASK-183：可续办的导入批次。原文件只上传一次；重开、续办、确认进度都按批次号。
 const sessionHandler = (name, status = 200) => async (req, res, next) => {
   try {
