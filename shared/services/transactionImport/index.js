@@ -25,6 +25,8 @@ const transfers = require('./transfers');
 const { previewImport } = require('./preview');
 const { commitImport } = require('./confirm');
 const { downloadPendingCsv } = require('./pendingCsv');
+const brokerSymbolMapping = require('./brokerSymbolMapping');
+const { requireImportAccount } = require('./account');
 const session = require('./session');
 
 function describeStandardFormat() {
@@ -52,6 +54,10 @@ module.exports = {
   previewImport,
   commitImport,
   downloadPendingCsv,
+  // #184：已核实券商代码映射（按账户所属券商）
+  listSymbolMappings: async (accountId, query = {}) => brokerSymbolMapping.listVerifiedMappings(await requireImportAccount(accountId), query),
+  saveSymbolMapping: async (accountId, input) => brokerSymbolMapping.saveVerifiedMapping(await requireImportAccount(accountId), input),
+  removeSymbolMapping: async (accountId, id) => brokerSymbolMapping.removeVerifiedMapping(await requireImportAccount(accountId), id),
   createSession: session.createSession,
   listSessions: session.listSessions,
   getSession: session.getSession,
