@@ -12,6 +12,11 @@ const assert = require('node:assert/strict');
 
 const app = require('../../app');
 const Transaction = require('@portomind/shared/models/transaction');
+const SourceAccount = require('@portomind/shared/models/sourceAccount');
+const AlertEvent = require('@portomind/shared/models/alertEvent');
+const Price = require('@portomind/shared/models/price');
+const RebalanceRecord = require('@portomind/shared/models/rebalanceRecord');
+const fxRateService = require('@portomind/shared/services/fxRate.service');
 const marketData = require('@portomind/shared/services/marketData.service');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
 const { installImportWorld } = require('../helpers/importWorld');
@@ -405,4 +410,141 @@ test('不存在的账户：预览与确认 404；非法 id 400', async (t) => {
   assert.equal((await previewClear(missing)).status, 404);
   assert.equal((await confirmClear(missing, { scopeToken: 'x' })).status, 404);
   assert.equal((await previewClear('bad')).status, 400);
+});
+
+// ── #190 评审修复 ──
+
+const stagedLeg = (accountId, status = 'staged', extra = {}) => ({
+  _id: nextId(), sourceAccountId: accountId, direction: 'out', symbol: 'VFV.TO', quantity: 1, date: day(5), status, ...extra
+});
+
+test('重放不再作废首次确认之后新产生的暂存划转：只补完日志本身', async (t) => {
+  const old = stagedLeg(RESP);
+  const world = freshWorld(t, [buy(RESP)], { transferLegs: [old] });
+  const scope = await scopeOf(RESP);
+  assert.equal((await confirmClear(RESP, { scopeToken: scope.scopeToken })).status, 200);
+  assert.equal(world.transferLegs[0].status, 'discarded');
+
+  const fresh = stagedLeg(RESP);
+  world.transferLegs.push(fresh);
+  const again = await confirmClear(RESP, { scopeToken: scope.scopeToken });
+  assert.deepEqual([again.status, again.body.data.replayed], [200, true]);
+  assert.equal(world.transferLegs.find(leg => leg._id === fresh._id).status, 'staged', '重试不扩大范围');
+});
+
+test('只有暂存划转、没有流水的账户：预览计数成立，确认可作废暂存', async (t) => {
+  const world = freshWorld(t, [], { transferLegs: [stagedLeg(RESP), stagedLeg(RESP, 'pending'), stagedLeg(OTHER)] });
+  const scope = await scopeOf(RESP);
+  assert.deepEqual([scope.transactionCount, scope.stagedTransferCount, scope.canConfirm], [0, 2, true]);
+  const done = await confirmClear(RESP, { scopeToken: scope.scopeToken });
+  assert.deepEqual([done.status, done.body.data.discardedTransferCount], [200, 2]);
+  assert.deepEqual(world.transferLegs.map(leg => leg.status), ['discarded', 'discarded', 'staged']);
+});
+
+test('已入账划转的暂存记录指向被删流水：对手账户与本账户的记录一并作废，不留悬空引用', async (t) => {
+  const [out, inn] = transferPair(RESP, FAMILY);
+  const committed = (accountId, tx) => stagedLeg(accountId, 'committed', { transactionId: tx._id });
+  const world = freshWorld(t, [buy(RESP, { quantity: 5 }), out, inn], {
+    transferLegs: [committed(RESP, out), committed(FAMILY, inn), stagedLeg(OTHER)]
+  });
+  const scope = await scopeOf(RESP);
+  assert.equal((await confirmClear(RESP, { scopeToken: scope.scopeToken })).status, 200);
+  assert.equal(world.transactions.length, 0);
+  assert.deepEqual(world.transferLegs.map(leg => [leg.status, leg.transactionId]), [['discarded', undefined], ['discarded', undefined], ['staged', undefined]]);
+});
+
+test('删除账户同样清理对手账户指向被删对端流水的暂存记录', async (t) => {
+  const [out, inn] = transferPair(RESP, FAMILY);
+  const world = freshWorld(t, [buy(RESP, { quantity: 5 }), out, inn], {
+    transferLegs: [stagedLeg(FAMILY, 'committed', { transactionId: inn._id })]
+  });
+  const scope = await scopeOf(RESP, previewDelete);
+  assert.equal((await confirmDelete(RESP, { scopeToken: scope.scopeToken })).status, 200);
+  assert.deepEqual(world.transferLegs.map(leg => [leg.status, leg.transactionId]), [['discarded', undefined]]);
+});
+
+test('对端现金腿（无标的）删除后对端币种现金为负：视为超卖整次拒绝', async (t) => {
+  const fx = (accountId, cashAmount, cashCurrency) => ({
+    _id: nextId(), sourceAccountId: accountId, action: 'fx', cashAmount, cashCurrency, currency: cashCurrency,
+    pairGroupId: 'fx-x', source: { kind: 'import', importBatchId: 'batch-fx-x' }, date: day(2), updatedAt: day(2)
+  });
+  const cash = (accountId, action, amount, d) => ({
+    _id: nextId(), sourceAccountId: accountId, action, cashAmount: amount, cashCurrency: 'USD', currency: 'USD', date: day(d), updatedAt: day(d)
+  });
+  const world = freshWorld(t, [fx(RESP, -1000, 'CAD'), fx(FAMILY, 700, 'USD'), cash(FAMILY, 'cash_out', -500, 3)]);
+  const scope = await scopeOf(RESP);
+  assert.equal(scope.canConfirm, false);
+  assert.deepEqual([scope.blockers[0].accountId, scope.blockers[0].symbol], [FAMILY, null]);
+  assert.match(scope.blockers[0].reason, /USD/);
+  const refused = await confirmClear(RESP, { scopeToken: scope.scopeToken });
+  assert.deepEqual([refused.status, refused.body.code], [409, 'CLEAR_COUNTERPART_BLOCKED']);
+  assert.equal(world.transactions.length, 3);
+});
+
+test('删除账户后家庭总览读回不再包含该账户', async (t) => {
+  freshWorld(t, [buy(RESP), buy(FAMILY), buy(OTHER)]);
+  const empty = { sort: () => empty, limit: () => empty, lean: async () => [] };
+  t.mock.method(RebalanceRecord, 'aggregate', async () => []);
+  t.mock.method(RebalanceRecord, 'find', () => empty);
+  t.mock.method(RebalanceRecord, 'findOne', () => ({ sort: () => ({ lean: async () => null }) }));
+  t.mock.method(AlertEvent, 'aggregate', async () => []);
+  t.mock.method(Price, 'find', () => empty);
+  t.mock.method(fxRateService, 'getLatestRates', async () => ({ USD: 7, CAD: 5 }));
+  const names = async () => (await call('GET', '/api/family/summary')).body.data.recentTransactions.map(item => item.accountName).sort();
+  assert.deepEqual(await names(), ['合成 Family RESP', '合成 RESP', '合成 其他账户']);
+  const scope = await scopeOf(RESP, previewDelete);
+  assert.equal((await confirmDelete(RESP, { scopeToken: scope.scopeToken })).status, 200);
+  assert.deepEqual(await names(), ['合成 Family RESP', '合成 其他账户']);
+});
+
+test('删除模式在流水删完、账户尚未移除时中断：同一请求重试补完并返回 replayed', async (t) => {
+  const world = freshWorld(t, [buy(RESP), buy(RESP, { date: day(1) })]);
+  const scope = await scopeOf(RESP, previewDelete);
+  const original = SourceAccount.deleteOne;
+  let failed = false;
+  t.mock.method(SourceAccount, 'deleteOne', async (...args) => {
+    if (!failed) { failed = true; throw new Error('simulated crash'); }
+    return original.apply(SourceAccount, args);
+  });
+  const interrupted = await confirmDelete(RESP, { scopeToken: scope.scopeToken });
+  assert.ok(interrupted.status >= 400, JSON.stringify(interrupted.body));
+  assert.equal(countOf(world, RESP), 0);
+  assert.ok(world.sourceAccounts.some(item => item._id === RESP), '账户仍在');
+  world.ledgerLocks.length = 0;
+
+  const retried = await confirmDelete(RESP, { scopeToken: scope.scopeToken });
+  assert.deepEqual([retried.status, retried.body.data.replayed, retried.body.data.deletedCount], [200, true, 2]);
+  assert.ok(!world.sourceAccounts.some(item => item._id === RESP));
+});
+
+test('并发提交同一确认：只写一次，另一请求被互斥拒绝或返回首次结果', async (t) => {
+  const world = freshWorld(t, [buy(RESP), buy(RESP, { date: day(1) })]);
+  const scope = await scopeOf(RESP);
+  const [a, b] = await Promise.all([
+    confirmClear(RESP, { scopeToken: scope.scopeToken }),
+    confirmClear(RESP, { scopeToken: scope.scopeToken })
+  ]);
+  const statuses = [a.status, b.status].sort();
+  assert.ok(statuses.includes(200), JSON.stringify([a.body, b.body]));
+  assert.ok(statuses.every(status => status === 200 || status === 409), JSON.stringify([a.body, b.body]));
+  assert.equal(countOf(world, RESP), 0);
+  assert.equal(world.importBatches.filter(batch => batch.kind === 'deletion').length, 1, '日志只写一次');
+  assert.deepEqual(world.ledgerLocks, []);
+});
+
+test('超过 500 笔成对换汇：对端按批量查询取得，不随笔数逐条查库', async (t) => {
+  const rows = [];
+  for (let i = 0; i < 520; i += 1) {
+    const base = { sourceAccountId: RESP, action: 'fx', pairGroupId: `fx-${i}`, source: { kind: 'import', importBatchId: `b-${i}` }, date: day(i), updatedAt: day(i) };
+    rows.push({ _id: nextId(), ...base, cashAmount: -100, cashCurrency: 'CAD', currency: 'CAD' });
+    rows.push({ _id: nextId(), ...base, cashAmount: 70, cashCurrency: 'USD', currency: 'USD' });
+  }
+  const world = freshWorld(t, rows);
+  const find = Transaction.find;
+  let calls = 0;
+  t.mock.method(Transaction, 'find', (...args) => { calls += 1; return find.apply(Transaction, args); });
+  const scope = await scopeOf(RESP);
+  assert.equal(scope.transactionCount, 1040);
+  assert.ok(calls < 20, `预览查询 Transaction ${calls} 次`);
+  assert.equal(world.transactions.length, 1040);
 });

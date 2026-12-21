@@ -28,8 +28,8 @@ exports.update = handle(req => brokerageAccounts.updateBrokerageAccount(req.para
 // #190：清空全部流水 / 删除账户均为两步式：先预览确认范围（scopeToken），再带令牌确认
 exports.previewClearLedger = handle(req => accountClear.previewClearLedger(req.params.id));
 exports.clearLedger = handle(req => accountClear.clearLedger(req.params.id, req.body));
-exports.previewRemove = handle(req => accountClear.previewDeleteAccount(req.params.id));
-exports.remove = handle(req => accountClear.deleteAccount(req.params.id, req.body));
+exports.previewDeleteAccount = handle(req => accountClear.previewDeleteAccount(req.params.id));
+exports.deleteAccount = handle(req => accountClear.deleteAccount(req.params.id, req.body));
 // TASK-103：按币种核对已结算现金（只读计算；期初 / 期末余额随请求提供，不落库）
 exports.reconcileCash = handle(req => cashReconciliation.reconcileCash(req.params.id, req.body || {}));
 
