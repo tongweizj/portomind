@@ -28,6 +28,13 @@ router.delete('/:id/transactions/:txId', controller.deleteTransaction);
 // TASK-119：报表导入的完整批次预览 + 确认（JSON 上传文件内容；请求体上限见 app.js）
 router.post('/:id/import/preview', importController.preview);
 router.post('/:id/import/commit', importController.commit);
+// TASK-183：可续办的导入批次（保存原文件与决议；重开、分批写入、按批次号续办）
+router.post('/:id/import/sessions', importController.createSession);
+router.get('/:id/import/sessions', importController.listSessions);
+router.get('/:id/import/sessions/:sid', importController.getSession);
+router.put('/:id/import/sessions/:sid/decisions', importController.saveSessionDecisions);
+router.post('/:id/import/sessions/:sid/commit', importController.commitSession);
+router.delete('/:id/import/sessions/:sid', importController.closeSession);
 // #169：下载待处理流水 CSV（POST 仅因携带文件内容；不写库）
 router.post('/:id/import/pending-csv', importController.downloadPendingCsv);
 // TASK-121：发起证券划转（当前账户转出，两端一起入账）
