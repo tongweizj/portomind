@@ -14,6 +14,11 @@ router.delete('/:id', controller.deleteAccount);
 router.post('/:id/clear-ledger/preview', controller.previewClearLedger);
 router.post('/:id/clear-ledger', controller.clearLedger);
 router.post('/:id/delete/preview', controller.previewDeleteAccount);
+// #185：结单期初（账户详情回查依据、更正、与补齐的早期流水核对后取代）
+router.get('/:id/opening', controller.getOpening);
+router.post('/:id/opening', controller.createOpening);
+router.put('/:id/opening', controller.correctOpening);
+router.post('/:id/opening/reconcile', controller.reconcileOpening);
 // TASK-118：账户账本（流水、持仓、现金）
 router.get('/:id/transactions', controller.listTransactions);
 router.post('/:id/transactions', controller.createTransaction);

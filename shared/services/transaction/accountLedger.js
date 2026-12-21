@@ -6,7 +6,8 @@ const mongoose = require('mongoose');
 const SourceAccount = require('../../models/sourceAccount');
 const Transaction = require('../../models/transaction');
 const marketData = require('../marketData.service');
-const { calculatePositions, replayLedger } = require('./positionCalculator');
+const { calculatePositions, replayLedger, OPENING_CASH_ACTION } = require('./positionCalculator');
+const { withOpening } = require('./accountOpening');
 const { visibleQuery, pendingQuery } = require('./visibility');
 const { isCashAction } = require('../../constants/transaction.constants');
 const { cashCurrencyOf, cashDateOf, deriveCashAmount, hasCashAmount, hasCashEffect, roundMoney } = require('./cashFlow');
@@ -23,6 +24,7 @@ const CASH_RULES = Object.freeze([
 const CASH_MISSING_REASONS = Object.freeze({
   CASH_AMOUNT_MISSING: '有流水缺少现金金额，无法给出余额',
   SETTLEMENT_UNKNOWN: '有成交结算日未知，未计入已结算部分',
+  OPENING_CASH_MISSING: '账户期初（结单）缺少该币种的现金金额，无法给出余额',
   IMPORT_PENDING: '有未完成提交的导入流水（不可见）'
 });
 
@@ -38,15 +40,26 @@ async function requireAccount(accountId) {
   return account;
 }
 
-/** 一次读取多个账户（传账户文档的 _id）的已入账流水 → Map<账户 id, 流水[]>（没有流水的账户为空数组；顺序由重放函数决定）。 */
+/**
+ * 一次读取多个账户（传账户文档的 _id）的账本 → Map<账户 id, 流水[]>（没有流水的账户为空数组；顺序由重放函数决定）。
+ * 账户有生效的结单期初（#185）时，列表里并入合成期初条目（opening / opening_cash，不是真实流水），
+ * 已含在期初现金里的流水带 openingCashCovered 标记；持仓重放与现金汇总据此只计期初之后的影响。
+ */
 async function readAccountLedgers(accountIds, { symbol } = {}) {
   const ids = [...new Set(accountIds.map(String))];
   const ledgers = new Map(ids.map(id => [id, []]));
   if (!ids.length) return ledgers;
   const query = { sourceAccountId: { $in: ids } };
   if (symbol) query.symbol = String(symbol).trim().toUpperCase();
-  const transactions = await Transaction.find(visibleQuery(query)).lean();
+  const [transactions, accounts] = await Promise.all([
+    Transaction.find(visibleQuery(query)).lean(),
+    SourceAccount.find({ _id: { $in: ids }, opening: { $exists: true } }).select('opening').lean()
+  ]);
   for (const tx of transactions) ledgers.get(String(tx.sourceAccountId)).push(tx);
+  for (const account of accounts) {
+    const id = String(account._id);
+    ledgers.set(id, withOpening(account, ledgers.get(id), { symbol: query.symbol }));
+  }
   return ledgers;
 }
 
@@ -132,12 +145,21 @@ function summarizeCash(transactions, { pending = [], today = todayString() } = {
     if (!buckets.has(currency)) {
       buckets.set(currency, {
         balance: 0, settled: 0, derivedCount: 0,
-        counts: { CASH_AMOUNT_MISSING: 0, SETTLEMENT_UNKNOWN: 0, IMPORT_PENDING: 0 }
+        counts: { CASH_AMOUNT_MISSING: 0, SETTLEMENT_UNKNOWN: 0, IMPORT_PENDING: 0, OPENING_CASH_MISSING: 0 }
       });
     }
     return buckets.get(currency);
   };
-  for (const tx of transactions.filter(hasCashEffect)) {
+  for (const tx of transactions.filter(item => item.action === OPENING_CASH_ACTION)) {
+    const bucket = bucketOf(tx);
+    if (tx.cashAmount === null) {
+      bucket.counts.OPENING_CASH_MISSING += 1;
+      continue;
+    }
+    bucket.balance += tx.cashAmount;
+    bucket.settled += tx.cashAmount;
+  }
+  for (const tx of transactions.filter(item => hasCashEffect(item) && !item.openingCashCovered)) {
     const bucket = bucketOf(tx);
     const amount = hasCashAmount(tx) ? tx.cashAmount : deriveCashAmount(tx);
     const { day } = cashDateOf(tx);
@@ -154,7 +176,7 @@ function summarizeCash(transactions, { pending = [], today = todayString() } = {
 
   return [...buckets.keys()].sort().map(currency => {
     const { balance, settled, derivedCount, counts } = buckets.get(currency);
-    const incomplete = counts.CASH_AMOUNT_MISSING > 0;
+    const incomplete = counts.CASH_AMOUNT_MISSING > 0 || counts.OPENING_CASH_MISSING > 0;
     return {
       currency,
       balance: incomplete ? null : roundMoney(balance),

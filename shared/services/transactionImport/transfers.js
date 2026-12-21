@@ -27,6 +27,7 @@ const TransferLeg = require('../../models/transferLeg');
 const SourceAccount = require('../../models/sourceAccount');
 const { replayLedger, PREVIEW_BATCH_KEY } = require('../transaction/positionCalculator');
 const { visibleQuery } = require('../transaction/visibility');
+const { openingPositionEntries } = require('../transaction/accountOpening');
 const { TRANSFER_PAIR_WINDOW_DAYS } = require('../../constants/import.constants');
 const { TRANSFER_ACTIONS } = require('../../constants/transaction.constants');
 const { baseSymbol } = require('../../utils/symbol');
@@ -399,7 +400,9 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
       if (legAccountId !== accountId) {
         result.fingerprintKeys.push(...list.map(tx => `${tx._id}:${new Date(tx.updatedAt || 0).getTime()}`));
       }
-      ledgerCache.set(key, list);
+      // 账户有结单期初（#185）：转出成本与份额以期初为起点重放
+      const owner = accounts.get(legAccountId);
+      ledgerCache.set(key, owner?.opening ? [...list, ...openingPositionEntries(owner, list, symbol)] : list);
     }
     return ledgerCache.get(key);
   };
