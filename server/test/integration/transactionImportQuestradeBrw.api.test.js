@@ -209,3 +209,103 @@ test('一端被用户跳过时，另一端不能单独入账（TRANSFER_PAIR_BLO
   const both = await preview({ ...input, resolutions: { R3: { action: 'skip' }, R2: { action: 'skip' } } });
   assert.deepEqual([byRow(both)[2].disposition, byRow(both)[3].disposition], ['skip', 'skip']);
 });
+
+// ─────────────────────────────────────────────────────────────
+// 成本核实、单端先到、文件切分、换汇回归
+// ─────────────────────────────────────────────────────────────
+
+test('转换成本互证：报表账面成本 × CNV 与转出成本吻合标记 evidence（含汇率方向）；只有账面成本而无换算依据标记 unverified 并随转入流水保存', async (t) => {
+  freshWorld(t);
+  const evidence = await previewAndCommit(body(await questradeXlsx([
+    brw('2026-04-10', 'SYNJ.U', '100.00000', 'USD', IN_DESC), brw('2026-04-10', 'SYNJ', '-100.00000', 'CAD', OUT_DESC), BUY
+  ]), { partial: true }));
+  assert.deepEqual([byRow(evidence.preview)[2].transfer.costVerification, byRow(evidence.preview)[2].transfer.cnvDirection],
+    ['evidence', 'in_priced_in_out']);
+  assert.equal((await ledger()).find(tx => tx.action === 'transfer_in').carryCostVerification, 'evidence');
+});
+
+test('Family RESP 型 BRW（只有账面成本、没有换算依据）同样配对写入，成本标记为未独立核实，不借用其他账户的结单', async (t) => {
+  freshWorld(t);
+  const bookOnly = 'SYNTHETIC CURRENCY ETF JOURNAL POSITION FROM CAD COUNTER BOOK VALUE: $948.91';
+  const { preview: data, commit } = await previewAndCommit(body(await questradeXlsx([
+    brw('2026-04-10', 'SYNJ.U', '100.00000', 'USD', bookOnly), brw('2026-04-10', 'SYNJ', '-100.00000', 'CAD', OUT_DESC), BUY
+  ]), { partial: true }));
+  const rows = byRow(data);
+  assert.deepEqual([rows[2].disposition, rows[3].disposition, rows[2].transfer.costVerification], ['add', 'add', 'unverified']);
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+  const txIn = (await ledger()).find(tx => tx.action === 'transfer_in');
+  assert.deepEqual([txIn.carryCost, txIn.carryCostSource, txIn.carryCostVerification], [948.91, 'report', 'unverified']);
+});
+
+test('单端先到：只有转出端的文件只暂存、不进账本；另一端后到时识别柜台后两端共同入账，重导不多一对', async (t) => {
+  freshWorld(t);
+  const first = body(await questradeXlsx([brw('2026-04-10', 'SYNJ', '-100.00000', 'CAD', OUT_DESC), BUY]), { partial: true });
+  const one = await previewAndCommit(first);
+  assert.equal(byRow(one.preview)[2].disposition, 'stage');
+  assert.equal(one.commit.status, 201, JSON.stringify(one.commit.body));
+  assert.deepEqual((await ledger()).map(tx => tx.action), ['buy'], '转出端暂存，账本没有半对');
+
+  const second = body(await questradeXlsx([brw('2026-04-10', 'SYNJ.U', '100.00000', 'USD', IN_DESC)]), { partial: true });
+  const both = await previewAndCommit(second);
+  const inRow = byRow(both.preview)[2];
+  assert.deepEqual([inRow.disposition, inRow.transfer.partner.kind], ['add', 'staged'], JSON.stringify(inRow));
+  assert.equal(both.commit.status, 201, JSON.stringify(both.commit.body));
+  assert.deepEqual((await ledger()).map(tx => tx.action).sort(), ['buy', 'transfer_in', 'transfer_out']);
+
+  const retry = await previewAndCommit(second);
+  assert.equal(retry.preview.counts.add, 0, JSON.stringify(retry.preview.rows.map(row => [row.rowNumber, row.disposition, row.code])));
+  assert.equal((await ledger()).length, 3, '重试不多一对');
+});
+
+test('文件切分：500 条边界上，BRW 两端整对移到同一批，不拆成半对；第二次确认补写整对', async (t) => {
+  freshWorld(t);
+  const fillers = Array.from({ length: 499 }, (_, index) => qtRow({
+    'Transaction Date': '2026-03-05', 'Settlement Date': '2026-03-05', 'Activity Type': 'Deposits', Action: 'CON', Symbol: '',
+    Description: 'SYNTHETIC CONTRIBUTION', ...ZERO, 'Net Amount': `${index + 1}.00`
+  }));
+  const input = body(await questradeXlsx([
+    brw('2026-04-10', 'SYNJ.U', '100.00000', 'USD', IN_DESC), brw('2026-04-10', 'SYNJ', '-100.00000', 'CAD', OUT_DESC), BUY, ...fillers
+  ]), { partial: true });
+  const first = await previewAndCommit(input);
+  assert.deepEqual(first.preview.batches.map(batch => batch.count), [500, 2], '整对在第二批');
+  assert.equal(first.commit.status, 201, JSON.stringify(first.commit.body).slice(0, 300));
+  assert.equal((await ledger()).filter(tx => tx.action.startsWith('transfer')).length, 0, '第一批没有半对');
+
+  const second = await previewAndCommit(input);
+  assert.equal(second.commit.status, 201, JSON.stringify(second.commit.body).slice(0, 300));
+  assert.equal((await ledger()).filter(tx => tx.action.startsWith('transfer')).length, 2);
+  const third = await previewAndCommit(input);
+  assert.equal(third.preview.counts.add, 0, '重试不多一对');
+});
+
+const fxt = (date, net, currency) => qtRow({ 'Transaction Date': date, 'Settlement Date': date, 'Activity Type': 'FX conversion', Action: 'FXT', Symbol: '',
+  Description: 'SYNTHETIC CONVERSION - CAD/USD', ...ZERO, 'Net Amount': net, Currency: currency });
+
+test('回归：两组 FXT 各保留两种原币与带符号净额并同组写入；缺端的 FXT 留待核对而不影响整组', async (t) => {
+  freshWorld(t);
+  const input = body(await questradeXlsx([
+    fxt('2026-09-16', '-500.00', 'USD'), // 缺对端
+    fxt('2026-09-09', '-1370.00', 'CAD'), fxt('2026-09-09', '1000.00', 'USD'),
+    fxt('2026-09-02', '-2740.00', 'CAD'), fxt('2026-09-02', '2000.00', 'USD')
+  ]), { partial: true });
+  const { preview: data, commit } = await previewAndCommit(input);
+  const rows = byRow(data);
+  assert.equal(rows[2].disposition, 'review');
+  assert.equal(rows[2].code, 'FX_UNPAIRED');
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+  const fxLegs = (await ledger()).filter(tx => tx.action === 'fx');
+  assert.equal(fxLegs.length, 4);
+  const groups = new Map();
+  for (const leg of fxLegs) groups.set(leg.pairGroupId, [...(groups.get(leg.pairGroupId) || []), `${leg.cashCurrency}${leg.cashAmount}`]);
+  assert.deepEqual([...groups.values()].map(list => list.sort()).sort(), [['CAD-1370', 'USD1000'], ['CAD-2740', 'USD2000']]);
+});
+
+test('回归：同日多组 FXT 互为多候选时全部待核对，不凭空配出一对', async (t) => {
+  freshWorld(t);
+  const data = await preview(body(await questradeXlsx([
+    fxt('2026-09-09', '-1370.00', 'CAD'), fxt('2026-09-09', '1000.00', 'USD'),
+    fxt('2026-09-09', '-2740.00', 'CAD'), fxt('2026-09-09', '2000.00', 'USD')
+  ]), { partial: true }));
+  assert.equal(data.counts.add, 0, JSON.stringify(data.rows.map(row => [row.rowNumber, row.disposition, row.code])));
+  assert.ok(data.rows.every(row => row.code === 'FX_PAIR_AMBIGUOUS'));
+});

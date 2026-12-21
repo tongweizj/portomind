@@ -113,6 +113,8 @@ const TransactionSchema = new mongoose.Schema({
   carryCostCurrency: { type: String, enum: ASSET_CURRENCIES, default: undefined },
   // report 报表给出 / carried 同币种承接转出成本 / fx 按换算依据折算 / user 用户补填
   carryCostSource: { type: String, enum: ['report', 'carried', 'fx', 'user'], default: undefined },
+  // 承接成本核实状态（#188）：evidence 报表成本与换算依据同转出成本互证一致 / user 用户补填 / unverified 缺可互证凭据（成本未独立核实）/ not_applicable 同币种
+  carryCostVerification: { type: String, enum: ['evidence', 'user', 'unverified', 'not_applicable'], default: undefined },
   // 换算依据：1 单位转出资产币种折合多少转入资产币种（跨币种划转）
   transferFxRate: { type: Number, default: undefined },
   // 对端归属（两端以 pairGroupId 关联，同一 importBatchId 共同入账）
