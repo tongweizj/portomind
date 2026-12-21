@@ -66,6 +66,9 @@ function publicCandidate(row) {
     cashDifference: c.cashDifference ?? null,
     // 资金原因待补充（#173）：补助 / 冲正 / 费用返还的原因报表未写明；已补充为 null
     fundingReasonStatus: c.fundingReasonStatus ?? null,
+    // #187：预扣税 / 退款类别（withheld / refund）及来源依据；非预扣税为 null
+    withholdingKind: c.withholdingKind ?? null,
+    withholdingSource: c.withholdingSource ?? null,
     externalId: c.externalId,
     pairGroup: c.pairGroup,
     transferCost: c.transferCost ?? null,

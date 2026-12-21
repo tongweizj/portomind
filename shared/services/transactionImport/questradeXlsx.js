@@ -175,10 +175,10 @@ function cbrOf({ quantity, net }) {
   return { activity: null, reason: 'CBR 有份额或金额，含义不明，需人工核对' };
 }
 
-// 描述里「BENEFICIARY: <姓名>」标出供款所属受益人（与待处理 CSV 的遮蔽规则同一标签）。
+// 描述里「BENEFICIARY: <姓名>」或「BENE: <姓名>」（#187）标出供款 / 补助所属受益人（与待处理 CSV 的遮蔽规则同一标签）。
 // 只认带冒号 / 等号的标签形式（普通描述里出现 beneficiary 一词不是姓名）。只保留姓名的摘要键（含账号，截断），不把姓名写入流水字段；没有标签即来源不明，返回 null。
 function beneficiaryKeyOf(raw) {
-  const match = /\bbeneficiary\s*[:：=]\s*([^,;\n\r]+)/i.exec(raw.description || '');
+  const match = /\b(?:beneficiary|bene)\s*[:：=]\s*([^,;\n\r]+)/i.exec(raw.description || '');
   const name = match ? match[1].trim().replace(/\s+/g, ' ').toUpperCase() : '';
   if (!name) return null;
   return crypto.createHash('sha256').update(JSON.stringify(['beneficiary', raw['account #'] || '', name])).digest('hex').slice(0, 16);
@@ -186,13 +186,29 @@ function beneficiaryKeyOf(raw) {
 
 /** 现金流水的资金原因是否仍待补充：补助相关活动、负数供款冲正、正数费用返还。 */
 function fundingReasonPending(raw, candidate) {
-  if (candidate.kind !== 'cash') return false;
+  if (candidate.kind !== 'cash' || candidate.action === 'tax') return false;
   const action = String(raw.action || '').toUpperCase();
   const net = numberOf(raw['net amount']);
   if (GRANT_ACTIONS.includes(action)) return true;
   if (raw['activity type'] === 'Deposits' && action === 'CON') return net < 0;
   if (raw['activity type'] === 'Fees and rebates') return net > 0;
   return false;
+}
+
+// #187：可从描述确定的非居民预扣税及退款。原因不明的负额分红不在此列（继续待核对）。
+const WITHHELD_PATTERN = /\bNON-?\s?RES(?:IDENT)?\s+TAX\s+WITHHELD\b/i;
+const REBATE_PATTERN = /\bWHT\s+REBATE\b/i;
+
+/** 预扣税 / 退款的类别与来源依据；不是则返回 null。 */
+function withholdingOf(raw) {
+  const description = raw.description || '';
+  const action = String(raw.action || '').toUpperCase();
+  const net = numberOf(raw['net amount']);
+  if (raw['activity type'] === 'Dividends' && action !== 'DIS' && net < 0 && WITHHELD_PATTERN.test(description)) {
+    return { kind: 'withheld', source: 'NON-RES TAX WITHHELD' };
+  }
+  if (action === 'ADJ' && net > 0 && REBATE_PATTERN.test(description)) return { kind: 'refund', source: 'WHT REBATE' };
+  return null;
 }
 
 /** 原报表 Activity Type / Action → 标准活动类型；不支持返回 { activity: null, reason }。 */
@@ -204,6 +220,7 @@ function activityOf(raw) {
   const description = raw.description || '';
   if (GRANT_ACTIONS.includes(action)) return grantOf(net);
   if (action === 'CBR') return cbrOf({ quantity, net });
+  if (withholdingOf(raw)) return { activity: 'tax' };
   if (action === 'TF6') return tf6Of({ symbol: String(raw.symbol || '').trim(), quantity, net });
   switch (type) {
     case 'Trades':
@@ -397,6 +414,11 @@ function decorateCandidate(candidate, raw, symbolMapRequired) {
   if (candidate.kind === 'cash' && (candidate.action === 'cash_in' || candidate.action === 'cash_out')) {
     const beneficiaryKey = beneficiaryKeyOf(raw);
     if (beneficiaryKey) candidate.beneficiaryKey = beneficiaryKey;
+  }
+  const withholding = candidate.action === 'tax' ? withholdingOf(raw) : null;
+  if (withholding) {
+    candidate.withholdingKind = withholding.kind;
+    candidate.withholdingSource = withholding.source;
   }
   if (fundingReasonPending(raw, candidate)) candidate.fundingReasonStatus = 'unconfirmed';
   if (candidate.action === 'transfer_in') {

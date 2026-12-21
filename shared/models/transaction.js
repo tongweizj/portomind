@@ -95,6 +95,9 @@ const TransactionSchema = new mongoose.Schema({
   fundingReasonStatus: { type: String, enum: ['unconfirmed'], default: undefined },
   // #173：供款所属受益人的摘要键（不存姓名）；同日同额的现金流水据此区分不同受益人，缺失即来源不明
   beneficiaryKey: { type: String, trim: true, default: undefined },
+  // #187：非居民预扣税（withheld）与退款（refund）的类别及报表描述中的来源依据；金额沿用带符号 cashAmount
+  withholdingKind: { type: String, enum: ['withheld', 'refund'], default: undefined },
+  withholdingSource: { type: String, trim: true, default: undefined },
   feeSource: { type: String, enum: ['broker', 'derived', 'user', 'confirmed_zero'], default: undefined },
   // 成交金额 = 数量 × 单价（无编号成交匹配字段，不含佣金/净额）
   grossAmount: { type: Number, default: undefined },
