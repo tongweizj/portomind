@@ -247,7 +247,7 @@ test.afterEach(() => {
 test('历史数据库适配层按当前成员账户取流水，并使用 timestamp 和 price', async (t) => {
   sequence = 0;
   const accountId = '64b000000000000000000011';
-  t.mock.method(SourceAccount, 'find', () => ({ select: () => ({ lean: async () => [{ _id: accountId }] }) }));
+  t.mock.method(SourceAccount, 'find', () => ({ select: () => ({ lean: async () => [{ _id: accountId }] }), lean: async () => [] }));
   const transactions = [{ ...trade(), sourceAccountId: accountId }];
   const prices = [{ symbol: 'VTI', timestamp: new Date('2026-01-01T20:00:00Z'), price: 120 }];
   let transactionQuery;

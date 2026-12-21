@@ -162,7 +162,8 @@ async function getBrokerageAccount(id) {
     withPortfolioNames([toView(doc)]),
     Transaction.countDocuments(visibleQuery({ sourceAccountId: id }))
   ]);
-  return { ...view, transactionCount };
+  // #185：期初摘要（详情见 GET /:id/opening）；懒加载避免与账本模块循环依赖
+  return { ...view, transactionCount, opening: require('./accountOpening.service').summaryOf(doc) };
 }
 
 async function createBrokerageAccount(input = {}) {
