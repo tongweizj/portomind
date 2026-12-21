@@ -58,21 +58,21 @@ function importedFields(preview, row, { sourceAccountId, importBatchId }) {
  * 确认导入到 accountId：在账户锁内重算预览并核对 token / 指纹，然后整批写入第 1 批。
  * 报表标识无法自动核对时，input.confirmedAccountId 须等于该账户（用户已核对并确认）。
  */
-async function commitImport(accountId, input) {
+async function commitImport(accountId, input, options = {}) {
   if (!input || typeof input.previewToken !== 'string' || typeof input.ledgerFingerprint !== 'string') {
     throw businessError(400, 'PREVIEW_REQUIRED', 'previewToken and ledgerFingerprint are required; preview first');
   }
   validateInput(input);
   assertAccountScope(input, accountId);
   // 先做一次只读预演，取得需要一并加锁的账户（本账户 + 暂存对端所在账户）；锁内重算后再核对
-  const rehearsal = await computePreview(accountId, input);
+  const rehearsal = await computePreview(accountId, input, options);
   const lockAccountIds = [rehearsal.accountId, ...rehearsal.transferPlan.counterpartAccountIds];
   return runAtomicCommit({
     kind: 'import',
     accountId: rehearsal.accountId,
     lockAccountIds,
     async prepare() {
-      const preview = await computePreview(accountId, input);
+      const preview = await computePreview(accountId, input, options);
       if (preview.transferPlan.counterpartAccountIds.some(id => !lockAccountIds.includes(id))) {
         throw businessError(409, 'PREVIEW_STALE', '划转对端已变化，请重新预览并确认', { reason: 'LEDGER_CHANGED' });
       }
