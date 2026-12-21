@@ -255,3 +255,57 @@ test('确认失效钩子：期初更正等变化调用 invalidateApprovals 后�
   const reopened = (await call('GET', `${base}/${view.sessionId}`)).body.data;
   assert.equal(reopened.approvalInvalidated.reason, 'opening-balance-corrected');
 });
+
+// ── 评审修复（TASK-182）：确认范围随期初 / 映射变化失效 ──
+
+async function interruptedSession(t) {
+  const world = freshWorld(t);
+  const view = await create(input(manyBuys(600)));
+  let calls = 0;
+  const original = ImportBatch.create;
+  t.mock.method(ImportBatch, 'create', async (...args) => {
+    calls += 1;
+    if (calls === 2) throw new Error('synthetic connection lost');
+    return original.apply(ImportBatch, args);
+  });
+  const first = await call('POST', `${base}/${view.sessionId}/commit`, confirmBody(view));
+  assert.equal(first.body.data.interrupted.message, 'synthetic connection lost');
+  return { world, view };
+}
+
+test('期初录入 / 更正后，中断批次的旧确认失效，续办不再按旧确认写入', async (t) => {
+  const { world, view } = await interruptedSession(t);
+  const before = world.transactions.length;
+  const opening = await call('POST', `/api/source-accounts/${ACCOUNT}/opening`, {
+    statementDate: '2023-12-31', evidence: { accountNumber: `SYN-${ACCOUNT.slice(-8)}`, documentLabel: 'synthetic-statement' },
+    positions: [], positionsComplete: true, cash: [{ currency: 'USD', amount: 0 }], cashComplete: true
+  });
+  assert.equal(opening.status, 201, JSON.stringify(opening.body));
+  const resumed = await call('POST', `${base}/${view.sessionId}/commit`, {});
+  assert.ok([400, 409].includes(resumed.status), JSON.stringify(resumed.body));
+  assert.equal(world.transactions.length, before);
+  const reopened = (await call('GET', `${base}/${view.sessionId}`)).body.data;
+  assert.match(reopened.approvalInvalidated.reason, /opening/);
+});
+
+test('已核实映射保存 / 删除后，中断批次的旧确认失效', async (t) => {
+  const { world, view } = await interruptedSession(t);
+  const before = world.transactions.length;
+  const saved = await call('PUT', `${base.replace('/sessions', '')}/symbol-mappings`, {
+    format: 'standard', key: 'ZZZ@USD', assetSymbol: 'VTI.US', evidence: { source: 'statement', reference: 'synthetic' }
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const resumed = await call('POST', `${base}/${view.sessionId}/commit`, {});
+  assert.equal(resumed.status, 400, JSON.stringify(resumed.body));
+  assert.equal(world.transactions.length, before);
+});
+
+test('续办时账户期初印记与确认时不一致（绕过失效钩子）：409，不写入', async (t) => {
+  const { world, view } = await interruptedSession(t);
+  const before = world.transactions.length;
+  const account = world.sourceAccounts.find(item => String(item._id) === ACCOUNT);
+  account.opening = { revision: 1, state: 'active', contentHash: 'h', statementDate: '2023-12-31', positions: [], cash: [], positionsComplete: true, cashComplete: true };
+  const resumed = await call('POST', `${base}/${view.sessionId}/commit`, {});
+  assert.equal(resumed.status, 409, JSON.stringify(resumed.body));
+  assert.equal(world.transactions.length, before);
+});

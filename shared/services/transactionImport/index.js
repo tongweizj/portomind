@@ -64,5 +64,5 @@ module.exports = {
   saveDecisions: session.saveDecisions,
   closeSession: session.closeSession,
   commitSession: session.commitSession,
-  invalidateApprovals: session.invalidateApprovals
+  invalidateApprovals: require('./approvalInvalidation').invalidateApprovals
 };
