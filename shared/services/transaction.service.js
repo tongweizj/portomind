@@ -301,6 +301,33 @@ async function pairedLegsOf(transaction) {
   return legs.some(leg => String(leg._id) === String(transaction._id)) ? legs : [transaction, ...legs];
 }
 
+/**
+ * pairedLegsOf 的批量版：按成对组号一次（分块）查库，返回 Map<流水 id, 全部端>。
+ * 大账户（数百至上千笔）清空 / 删除时避免逐笔查库。
+ */
+async function pairedLegsOfMany(transactions) {
+  const result = new Map();
+  const isPaired = tx => PAIRED_LEG_ACTIONS.includes(tx.action) && tx.pairGroupId;
+  const paired = transactions.filter(isPaired);
+  for (const tx of transactions) if (!isPaired(tx)) result.set(String(tx._id), [tx]);
+  const groups = [...new Set(paired.map(tx => tx.pairGroupId))];
+  const found = [];
+  for (let i = 0; i < groups.length; i += 500) {
+    found.push(...await Transaction.find(visibleQuery({
+      pairGroupId: { $in: groups.slice(i, i + 500) }, action: { $in: [...PAIRED_LEG_ACTIONS] }
+    })).lean());
+  }
+  const byGroup = new Map();
+  for (const leg of found) byGroup.set(leg.pairGroupId, [...(byGroup.get(leg.pairGroupId) || []), leg]);
+  const batchOf = leg => String(leg.source?.importBatchId ?? '');
+  for (const tx of paired) {
+    const family = TRANSFER_ACTIONS.includes(tx.action) ? TRANSFER_ACTIONS : PAIRED_ACTIONS;
+    const legs = (byGroup.get(tx.pairGroupId) || []).filter(leg => batchOf(leg) === batchOf(tx) && family.includes(leg.action));
+    result.set(String(tx._id), legs.some(leg => String(leg._id) === String(tx._id)) ? legs : [tx, ...legs]);
+  }
+  return result;
+}
+
 /** 账户内该流水及其全部对端；对端尚未归入任何账户时无法加锁与校验，拒绝处理。 */
 async function requirePairedLegs(accountId, id) {
   const legs = await pairedLegsOf(await requireAccountTransaction(accountId, id));
@@ -386,5 +413,6 @@ module.exports = {
   updateAccountTransaction,
   deleteAccountTransaction,
   pairedLegsOf,
+  pairedLegsOfMany,
   detectLotWarnings
 };
