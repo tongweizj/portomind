@@ -9,6 +9,7 @@ const { skipCommittedRows, skipCommittedRefs, matchRows, applyResolutions } = re
 const { sourceRefOf, applyCorrections } = require('./corrections');
 const transfers = require('./transfers');
 const { pairRows, enforcePairIntegrity } = require('./pairing');
+const { enforceTransferPairIntegrity } = require('./transferPairGuard');
 const { FX_PAIR_SPEC } = require('./fxPairSpec');
 const { businessError, sha256, markReview } = require('./common');
 const { PARSERS, decodeFile, applySymbolMap, validateInput } = require('./input');
@@ -72,6 +73,8 @@ function publicCandidate(row) {
     withholdingSource: c.withholdingSource ?? null,
     externalId: c.externalId,
     pairGroup: c.pairGroup,
+    // #188：不同报表代码的柜台转换（加元柜台 ↔ 美元 .U 柜台）的识别依据；非柜台转换为 null
+    counterEvidence: c.counterEvidence ?? null,
     transferCost: c.transferCost ?? null,
     transferCostCurrency: c.transferCostCurrency ?? null,
     transferFxRate: c.transferFxRate ?? null,
@@ -179,15 +182,19 @@ async function computePreview(requestedAccountId, input, options = {}) {
   const transferPlan = await transfers.resolveTransfers(rows, {
     account, resolutions, probeOf
   });
-  const { ledger, positionsAfter } = await validateLedger(rows, accountId, resolutions, transferPlan.extraProbes);
-  // 换汇两端要么都写入、要么都不写入（TASK-101）
-  enforcePairIntegrity(rows, FX_PAIR_SPEC, resolutions);
-  // 划转一端在本账户校验失败时，对端不得单独写入（整批因错误阻塞）
-  for (const write of transferPlan.partnerWrites) {
-    const row = rows.find(item => item.rowKey === write.rowKey);
-    if (row.disposition !== 'add') write.dropped = true;
+  // 重放 → 成对写入校验 → 必要时重放，直到收敛：一端在重放中失败，另一端即使自己通过也不得单独写入（#188）。
+  // 降级一端会改变后续行的账本可行性，所以每次降级之后都重新重放（每轮至少降级一行，必然收敛）。
+  let replay = await validateLedger(rows, accountId, resolutions, transferPlan.extraProbes);
+  for (;;) {
+    // 换汇两端要么都写入、要么都不写入（TASK-101）
+    enforcePairIntegrity(rows, FX_PAIR_SPEC, resolutions);
+    // 证券划转两端同理；暂存对端的伴随写入随本端失败一并丢弃（划转一端在本账户校验失败时，对端不得单独写入）
+    const guard = enforceTransferPairIntegrity(rows, { resolutions, partnerWrites: transferPlan.partnerWrites });
+    transferPlan.partnerWrites = guard.partnerWrites;
+    if (!guard.changed) break;
+    replay = await validateLedger(rows, accountId, resolutions, transferPlan.extraProbes.filter(probe => rows.find(row => row.rowKey === probe.importRowKey)?.disposition === 'add'));
   }
-  transferPlan.partnerWrites = transferPlan.partnerWrites.filter(write => !write.dropped);
+  const { ledger, positionsAfter } = replay;
 
   const counts = { ...Object.fromEntries(IMPORT_DISPOSITIONS.map(disposition => [disposition, 0])), total: rows.length };
   for (const row of rows) counts[row.disposition] += 1;
