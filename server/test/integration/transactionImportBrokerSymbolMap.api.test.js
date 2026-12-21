@@ -102,3 +102,53 @@ test('#184 复现：symbolMap 把 USD 成交错配到 CAD 资产（与结算币�
   assert.equal(ledger[0].symbol, 'SYNQ.TO');
   assert.equal(world.transactions.filter(tx => tx.quantity === 10).length, 0);
 });
+
+// ─────────────────────────────────────────────────────────────
+// 已核实券商代码映射：同券商同格式新批次复用，可回查依据
+// ─────────────────────────────────────────────────────────────
+
+const mappingPath = `/api/source-accounts/${ACCOUNT}/import/symbol-mappings`;
+// 内部证券代码（Z 加数字）：报表无法对应资产库代码，必须映射
+const internalBuy = (overrides = {}) => qtRow({ Symbol: 'Z000001', Currency: 'USD', Quantity: '4.00000', Price: '25.00000000',
+  'Gross Amount': '-100.00', 'Net Amount': '-100.00', Description: 'SYNTHETIC RESP ETF', ...overrides });
+const evidence = { source: 'statement', reference: '2021-11 月结单（合成）', note: '期末持仓代码与币种一致' };
+
+test('#184：已核实映射需要依据；保存后同券商同格式的新批次直接复用，行上可回查依据；显式 symbolMap 优先', async (t) => {
+  const world = freshWorld(t);
+  const input = body(await questradeXlsx([internalBuy()]));
+  assert.equal(rowOf(await preview(input), 2).code, 'SYMBOL_UNMAPPED');
+
+  const noEvidence = await call('PUT', mappingPath, { format: 'questrade', key: 'Z000001@USD', assetSymbol: 'SYNU.US' });
+  assert.equal(noEvidence.status, 400);
+  assert.equal(noEvidence.body.code ?? noEvidence.body.error?.code, 'EVIDENCE_REQUIRED');
+  const saved = await call('PUT', mappingPath, { format: 'questrade', key: 'Z000001@USD', assetSymbol: 'SYNU.US', evidence });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(world.symbolMappings.length, 1);
+  const listed = (await call('GET', `${mappingPath}?format=questrade`)).body.data;
+  assert.deepEqual([listed.length, listed[0].assetSymbol, listed[0].evidence.reference], [1, 'SYNU.US', evidence.reference]);
+
+  const row = rowOf(await preview(input), 2);
+  assert.deepEqual([row.disposition, row.candidate.symbol, row.candidate.mappedFrom, row.symbolMapSource.type, row.symbolMapSource.evidence.reference],
+    ['add', 'SYNU.US', 'Z000001', 'verified', evidence.reference], JSON.stringify(row));
+
+  // 显式 symbolMap 优先于已核实映射；另一券商的账户不受影响
+  const explicit = rowOf(await preview({ ...input, symbolMap: { 'Z000001@USD': 'SYNQ.TO' } }), 2);
+  assert.equal(explicit.symbolMapSource, null);
+  assert.equal(world.symbolMappings[0].broker, 'questrade');
+});
+
+test('#184：同一代码有多个已核实候选，或映射资产币种与报表证券币种冲突时，列出差异并留待核对', async (t) => {
+  freshWorld(t, { symbolMappings: [
+    { _id: 'm1', broker: 'questrade', format: 'questrade', key: 'Z000001@USD', assetSymbol: 'SYNU.US', evidence: { source: 'statement', reference: 'A 月结单' } },
+    { _id: 'm2', broker: 'questrade', format: 'questrade', key: 'Z000001@USD', assetSymbol: 'SYNQ.TO', evidence: { source: 'manual', reference: 'B 人工' } },
+    { _id: 'm3', broker: 'questrade', format: 'questrade', key: 'Z000002@USD', assetSymbol: 'SYNQ.TO', evidence: { source: 'statement', reference: 'C 月结单' } }
+  ] });
+  const data = await preview(body(await questradeXlsx([internalBuy(), internalBuy({ Symbol: 'Z000002' })])));
+  const multi = rowOf(data, 2);
+  assert.deepEqual([multi.disposition, multi.code], ['review', 'SYMBOL_AMBIGUOUS']);
+  assert.match(multi.reason, /SYNU\.US[\s\S]*SYNQ\.TO/);
+  const conflict = rowOf(data, 3);
+  assert.deepEqual([conflict.disposition, conflict.code], ['review', 'CURRENCY_MISMATCH']);
+  assert.match(conflict.reason, /SYNQ\.TO.*CAD.*USD|CAD[\s\S]*USD/);
+  assert.equal(data.blocking, true);
+});

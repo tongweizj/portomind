@@ -47,6 +47,7 @@ const Asset = require('@portomind/shared/models/asset');
 | **SourceAccount** | 券商账户（TASK-094 的来源账户，TASK-117 起为账户身份） | `{broker, accountKeyHash}`（部分唯一） | [PL-1](../product/lines/PL-1-ledger.md) |
 | **ImportBatch** | 导入整批提交的状态与补偿记录（非长期历史） | 无（互斥由 LedgerLock 承担） | [PL-1](../product/lines/PL-1-ledger.md) |
 | **TransferLeg** | 证券划转先到一端的服务端暂存（TASK-099，不进账本） | 无 | [PL-1](../product/lines/PL-1-ledger.md) |
+| **BrokerSymbolMapping** | 已核实的券商代码映射（#184）：券商 + 报表格式 + 报表代码键 → 资产代码，附核实依据；不属于账本 | 无 | [PL-1](../product/lines/PL-1-ledger.md) |
 | **LedgerLock** | 账户账本写入锁的租约（TASK-118，非业务数据） | `_id` 即锁键 | [PL-1](../product/lines/PL-1-ledger.md) |
 | **LedgerWriteBoundary** | 账本写入边界：开放 / 冻结（TASK-123，非业务数据） | `_id` 恒为 `ledger` | [PL-1](../product/lines/PL-1-ledger.md) |
 

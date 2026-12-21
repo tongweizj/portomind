@@ -25,6 +25,10 @@ router.post('/:id/import/preview', importController.preview);
 router.post('/:id/import/commit', importController.commit);
 // #169：下载待处理流水 CSV（POST 仅因携带文件内容；不写库）
 router.post('/:id/import/pending-csv', importController.downloadPendingCsv);
+// #184：已核实券商代码映射（按账户所属券商 + 报表格式复用，带核实依据）
+router.get('/:id/import/symbol-mappings', importController.listSymbolMappings);
+router.put('/:id/import/symbol-mappings', importController.saveSymbolMapping);
+router.delete('/:id/import/symbol-mappings/:mappingId', importController.removeSymbolMapping);
 // TASK-121：发起证券划转（当前账户转出，两端一起入账）
 router.post('/:id/transfers/preview', controller.previewTransfer);
 router.post('/:id/transfers', controller.createTransfer);
