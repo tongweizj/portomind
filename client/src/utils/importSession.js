@@ -115,3 +115,12 @@ export function mappingPayloadOf({ format, key, assetSymbol, source, reference, 
   const evidence = { source, reference: String(reference || '').trim(), ...(String(note || '').trim() && { note: String(note).trim() }) };
   return { format, key, assetSymbol, evidence };
 }
+
+/**
+ * #220：映射读写与保存使用的报表格式。已有批次（sessionId）时只认服务端批次视图返回的 format；
+ * 视图尚未取得（或属于别的批次）时返回 null，调用方须暂停映射操作。无批次时才用页面所选格式。
+ */
+export function effectiveBatchFormat({ sessionId, sessionView, selectedFormat }) {
+  if (!sessionId) return selectedFormat || null;
+  return sessionView && sessionView.sessionId === sessionId && sessionView.format ? sessionView.format : null;
+}

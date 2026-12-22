@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ROW_STATUS_LABELS, STATUS_COUNT_ORDER, decisionsPatchOf, describeCommit, hydrateFromSession, progressOf,
+  ROW_STATUS_LABELS, STATUS_COUNT_ORDER, decisionsPatchOf, describeCommit, effectiveBatchFormat, hydrateFromSession, progressOf,
 } from '../src/utils/importSession.js';
 
 test('服务端的每个逐行状态都有中文文案与展示顺序', () => {
@@ -73,4 +73,15 @@ test('invalidationReasonText 区分映射与期初', () => {
 test('mappingPayloadOf：依据去空白，空备注不带', () => {
   assert.deepEqual(mappingPayloadOf({ format: 'questrade', key: 'Z1@USD', assetSymbol: 'SYNU.US', source: 'statement', reference: ' 月结单 ', note: ' ' }),
     { format: 'questrade', key: 'Z1@USD', assetSymbol: 'SYNU.US', evidence: { source: 'statement', reference: '月结单' } });
+});
+
+// #220：已有批次的映射格式只认服务端批次视图；页面所选格式不得改写
+test('effectiveBatchFormat：已有批次用服务端格式，视图未取得或属于别的批次时暂停（null）', () => {
+  const view = { sessionId: 's1', format: 'questrade' };
+  assert.equal(effectiveBatchFormat({ sessionId: 's1', sessionView: view, selectedFormat: 'standard' }), 'questrade');
+  assert.equal(effectiveBatchFormat({ sessionId: 's1', sessionView: null, selectedFormat: 'questrade' }), null);
+  assert.equal(effectiveBatchFormat({ sessionId: 's2', sessionView: view, selectedFormat: 'questrade' }), null);
+  assert.equal(effectiveBatchFormat({ sessionId: 's1', sessionView: { sessionId: 's1' }, selectedFormat: 'standard' }), null);
+  // 开始新批次（无批次号）才使用页面所选的受支持格式
+  assert.equal(effectiveBatchFormat({ sessionId: null, sessionView: null, selectedFormat: 'standard' }), 'standard');
 });

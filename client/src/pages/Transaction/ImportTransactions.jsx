@@ -43,7 +43,7 @@ import {
 } from '../../hooks/useTransactionImport';
 import {
   ROW_STATUS_LABELS, ROW_STATUS_STYLES, SESSION_STATUS_LABELS, STATUS_COUNT_ORDER,
-  decisionsPatchOf, describeCommit, hydrateFromSession, invalidationReasonText, mappingPayloadOf, mappingSourceText, progressOf,
+  decisionsPatchOf, describeCommit, effectiveBatchFormat, hydrateFromSession, invalidationReasonText, mappingPayloadOf, mappingSourceText, progressOf,
 } from '../../utils/importSession';
 import ImportMatchResolution from './ImportMatchResolution';
 import ImportInstrumentIssues from './ImportInstrumentIssues';
@@ -293,6 +293,8 @@ function AccountImport({ account }) {
     text: `${getApiErrorMessage(err, fallback)}${suffix}`, code: err.code, accounts: err.response?.data?.details?.accounts,
   });
 
+  // #220：已有批次时，映射的保存 / 读取 / 复用一律使用服务端批次格式；取不到时为 null，映射操作暂停
+  const batchFormat = effectiveBatchFormat({ sessionId, sessionView, selectedFormat: importFormat });
   const formatOptions = (format?.formats || ['standard'])
     .map(value => ({ value, label: IMPORT_FORMAT_LABELS[value]?.label || value }));
   const isBinaryFormat = (format?.binaryFormats || []).includes(importFormat);
@@ -559,7 +561,8 @@ function AccountImport({ account }) {
   };
 
   const handleSaveMapping = async (group, form) => {
-    const payload = mappingPayloadOf({ format: importFormat, key: group.key, ...form });
+    if (!batchFormat) throw new Error('尚未取得批次的报表格式，已暂停保存映射。请重新打开批次后再试。');
+    const payload = mappingPayloadOf({ format: batchFormat, key: group.key, ...form });
     const saved = await saveMapping.mutateAsync(payload).catch((err) => { throw new Error(getApiErrorMessage(err, '保存映射失败')); });
     setSavedMappings(current => ({ ...current, [group.key]: { assetSymbol: saved.assetSymbol, text: `${group.key} → ${saved.assetSymbol}` } }));
     await afterMappingChange(`已保存映射 ${group.key} → ${saved.assetSymbol}。此前的确认已失效，请点击「重新预览」重新核对受影响的行。`);
@@ -883,7 +886,7 @@ function AccountImport({ account }) {
         <div className="grid items-end gap-3 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)_auto]">
           <label className={FIELD_LABEL}>
             报表格式
-            <Select block value={importFormat}
+            <Select block value={batchFormat || importFormat} disabled={Boolean(sessionId)}
               onChange={e => {
                 setImportFormat(e.target.value);
                 setAccountConfirmed(false);
@@ -894,6 +897,7 @@ function AccountImport({ account }) {
               }}>
               {formatOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
             </Select>
+            {sessionId && <span className="text-xs text-gray-500">已有批次的格式由服务端记录，不可更改；要换格式请点击「开始新的导入」。</span>}
           </label>
           <label className={FIELD_LABEL}>
             报表文件
@@ -1108,12 +1112,13 @@ function AccountImport({ account }) {
             selectedAssets={instruments.selectedAssets}
             savedInstruments={instruments.savedInstruments}
             onSelect={selectInstrument}
-            onSaveMapping={handleSaveMapping}
+            onSaveMapping={batchFormat ? handleSaveMapping : undefined}
             savedMappings={savedMappings}
             disabled={loading}
           />
-          <VerifiedSymbolMappings accountId={account.id} format={importFormat} formatLabel={IMPORT_FORMAT_LABELS[importFormat]?.label || importFormat} disabled={loading}
-            onRemoved={mapping => afterMappingChange(`已删除映射 ${mapping.key} → ${mapping.assetSymbol}。此前的确认已失效，请点击「重新预览」重新核对受影响的行。`)} />
+          {!batchFormat && <Banner tone="warning" title="尚未取得批次的报表格式，已暂停映射操作。请等待批次加载，或重新打开批次。" />}
+          {batchFormat && <VerifiedSymbolMappings accountId={account.id} format={batchFormat} formatLabel={IMPORT_FORMAT_LABELS[batchFormat]?.label || batchFormat} disabled={loading}
+            onRemoved={mapping => afterMappingChange(`已删除映射 ${mapping.key} → ${mapping.assetSymbol}。此前的确认已失效，请点击「重新预览」重新核对受影响的行。`)} />}
 
           {/* 流水明细：标题左、筛选右 */}
           <Card bodyClassName="space-y-3">
