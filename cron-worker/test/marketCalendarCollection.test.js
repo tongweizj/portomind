@@ -18,10 +18,10 @@ test('同一运行缓存：同 (market,date) 只查一次状态，PENDING 回退
   const warn = t.mock.method(taskLogger, 'warn', () => {});
   const { store, calls } = countingStore();
   const cache = new Map();
-  // 2027-01-12 A 股规则待复核 → PENDING 回退既有规则
+  // 2028-01-12 A 股无覆盖 → PENDING 回退既有规则
   const results = [];
   for (const market of ['CN', 'CN', 'CN-FUND', 'CN']) {
-    results.push(await isMarketOpenForCollection(market, '2027-01-12', { store, cache }));
+    results.push(await isMarketOpenForCollection(market, '2028-01-12', { store, cache }));
   }
   assert.equal(new Set(results).size, 1);
   assert.equal(calls(), 1);
@@ -32,12 +32,12 @@ test('不同日期或市场各自查询；未传 cache 时行为不变', async (
   const warn = t.mock.method(taskLogger, 'warn', () => {});
   const { store, calls } = countingStore();
   const cache = new Map();
-  await isMarketOpenForCollection('CN', '2027-01-12', { store, cache });
-  await isMarketOpenForCollection('CN', '2027-01-13', { store, cache });
+  await isMarketOpenForCollection('CN', '2028-01-12', { store, cache });
+  await isMarketOpenForCollection('CN', '2028-01-13', { store, cache });
   await isMarketOpenForCollection('CA', '2026-12-15', { store, cache });
   assert.equal(calls(), 3);
   assert.equal(warn.mock.callCount(), 3);
-  await isMarketOpenForCollection('CN', '2027-01-12', { store });
+  await isMarketOpenForCollection('CN', '2028-01-12', { store });
   assert.equal(calls(), 4);
 });
 
