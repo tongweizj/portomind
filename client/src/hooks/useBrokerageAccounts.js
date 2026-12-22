@@ -7,6 +7,10 @@ import {
   createAccountTransaction,
   createBrokerageAccount,
   clearAccountLedger,
+  correctAccountOpening,
+  createAccountOpening,
+  getAccountOpening,
+  reconcileAccountOpening,
   deleteAccountTransaction,
   deleteBrokerageAccount,
   getAccountCash,
@@ -167,3 +171,12 @@ export function useConfirmTransfer(accountId) {
 export function useAccountValuation(accountId) {
   return useQuery(ledgerQuery(accountId, ['valuation'], () => getAccountValuation(accountId)));
 }
+
+// ── #196：结单期初。录入 / 更正 / 取代都会改变持仓与现金读数，并使同账户未结束批次的确认失效，故按账本读数一起失效 ──
+export function useAccountOpening(accountId) {
+  return useQuery(ledgerQuery(accountId, ['opening'], () => getAccountOpening(accountId)));
+}
+export const useCreateOpening = accountId => useLedgerMutation(payload => createAccountOpening(accountId, payload));
+export const useCorrectOpening = accountId => useLedgerMutation(payload => correctAccountOpening(accountId, payload));
+/** 历史接续核对；apply 为 true 时（期初完整且逐项一致）服务端把期初改为已被历史取代 */
+export const useReconcileOpening = accountId => useLedgerMutation(apply => reconcileAccountOpening(accountId, apply));

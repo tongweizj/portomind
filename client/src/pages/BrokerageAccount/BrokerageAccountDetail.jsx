@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import AccountScopeDialog from '../../components/brokerageAccount/AccountScopeDialog';
+import AccountOpening from '../../components/brokerageAccount/AccountOpening';
 import AccountCash from '../../components/brokerageAccount/AccountCash';
 import AccountPositions from '../../components/brokerageAccount/AccountPositions';
 import AccountTransactions from '../../components/brokerageAccount/AccountTransactions';
@@ -22,6 +23,7 @@ import {
 const LEDGER_TABS = [
   { key: 'positions', label: '持仓' },
   { key: 'cash', label: '现金' },
+  { key: 'opening', label: '期初' },
   { key: 'transactions', label: '流水' },
 ];
 
@@ -110,6 +112,7 @@ export default function BrokerageAccountDetail() {
       <Tabs label="账户账本" items={LEDGER_TABS} value={tab} onChange={setTab} />
       {tab === 'transactions' && <AccountTransactions key={id} account={account} />}
       {tab === 'positions' && <AccountPositions accountId={id} />}
+      {tab === 'opening' && <AccountOpening key={id} account={account} />}
       {tab === 'cash' && <AccountCash key={id} account={account} />}
       {dialog && (
         <AccountScopeDialog
