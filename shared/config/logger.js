@@ -34,6 +34,18 @@ const logFormat = format.combine(
   })))
 );
 
+// 控制台输出与文件输出共用同一套脱敏规则（#166）：
+// 控制台 transport 的 format 会重新渲染 info[MESSAGE]（simple()），不会沿用上面 printf 的已脱敏结果，
+// 因此必须在渲染前对 info 本身脱敏。三处控制台输出（主 transport、exceptionHandlers、rejectionHandlers）都走它。
+const redactInfo = format((info) => {
+  const clean = sanitizeLogValue({ ...info });
+  for (const key of Object.keys(clean)) info[key] = clean[key];
+  return info;
+});
+
+const consoleFormat = format.combine(redactInfo(), format.simple());
+const colorConsoleFormat = format.combine(redactInfo(), format.colorize(), format.simple());
+
 // ---------------------------------------------------------------------
 // 3. 创建 Logger 实例
 // ---------------------------------------------------------------------
@@ -44,10 +56,7 @@ const logger = createLogger({
     // 3.1 控制台输出：适合开发环境
     new transports.Console({
       handleExceptions: true,
-      format: format.combine(
-        format.colorize(),
-        format.simple()
-      )
+      format: colorConsoleFormat
     }),
 
     // 3.2 文件输出：按日期切割
@@ -64,7 +73,7 @@ const logger = createLogger({
 
   // 捕获未处理的 Promise 异常
   exceptionHandlers: [
-    new transports.Console({ format: format.simple() }),
+    new transports.Console({ format: consoleFormat }),
     new DailyRotateFile({
       dirname: LOG_DIR,
       filename: 'exceptions-%DATE%.log',
@@ -76,7 +85,7 @@ const logger = createLogger({
 
   // 捕获未处理的异常
   rejectionHandlers: [
-    new transports.Console({ format: format.simple() }),
+    new transports.Console({ format: consoleFormat }),
     new DailyRotateFile({
       dirname: LOG_DIR,
       filename: 'rejections-%DATE%.log',
