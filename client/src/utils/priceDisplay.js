@@ -1,8 +1,8 @@
 // 价格展示口径统一（TASK-043 独立审查 N-6）
 // 目的：Today 与 AssetDetail 曾各持一份 CURRENCY_META / fmtPrice / daysSince / gapLabel，
 // 口径漂移风险高（例如缺口阈值只改一处）。此处为唯一实现。
-import { ASSET_CLASSES } from '../constants/enums';
-import { colors } from '../constants/design-tokens';
+import { ASSET_CLASSES } from '../constants/enums.js';
+import { colors } from '../constants/design-tokens.js';
 
 // 新建标的在这么多天内还没有价格时显示「尚未同步」而不是缺价。
 // 价格是否过期由服务端按交易日历判断（`priceStale` / `stale`），这里不设过期阈值。
@@ -37,6 +37,25 @@ export function fmtPrice(value, currency) {
   if (value == null || Number.isNaN(Number(value))) return '—';
   const meta = currencyMeta(currency);
   return `${meta.symbol}${Number(value).toFixed(meta.digits)}`;
+}
+
+// 最多保留的单价小数位：覆盖行情源实际精度，同时避免浮点尾差（0.1+0.2）刷出长串
+const EXACT_PRICE_MAX_DIGITS = 8;
+
+/**
+ * 估值依据的「采用价格」（#221）：保留同次估值响应传回的有效小数位，至少按币种惯用位数（USD 12.30、CNY 1.500），
+ * 至多 8 位，去掉多余的尾随 0。普通报价读起来不变，12.3456 不再被四舍五入成 12.35；缺价仍为「—」。
+ * 只用于展示单价，不参与任何计算；金额仍用各自现有的显示精度。
+ */
+export function fmtPriceExact(value, currency) {
+  if (value == null || Number.isNaN(Number(value))) return '—';
+  const meta = currencyMeta(currency);
+  let text = Number(value).toFixed(EXACT_PRICE_MAX_DIGITS);
+  const dot = text.indexOf('.');
+  let end = text.length;
+  while (end - dot - 1 > meta.digits && text[end - 1] === '0') end -= 1;
+  text = text.slice(0, end);
+  return `${meta.symbol}${text}`;
 }
 
 /** 距今整天数。未来时间戳（时区误差）归为 0，不产生负数。 */

@@ -28,3 +28,27 @@ test('再平衡的价格警告代码转成中文，其他代码原样保留', ()
   assert.equal(rebalanceWarningText('UNKNOWN_PRICE_AGE:XIC.TO'), 'XIC.TO 无法判断价格新旧');
   assert.equal(rebalanceWarningText('MISSING_PRICE:XIC.TO'), 'MISSING_PRICE:XIC.TO');
 });
+
+// #221：估值依据「采用价格」保留同次响应的有效小数位；12.3456 × 1,000 = 12,345.60 可由页面单价复算
+import { fmtPrice, fmtPriceExact } from '../src/utils/priceDisplay.js';
+import { formatMoney } from '../src/utils/ledgerDisplay.js';
+
+test('fmtPriceExact：完整单价精度，复算与同次响应的原币市值一致', () => {
+  const response = { price: 12.3456, quantity: 1000, marketValue: 12345.6, currency: 'USD' };
+  assert.equal(fmtPrice(response.price, 'USD'), '$12.35', '持仓表口径不变（现行 2 位）');
+  const shown = fmtPriceExact(response.price, 'USD');
+  assert.equal(shown, '$12.3456');
+  const recomputed = Number(shown.replace('$', '')) * response.quantity;
+  assert.equal(formatMoney(recomputed), '12,345.60');
+  assert.equal(formatMoney(recomputed), formatMoney(response.marketValue));
+});
+
+test('fmtPriceExact：普通报价按币种位数可读，缺价仍为「—」，其他币种位数不同', () => {
+  assert.equal(fmtPriceExact(12.3, 'USD'), '$12.30');
+  assert.equal(fmtPriceExact(100, 'CAD'), 'C$100.00');
+  assert.equal(fmtPriceExact(1.5, 'CNY'), '¥1.500');
+  assert.equal(fmtPriceExact(1.23456, 'CNY'), '¥1.23456');
+  assert.equal(fmtPriceExact(0.1 + 0.2, 'USD'), '$0.30');
+  assert.equal(fmtPriceExact(0.00000123, 'HKD'), 'HK$0.00000123');
+  for (const missing of [null, undefined, Number.NaN, 'abc']) assert.equal(fmtPriceExact(missing, 'USD'), '—');
+});
