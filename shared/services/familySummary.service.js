@@ -23,7 +23,7 @@ const { displayName } = require('./brokerageAccount.service');
 const fxRateService = require('./fxRate.service');
 const marketData = require('./marketData.service');
 const { aggregateAccounts } = require('./transaction/accountAggregate');
-const { readAccountLedgers, summarizeCash, symbolsOf } = require('./transaction/accountLedger');
+const { readAccountLedgers, requireAccount, summarizeCash, symbolsOf } = require('./transaction/accountLedger');
 const { visibleQuery } = require('./transaction/visibility');
 const { stalePricesOf } = require('./transaction/positionCalculator');
 
@@ -71,7 +71,7 @@ function buildFamilySummary({ accounts = [], portfolios = [], rates = {} }) {
   const buckets = {}; // 各币种：{ amount, cnyValue, rate }
   const missing = []; // 未计入总额的（账户, 币种）
   let totalCny = null;
-  const contributionOf = fields => ({ ...fields, marketValueByCurrency: {}, cnyValue: 0 });
+  const contributionOf = fields => ({ ...fields, marketValueByCurrency: {}, cnyValue: 0, accounts: [] });
   const contributions = new Map(portfolios.map(item => [String(item.portfolioId), contributionOf(item)]));
   const listed = key => {
     if (!contributions.has(key)) {
@@ -83,9 +83,13 @@ function buildFamilySummary({ accounts = [], portfolios = [], rates = {} }) {
   for (const { accountId, portfolioId, buckets: accountBuckets } of accounts) {
     const contribution = listed(contributions.has(String(portfolioId)) ? String(portfolioId) : 'unassigned');
     const byCurrency = contribution.marketValueByCurrency;
+    // 逐户读数：每户一项，各币种折算后合计未舍入的可估值部分；任一币种缺价/缺汇率即「估值不完整」
+    const reading = { accountId, valuedCny: 0, incomplete: false };
+    contribution.accounts.push(reading);
     for (const [currency, amount] of Object.entries(accountBuckets || {})) {
       const rate = currency === 'CNY' ? 1 : rates[currency] ?? null;
       if (amount === null || rate === null) {
+        reading.incomplete = true;
         contribution.cnyValue = null;
         missing.push({
           accountId, portfolioId: contribution.portfolioId, currency,
@@ -93,6 +97,7 @@ function buildFamilySummary({ accounts = [], portfolios = [], rates = {} }) {
         });
       } else {
         totalCny = (totalCny ?? 0) + amount * rate;
+        reading.valuedCny += amount * rate;
         if (contribution.cnyValue !== null) contribution.cnyValue += amount * rate;
       }
       byCurrency[currency] = amount === null || byCurrency[currency] === null ? null : (byCurrency[currency] || 0) + amount;
@@ -107,8 +112,13 @@ function buildFamilySummary({ accounts = [], portfolios = [], rates = {} }) {
     buckets: Object.fromEntries(Object.entries(buckets).map(([currency, { amount, rate }]) =>
       [currency, { amount: money(amount), cnyValue: money(amount === null || rate === null ? null : amount * rate), rate }])),
     fxRates: rates,
-    portfolioContributions: [...contributions.values()].map(({ cnyValue, marketValueByCurrency, ...fields }) => ({
+    portfolioContributions: [...contributions.values()].map(({ cnyValue, marketValueByCurrency, accounts: readings, ...fields }) => ({
       ...fields,
+      accountCount: readings.length,
+      // 账户行各自舍入到两位；incomplete 的账户 cnyValue 为 null（界面显示「—（估值不完整）」），可估值部分在 valuedCnyValue
+      accounts: readings.map(({ accountId, valuedCny, incomplete }) => ({
+        accountId, cnyValue: incomplete ? null : money(valuedCny), valuedCnyValue: money(valuedCny), incomplete
+      })),
       marketValueByCurrency: Object.fromEntries(Object.entries(marketValueByCurrency).map(([currency, amount]) => [currency, money(amount)])),
       cnyValue: money(cnyValue),
       ratio: cnyValue === null || totalCny <= 0 ? null : money(cnyValue / totalCny * 100)
@@ -142,6 +152,38 @@ async function valueAccounts(accounts, now = new Date()) {
       }))
     };
   });
+}
+
+/**
+ * 单个券商账户的最新人民币市值（账户详情摘要用）。与家庭总览同一取价（截至 now）、同一取汇率（getLatestRateQuotes），
+ * 口径只有 buildFamilySummary 这一份：把该账户当作唯一账户汇总，因此与家庭总览的账户行在同一输入下金额一致。
+ * 估值不完整（缺价/缺汇率/现金缺金额）时 cnyValue 为 null，可估值部分在 valuedCnyValue，原币明细照常返回。
+ * @returns {{accountId, asOf, cnyValue, valuedCnyValue, incomplete, byCurrency, missing, fxRateQuotes}}
+ */
+async function getAccountValuation(accountId, { now = new Date() } = {}) {
+  const account = await requireAccount(accountId);
+  const [[reading], quotes] = await Promise.all([valueAccounts([account], now), fxRateService.getLatestRateQuotes(now)]);
+  const rates = Object.fromEntries(Object.entries(quotes).map(([currency, quote]) => [currency, quote.rateToCny]));
+  const summary = buildFamilySummary({ accounts: [reading], rates });
+  const row = summary.portfolioContributions[0]?.accounts[0] ?? { cnyValue: 0, valuedCnyValue: 0, incomplete: false };
+  const used = Object.keys(reading.buckets);
+  return {
+    accountId: String(account._id),
+    asOf: now,
+    cnyValue: row.cnyValue,
+    valuedCnyValue: row.valuedCnyValue,
+    incomplete: row.incomplete,
+    // 各币种原币金额、折算汇率与折算值；缺项币种 amount 或 cnyValue 为 null
+    byCurrency: used.map(currency => ({ currency, ...summary.buckets[currency],
+      rateDate: quotes[currency]?.date ?? null, rateSource: quotes[currency]?.source ?? null })),
+    missing: summary.missing.map(item => ({
+      currency: item.currency,
+      code: item.code,
+      symbols: reading.unvalued.filter(({ currency }) => currency === item.currency).map(({ symbol, reason }) => ({ symbol, reason })),
+      cashMissing: reading.cash.some(cash => cash.currency === item.currency && cash.balance === null)
+    })),
+    fxRateQuotes: Object.fromEntries(used.filter(currency => quotes[currency]).map(currency => [currency, quotes[currency]]))
+  };
 }
 
 /**
@@ -179,6 +221,13 @@ async function computeFamilySummary({ now = new Date() } = {}) {
   return {
     asOf: now,
     ...summary,
+    portfolioContributions: summary.portfolioContributions.map(group => ({
+      ...group,
+      accounts: group.accounts.map(row => {
+        const account = accountById.get(row.accountId);
+        return { ...row, broker: account?.broker ?? null, accountName: account ? displayName(account) : null };
+      })
+    })),
     // 各币种实际采用的汇率、实际报价日期与来源（与交易日历同一笔），供验收核对；人民币恒为 1 不列出
     fxRateQuotes,
     // 缺项附账户名，以及导致 VALUE_MISSING 的标的与原因、是否缺现金金额
@@ -213,4 +262,4 @@ async function computeFamilySummary({ now = new Date() } = {}) {
   };
 }
 
-module.exports = { computeFamilySummary, valueAccounts, buildFamilySummary, buildCurrencyBuckets, valueLedger };
+module.exports = { computeFamilySummary, getAccountValuation, valueAccounts, buildFamilySummary, buildCurrencyBuckets, valueLedger };

@@ -1,20 +1,21 @@
 // src/components/layout/Sidebar.jsx
 // 3.0 原型（docs/prototypes/3.0/portomind-prototype.html）侧栏：
 //   - 宽 216px、灰底 #E4E4E4；Logo 为品牌横版标志（BrandLogo，#153）
-//   - 顶层 4 项：Dashboard / 家庭投资（可展开子项：家庭总览、组合列表、全部交易、券商账户）/ 行情数据 / 运维中心
+//   - 顶层 4 项：Dashboard / 家庭投资（可展开子项：家庭总览、组合列表、券商账户、全部交易）/ 行情数据 / 运维中心
 //   - 图标统一品牌蓝；激活项用中灰底 + 主文字色
 //   - 底部只留分隔线与版本注记，不含任何账户入口（账户/登出唯一入口在顶栏头像下拉，TASK-058 U2）
 // 信息架构沿革：TASK-044 交易收拢为组合子资源；TASK-050 移除「家庭视图」；
 //   TASK-058 U2「提醒规则」移入顶栏头像下拉；TASK-067 `/logs` 改名「运维中心」；
 //   TASK-122 首页改名 Dashboard，「组合管理」改为「家庭投资」并默认打开家庭总览。
 import { useState } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import {
   LayoutGrid, Layers, LineChart, FileText, ChevronRight
 } from 'lucide-react';
 import { ROUTE_PATTERNS, ROUTES } from '../../constants/routes';
 import { colors, layout, fontStack, radii } from '../../constants/design-tokens';
 import { BrandLogo } from '../BrandLogo';
+import { parentClick } from '../../utils/sidebarNav';
 
 // 「组合列表」族：组合增删改查与详情 Tab 都算它的落点。
 // `/portfolios/transactions`（「全部交易」）第二段是字面量 `transactions`，
@@ -35,11 +36,13 @@ const navItems = [
     to: ROUTES.FAMILY_OVERVIEW,
     icon: Layers,
     label: '家庭投资',
+    // #179：点击父项 = 展开并进入家庭总览；再次点击只收起、保留当前页面
+    toggleOnClick: true,
     children: [
       { to: ROUTES.FAMILY_OVERVIEW, label: '家庭总览', active: (p) => p === ROUTES.FAMILY_OVERVIEW },
       { to: ROUTES.PORTFOLIO_LIST, label: '组合列表', active: isPortfolioListPath },
-      { to: ROUTES.PORTFOLIO_TX_ALL, label: '全部交易', active: (p) => p === ROUTES.PORTFOLIO_TX_ALL },
       { to: ROUTES.BROKERAGE_ACCOUNT_LIST, label: '券商账户', active: (p) => p.startsWith(ROUTES.BROKERAGE_ACCOUNT_LIST) },
+      { to: ROUTES.PORTFOLIO_TX_ALL, label: '全部交易', active: (p) => p === ROUTES.PORTFOLIO_TX_ALL },
     ],
   },
   // 行情数据频道：今日行情 + 标的列表 / 标的详情
@@ -72,6 +75,7 @@ const itemStyle = (isActive) => ({
 
 export default function Sidebar() {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   // OQ4 / AC11：子项默认收起，由 chevron 切换；展开态按父项（label）各自记录，互不影响，
   // **不持久化**（仅组件内 useState，不写 localStorage/sessionStorage），刷新即回到收起态。
   // 注：3.0 原型在组合频道内自动展开子项，与 AC11 冲突，此处保留 AC11。
@@ -95,7 +99,7 @@ export default function Sidebar() {
       </div>
 
       <nav aria-label="主导航" className="flex-1 flex flex-col" style={{ padding: '0 13px', gap: 5 }}>
-        {navItems.map(({ to, icon: Icon, label, active, children }) => {
+        {navItems.map(({ to, icon: Icon, label, active, children, toggleOnClick }) => {
           const childActive = Boolean(children?.some(child => child.active(pathname)));
           const isActive = childActive || Boolean(active?.(pathname));
           const icon = <Icon size={18} color={colors.brand} strokeWidth={isActive ? 2.2 : 1.8} style={{ flex: '0 0 18px' }} />;
@@ -114,13 +118,29 @@ export default function Sidebar() {
           return (
             <div key={label} className="flex flex-col" style={{ gap: 4 }}>
               <div className="flex items-center" style={{ ...itemStyle(isActive), padding: 0 }}>
-                <Link
-                  to={to}
-                  style={{ ...itemStyle(isActive), backgroundColor: 'transparent', flex: 1, minWidth: 0 }}
-                >
-                  {icon}
-                  <span>{label}</span>
-                </Link>
+                {toggleOnClick ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const action = parentClick(expanded);
+                      setExpandedItems(prev => ({ ...prev, [label]: action.expanded }));
+                      if (action.navigate) navigate(to);
+                    }}
+                    aria-expanded={expanded}
+                    style={{ ...itemStyle(isActive), backgroundColor: 'transparent', flex: 1, minWidth: 0, border: 'none', cursor: 'pointer', textAlign: 'left' }}
+                  >
+                    {icon}
+                    <span>{label}</span>
+                  </button>
+                ) : (
+                  <Link
+                    to={to}
+                    style={{ ...itemStyle(isActive), backgroundColor: 'transparent', flex: 1, minWidth: 0 }}
+                  >
+                    {icon}
+                    <span>{label}</span>
+                  </Link>
+                )}
                 <button
                   type="button"
                   onClick={() => toggleItem(label)}
