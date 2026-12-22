@@ -8,6 +8,7 @@ const requestLogger = require('./middleware/requestLogger');
 const errorHandler = require('./middleware/errorHandler');
 const { success, failure } = require('./utils/apiResponse');
 const { requireAuth } = require('./middleware/auth');
+const requireStringQuery = require('./middleware/requireStringQuery');
 
 const authRoutes = require('./routes/auth.routes');
 const userRoutes = require('./routes/user.routes');
@@ -130,6 +131,8 @@ app.use('/api/users', userRoutes);
 
 // ★ 全站准入闸门（TASK-058）：其后的全部业务路由都必须先通过认证
 app.use('/api', requireAuth);
+// #167：查询参数只接受字符串（拒绝对象与数组），统一在协议层处理
+app.use('/api', requireStringQuery);
 
 app.use('/api/transactions', transactionRoutes);
 app.use('/api/portfolios', portfolioRoutes);
