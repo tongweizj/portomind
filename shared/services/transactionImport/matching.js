@@ -156,6 +156,9 @@ async function skipCommittedRefs(rows, { accountId }) {
     if (!tx) continue;
     setSkip(row, tx, `本账户已入账本报表第 ${row.rowNumber} 行`);
     row.claimedId = String(tx._id);
+    // 行身份（rawHash#序号）须在行入账前后保持不变：已入账行沿用账本里记录的 rawHash，
+    // 否则文件内内容相同的后续行序号会前移，继承它的确认范围而被静默写入
+    if (tx.source?.rawHash) row.rawHash = tx.source.rawHash;
   }
   return committed.map(ledgerKeyOf);
 }
