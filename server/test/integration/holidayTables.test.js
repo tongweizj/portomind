@@ -1,5 +1,5 @@
 // #151：A 股 / 港股节假日表。期望值来自官方发布，不从实现推导：
-//   A 股 2026：上证公告〔2025〕45号；A 股 2027：国办发明电〔2026〕10号（上交所公告尚未发布）
+//   A 股 2026：上证公告〔2025〕45号；A 股 2027：国办发明电〔2026〕10号，并与上海期货交易所〔2026〕302号公告核对一致
 //   港股 2026 / 2027：香港政府公众假期数据 https://www.1823.gov.hk/common/ical/en.json
 
 process.env.LOG_DIR = require('node:path').join(require('node:os').tmpdir(), 'portomind-holiday-tables-logs');
@@ -36,11 +36,12 @@ for (const [name, expected] of Object.entries(EXPECTED)) {
   });
 }
 
-test('有官方发布的年份视为已复核；上交所公告发布前 A 股 2027 仍待核对', () => {
+test('有官方发布的年份视为已复核；未维护的年份仍待核对', () => {
   const status = (market, date) => resolveMarketDay(market, date);
-  for (const [market, date] of [['CN-SH', '2026-02-23'], ['CN-SZ', '2026-02-23'], ['HK', '2026-04-07'], ['HK', '2027-02-08']]) {
+  for (const [market, date] of [['CN-SH', '2026-02-23'], ['CN-SZ', '2026-02-23'], ['HK', '2026-04-07'], ['HK', '2027-02-08'], ['CN-SH', '2027-02-08'], ['CN-SZ', '2027-10-01']]) {
     assert.equal(status(market, date).kind, 'CONFIRMED', `${market} ${date}`);
     assert.equal(status(market, date).status, 'CLOSED', `${market} ${date}`);
   }
-  assert.equal(status('CN-SH', '2027-02-08').kind, 'PENDING');
+  assert.equal(status('CN-SH', '2028-02-08').kind, 'PENDING');
+  assert.equal(status('CN-SH', '2028-02-08').reason, 'NO_COVERAGE');
 });
