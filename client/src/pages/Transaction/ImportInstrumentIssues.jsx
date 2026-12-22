@@ -7,7 +7,8 @@ import { useState } from 'react';
 import { Search } from 'lucide-react';
 import { MARKET_LABELS } from '../../constants/enums';
 import { useAssetSearch } from '../../hooks/useAssets';
-import { Input, Select } from '../../components/ui';
+import { Button, Input, Select } from '../../components/ui';
+import { EVIDENCE_SOURCE_LABELS } from '../../utils/importSession';
 
 function describeAsset(asset) {
   if (!asset) return '';
@@ -67,7 +68,44 @@ function AssetSearch({ onPick, disabled }) {
   );
 }
 
-function MatchGroup({ group, resolved, selected, applied, selectedAsset, onSelect, disabled }) {
+// #195：把本批选择保存为已核实映射——依据（来源 + 凭据说明）必填，保存后同券商同格式的后续批次自动复用
+function SaveMappingForm({ group, assetSymbol, onSave, saved, disabled }) {
+  const [source, setSource] = useState('statement');
+  const [reference, setReference] = useState('');
+  const [note, setNote] = useState('');
+  const [state, setState] = useState({ busy: false, error: null });
+  const submit = async () => {
+    setState({ busy: true, error: null });
+    try { await onSave(group, { assetSymbol, source, reference, note }); setState({ busy: false, error: null }); }
+    catch (err) { setState({ busy: false, error: err.message || '保存失败' }); }
+  };
+  return (
+    <details className="w-full text-sm" open={Boolean(saved)}>
+      <summary className="cursor-pointer text-blue-700">保存为已核实映射（后续同券商同格式报表复用）</summary>
+      <div className="mt-2 space-y-2 rounded border p-3">
+        <p className="text-xs text-gray-600">
+          {group.rawSymbol}{group.currency ? `（${group.currency}）` : ''} → {assetSymbol}。请核对资产币种、市场与证券身份，并写明依据。
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select size="sm" value={source} disabled={disabled || state.busy} aria-label={`${group.rawSymbol} 依据来源`} onChange={e => setSource(e.target.value)}>
+            {Object.entries(EVIDENCE_SOURCE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </Select>
+          <Input size="sm" value={reference} disabled={disabled || state.busy} placeholder="凭据说明（如 2021-11 月结单第 3 页）" aria-label={`${group.rawSymbol} 依据凭据`}
+            className="w-72 max-w-full" onChange={e => setReference(e.target.value)} />
+          <Input size="sm" value={note} disabled={disabled || state.busy} placeholder="备注（可选）" aria-label={`${group.rawSymbol} 依据备注`}
+            className="w-48 max-w-full" onChange={e => setNote(e.target.value)} />
+          <Button size="sm" variant="primary" disabled={disabled || state.busy || !reference.trim()} onClick={submit}>
+            {state.busy ? '保存中…' : '保存映射'}
+          </Button>
+        </div>
+        {state.error && <div className="text-xs text-red-700" role="alert">{state.error}</div>}
+        {saved && <div className="text-xs text-emerald-700">已保存为已核实映射：{saved}</div>}
+      </div>
+    </details>
+  );
+}
+
+function MatchGroup({ group, resolved, selected, applied, selectedAsset, onSelect, onSaveMapping, savedMapping, disabled }) {
   const options = [...group.candidates];
   if (selectedAsset && !options.some(item => item.symbol === selectedAsset.symbol)) options.push(selectedAsset);
   const pending = (selected || '') !== (applied || '');
@@ -92,6 +130,9 @@ function MatchGroup({ group, resolved, selected, applied, selectedAsset, onSelec
         </Select>
         <AssetSearch disabled={disabled} onPick={asset => onSelect(group.key, asset)} />
       </div>
+      {selected && onSaveMapping && (
+        <SaveMappingForm key={`${group.key}-${selected}`} group={group} assetSymbol={selected} onSave={onSaveMapping} saved={savedMapping?.assetSymbol === selected ? savedMapping.text : null} disabled={disabled} />
+      )}
     </li>
   );
 }
@@ -105,7 +146,7 @@ function MatchGroup({ group, resolved, selected, applied, selectedAsset, onSelec
  * matchedGroups：此前出现过、已按本批选择匹配成功（不在当前 issues 中）的组，保留以便核对或改选。
  */
 export default function ImportInstrumentIssues({
-  issues, matchedGroups = [], symbolMap, appliedSymbolMap, selectedAssets, savedInstruments = {}, onSelect, renderMissingAction, disabled,
+  issues, matchedGroups = [], symbolMap, appliedSymbolMap, selectedAssets, savedInstruments = {}, onSelect, onSaveMapping, savedMappings = {}, renderMissingAction, disabled,
 }) {
   const missing = issues.filter(group => group.kind === 'missing');
   const matching = [
@@ -147,7 +188,8 @@ export default function ImportInstrumentIssues({
             {matching.map(({ group, resolved }) => (
               <MatchGroup key={group.key} group={group} resolved={resolved} disabled={disabled}
                 selected={symbolMap[group.key]} applied={appliedSymbolMap[group.key]}
-                selectedAsset={selectedAssets[group.key]} onSelect={onSelect} />
+                selectedAsset={selectedAssets[group.key]} onSelect={onSelect}
+                onSaveMapping={onSaveMapping} savedMapping={savedMappings[group.key]} />
             ))}
           </ul>
         </section>

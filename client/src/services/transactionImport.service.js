@@ -88,3 +88,10 @@ export const discardStagedTransfer = async (id) =>
 // TASK-103：按券商账户、币种核对已结算现金（期初 / 期末余额随请求提交，服务端不落库）
 export const reconcileSourceAccountCash = async (id, { from, to, balances }) =>
   (await api.post(`/source-accounts/${id}/cash-reconciliation`, { from, to, balances })).data;
+
+// #195：已核实的标的映射（服务端 #184），按账户所属券商 + 报表格式存储，同券商同格式后续批次自动复用
+const mappingBase = accountId => `/source-accounts/${accountId}/import/symbol-mappings`;
+export const listSymbolMappings = async (accountId, format) =>
+  (await api.get(mappingBase(accountId), { params: format ? { format } : {} })).data;
+export const saveSymbolMapping = async (accountId, payload) => (await api.put(mappingBase(accountId), payload)).data;
+export const removeSymbolMapping = async (accountId, mappingId) => (await api.delete(`${mappingBase(accountId)}/${mappingId}`)).data;
