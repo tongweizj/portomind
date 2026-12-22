@@ -17,7 +17,7 @@ const { marketDate, todayString } = require('../utils/marketTime');
 const STALE_AFTER_TRADING_DAYS = 2;
 const DAY_MS = 86_400_000;
 
-async function getLatestPriceRecords(symbols) {
+async function getLatestPriceRecords(symbols, now = new Date()) {
   if (symbols.length === 0) return {};
   const normalizedSymbols = symbols.map(normalizeSymbol);
   const lookupSymbols = [...new Set([...symbols, ...normalizedSymbols])];
@@ -41,7 +41,8 @@ async function getLatestPriceRecords(symbols) {
     try {
       // 找到按 date 排序的第一条文档
       const doc = await Price
-        .findOne({ symbol: toStorageSymbol(symbol, market) })
+        // 只取截至查询时点的报价：晚于 now 的记录（含当日稍后入库的收盘价）不参与
+        .findOne({ symbol: toStorageSymbol(symbol, market), timestamp: { $lte: now } })
         .sort({ timestamp: -1 })
         .lean();
 
@@ -67,8 +68,8 @@ async function getLatestPriceRecords(symbols) {
   return result;
 }
 
-async function getLatestPrices(symbols) {
-  const records = await getLatestPriceRecords(symbols);
+async function getLatestPrices(symbols, { now = new Date() } = {}) {
+  const records = await getLatestPriceRecords(symbols, now);
   return Object.fromEntries(Object.entries(records).map(([symbol, record]) => [symbol, record?.price ?? null]));
 }
 
@@ -85,6 +86,33 @@ function priceIsStale(timestamp, market, now) {
     day = new Date(day.getTime() - DAY_MS);
   }
   return false;
+}
+
+// 报价取自哪一天（相对挂牌市场的查询日）：
+//   current              报价日 = 挂牌市场当地的查询日（含晚于开市日的补录日期）
+//   previous-trading-day 报价日 = 查询日之前最近一个交易日（美元标的当天缺价的第一层回退）
+//   earlier              更早的一笔可用报价（第二层回退）
+// 全部在「截至查询时点最近一笔可用报价」之上判定，实际报价日期始终随结果保留。
+const PRICE_BASIS = Object.freeze({ CURRENT: 'current', PREVIOUS_TRADING_DAY: 'previous-trading-day', EARLIER: 'earlier' });
+
+function previousTradingDate(market, now) {
+  const calendar = MARKETS[normalizeMarket(market)];
+  if (!calendar) return null;
+  let day = new Date(`${marketDate(now, calendar.timezone)}T12:00:00Z`);
+  for (let step = 0; step < 15; step += 1) {
+    // 以 UTC 中午移动日历标签，避免夏令时造成重复或跳过一天。
+    day = new Date(day.getTime() - DAY_MS);
+    if (isMarketOpenToday(market, day)) return day.toISOString().slice(0, 10);
+  }
+  return null;
+}
+
+function priceBasisOf(timestamp, market, now) {
+  const calendar = MARKETS[normalizeMarket(market)];
+  if (!calendar || !timestamp) return null;
+  const priceDay = todayString(timestamp);
+  if (priceDay >= marketDate(now, calendar.timezone)) return PRICE_BASIS.CURRENT;
+  return priceDay === previousTradingDate(market, now) ? PRICE_BASIS.PREVIOUS_TRADING_DAY : PRICE_BASIS.EARLIER;
 }
 
 async function loadKnownMarketRecords(symbols, markets, now, { throwOnError = false } = {}) {
@@ -115,7 +143,7 @@ async function loadKnownMarketRecords(symbols, markets, now, { throwOnError = fa
 async function getLatestPriceDetails(symbols, { now = new Date(), markets, throwOnError } = {}) {
   const records = markets
     ? await loadKnownMarketRecords(symbols, markets, now, { throwOnError })
-    : await getLatestPriceRecords(symbols);
+    : await getLatestPriceRecords(symbols, now);
   return Object.fromEntries(Object.entries(records).map(([symbol, record]) => {
     if (!record) return [symbol, null];
     const timestamp = record.timestamp instanceof Date && Number.isFinite(record.timestamp.getTime())
@@ -125,9 +153,10 @@ async function getLatestPriceDetails(symbols, { now = new Date(), markets, throw
       price: record.price,
       timestamp,
       stale: priceIsStale(timestamp, record.market, now),
+      basis: priceBasisOf(timestamp, record.market, now),
       ...(record.source && { source: record.source })
     }];
   }));
 }
 
-module.exports = { getLatestPrices, getLatestPriceDetails, STALE_AFTER_TRADING_DAYS };
+module.exports = { getLatestPrices, getLatestPriceDetails, STALE_AFTER_TRADING_DAYS, PRICE_BASIS };

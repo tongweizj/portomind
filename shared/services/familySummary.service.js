@@ -117,17 +117,22 @@ function buildFamilySummary({ accounts = [], portfolios = [], rates = {} }) {
   };
 }
 
-/** 各券商账户的资产分桶，每户一项，unvalued 为无法估值的标的及原因；一次读流水、一次取价。 */
-async function valueAccounts(accounts) {
+/**
+ * 各券商账户的资产分桶，每户一项，unvalued 为无法估值的标的及原因；一次读流水、一次取价（截至 now）。
+ * incomplete：该户有无法估值的标的或现金缺金额；分桶按币种独立，缺价只让对应币种的桶为 null，
+ * 其余币种的可估值部分照常保留（逐户概要与账户详情据此显示「估值不完整」并保留可估值金额）。
+ */
+async function valueAccounts(accounts, now = new Date()) {
   const ledgers = await readAccountLedgers(accounts.map(account => account._id));
   const symbols = symbolsOf([...ledgers.values()].flat());
-  const latestPrices = symbols.length ? await marketData.getLatestPriceDetails(symbols) : {};
+  const latestPrices = symbols.length ? await marketData.getLatestPriceDetails(symbols, { now }) : {};
   return accounts.map(account => {
     const accountId = String(account._id);
     const { positions, issues, cash, buckets } = valueLedger(accountId, ledgers.get(accountId), latestPrices);
     const broken = new Set(issues.map(issue => issue.symbol));
     return {
       accountId,
+      incomplete: Object.values(buckets).some(amount => amount === null),
       portfolioId: account.portfolioId ? String(account.portfolioId) : null,
       buckets,
       cash,
@@ -154,7 +159,7 @@ async function computeFamilySummary({ now = new Date() } = {}) {
   const occupied = new Set(accounts.map(item => String(item.portfolioId)));
 
   const [accountValues, fxRateQuotes, recentTransactions, recentRebalanceRecords] = await Promise.all([
-    valueAccounts(accounts),
+    valueAccounts(accounts, now),
     fxRateService.getLatestRateQuotes(now),
     Transaction.find(visibleQuery()).sort({ date: -1, _id: -1 }).limit(RECENT_LIMIT).lean(),
     RebalanceRecord.find().sort({ timestamp: -1, _id: -1 }).limit(RECENT_LIMIT).lean()
@@ -208,4 +213,4 @@ async function computeFamilySummary({ now = new Date() } = {}) {
   };
 }
 
-module.exports = { computeFamilySummary, buildFamilySummary, buildCurrencyBuckets, valueLedger };
+module.exports = { computeFamilySummary, valueAccounts, buildFamilySummary, buildCurrencyBuckets, valueLedger };

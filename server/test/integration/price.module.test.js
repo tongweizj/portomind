@@ -250,9 +250,9 @@ test('最近价详情使用交易日判断旧价，原入口仍返回数值或 n
   t.mock.method(Price, 'findOne', ({ symbol }) => ({ sort: () => ({ lean: async () => records.get(symbol) }) }));
 
   assert.deepEqual(await getLatestPriceDetails(symbols, { now: new Date('2026-11-18T20:00:00Z') }), {
-    'A.US': { price: 12, timestamp: old, stale: true },
-    'B.US': { price: 15, timestamp: atThreshold, stale: false },
-    'C.US': { price: 17, timestamp: null, stale: null },
+    'A.US': { price: 12, timestamp: old, stale: true, basis: 'earlier' },
+    'B.US': { price: 15, timestamp: atThreshold, stale: false, basis: 'earlier' },
+    'C.US': { price: 17, timestamp: null, stale: null, basis: null },
     'MISSING.US': null
   });
   assert.deepEqual(await getLatestPrices(symbols), { 'A.US': 12, 'B.US': 15, 'C.US': 17, 'MISSING.US': null });

@@ -13,6 +13,8 @@ import { formatQuantity } from '../../utils/ledgerDisplay';
 import { DataTable, TablePager } from '../DataTable';
 import KpiCards from './KpiCards';
 import PriceCell from '../PriceCell';
+import { AssetCell, PnlText } from '../holding/HoldingCells';
+import { describeHoldingPnl } from '../../utils/holdingDisplay';
 import StalePriceBanner from '../StalePriceBanner';
 import { usePortfolioOverview } from '../../hooks/usePortfolioMembers';
 import { Button, Card, Input, Select } from '../ui';
@@ -35,24 +37,8 @@ function formatNum(value, digits = 2) {
   return Number(value).toFixed(digits);
 }
 
-function signedPct(value) {
-  if (value == null || Number.isNaN(Number(value))) return '-';
-  const n = Number(value);
-  return `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
-}
-
 const POSITION_COLUMNS = [
-  {
-    key: 'asset', title: '资产',
-    render: pos => (
-      <>
-        <div style={{ fontWeight: 600, color: colors.textPrimary }}>{pos.symbol}</div>
-        <div style={{ fontSize: 11, color: colors.textMuted }}>
-          {[pos.market, pos.currency, pos.assetType].filter(Boolean).join(' · ')}
-        </div>
-      </>
-    ),
-  },
+  { key: 'asset', title: '资产', render: pos => <AssetCell position={pos} /> },
   { key: 'symbol', title: '代码', render: pos => <span style={{ color: colors.brand, fontWeight: 600 }}>{pos.symbol}</span> },
   { key: 'assetType', title: '类型', render: pos => <span style={{ color: typeColor(pos.assetType), fontWeight: 600 }}>{pos.assetType || '-'}</span> },
   { key: 'quantity', title: '数量', align: 'right', render: pos => formatQuantity(pos.quantity) },
@@ -62,7 +48,7 @@ const POSITION_COLUMNS = [
   { key: 'dayPnl', title: '日收益', align: 'right', render: () => <span style={{ color: colors.textMuted }}>-</span> },
   {
     key: 'pnlPct', title: '持有收益', align: 'right', sortKey: 'pnlPct',
-    render: pos => <b style={{ color: pos.pnlPct == null ? colors.textMuted : pos.pnlPct >= 0 ? colors.up : colors.down }}>{signedPct(pos.pnlPct)}</b>,
+    render: pos => { const { text, tone } = describeHoldingPnl({ amount: pos.unrealizedPnl, pct: pos.pnlPct }); return <PnlText text={text} tone={tone} bold />; },
   },
 ];
 
