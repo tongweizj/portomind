@@ -153,13 +153,14 @@ async function computeFamilySummary({ now = new Date() } = {}) {
   const accountById = new Map(accounts.map(item => [String(item._id), item]));
   const occupied = new Set(accounts.map(item => String(item.portfolioId)));
 
-  const [accountValues, rates, recentTransactions, recentRebalanceRecords] = await Promise.all([
+  const [accountValues, fxRateQuotes, recentTransactions, recentRebalanceRecords] = await Promise.all([
     valueAccounts(accounts),
-    fxRateService.getLatestRates(now),
+    fxRateService.getLatestRateQuotes(now),
     Transaction.find(visibleQuery()).sort({ date: -1, _id: -1 }).limit(RECENT_LIMIT).lean(),
     RebalanceRecord.find().sort({ timestamp: -1, _id: -1 }).limit(RECENT_LIMIT).lean()
   ]);
 
+  const rates = Object.fromEntries(Object.entries(fxRateQuotes).map(([currency, quote]) => [currency, quote.rateToCny]));
   const summary = buildFamilySummary({
     accounts: accountValues,
     // 归档组合仅在仍有成员账户时列出，使各项贡献与总额对得上
@@ -173,6 +174,8 @@ async function computeFamilySummary({ now = new Date() } = {}) {
   return {
     asOf: now,
     ...summary,
+    // 各币种实际采用的汇率、实际报价日期与来源（与交易日历同一笔），供验收核对；人民币恒为 1 不列出
+    fxRateQuotes,
     // 缺项附账户名，以及导致 VALUE_MISSING 的标的与原因、是否缺现金金额
     missing: summary.missing.map(item => ({
       ...item,

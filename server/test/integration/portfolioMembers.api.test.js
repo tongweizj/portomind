@@ -20,6 +20,7 @@ const RebalanceRecord = require('@portomind/shared/models/rebalanceRecord');
 const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const alertEngine = require('@portomind/shared/services/alertEngine.service');
 const fxRateService = require('@portomind/shared/services/fxRate.service');
+const { stubLatestRates, quotesOf } = require('../helpers/fxQuotes');
 const marketData = require('@portomind/shared/services/marketData.service');
 
 const A = '64b000000000000000000a01';
@@ -112,7 +113,7 @@ function freshWorld(t, { accounts = {}, transactions = [], prices = { 'VTI.US': 
   });
   t.mock.method(AlertEvent, 'aggregate', async () => []);
   t.mock.method(Price, 'find', () => chain(history));
-  t.mock.method(fxRateService, 'getLatestRates', async () => ({ USD: 7, CAD: 5 }));
+  stubLatestRates(t, { USD: 7, CAD: 5 });
   t.mock.method(marketData, 'getLatestPrices', async symbols =>
     Object.fromEntries(symbols.map(symbol => [symbol, prices[symbol] ?? null])));
   t.mock.method(marketData, 'getLatestPriceDetails', async symbols =>
@@ -476,7 +477,7 @@ test('缺汇率或整币种缺价时该币种给空值并说明原因，不显�
       tx(TWO, '2026-01-07', { ...XEQ, action: 'sell', quantity: 1, price: 20 })
     ])
   });
-  fxRateService.getLatestRates.mock.mockImplementation(async () => ({ CAD: 5 }));
+  fxRateService.getLatestRateQuotes.mock.mockImplementation(async () => quotesOf({ CAD: 5 }));
   const summary = await ok('GET', '/api/family/summary');
   assert.equal(summary.totalCny, null);
   assert.deepEqual(summary.buckets, {
