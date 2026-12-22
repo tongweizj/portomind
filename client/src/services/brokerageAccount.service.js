@@ -48,3 +48,10 @@ export const getAccountCash = async accountId => (await api.get(`/source-account
 
 // #180：账户最新人民币市值（与家庭总览同一取价、同一取汇率）
 export const getAccountValuation = async accountId => (await api.get(`/source-accounts/${accountId}/valuation`)).data;
+
+// #196：结单期初（服务端 #185）。没有期初时 GET 返回 data:null
+export const getAccountOpening = async accountId => (await api.get(`/source-accounts/${accountId}/opening`)).data;
+export const createAccountOpening = async (accountId, payload) => (await api.post(`/source-accounts/${accountId}/opening`, payload)).data;
+export const correctAccountOpening = async (accountId, payload) => (await api.put(`/source-accounts/${accountId}/opening`, payload)).data;
+export const reconcileAccountOpening = async (accountId, apply = false) =>
+  (await api.post(`/source-accounts/${accountId}/opening/reconcile`, { apply })).data;
