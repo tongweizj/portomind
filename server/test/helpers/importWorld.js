@@ -367,7 +367,40 @@ function installImportWorld(t, world = {}, hooks = {}) {
     ledgerLocks.splice(0, ledgerLocks.length, ...keep);
   });
 
-  return { portfolios, assets, transactions, sourceAccounts, importBatches, importSessions, transferLegs, ledgerLocks, ledgerMigrations, symbolMappings };
+  const unmockedCalls = guardUnmocked(t);
+
+  return { portfolios, assets, transactions, sourceAccounts, importBatches, importSessions, transferLegs, ledgerLocks, ledgerMigrations, symbolMappings, unmockedCalls };
+}
+
+// #205：世界涉及的模型里，会访问数据库的静态方法一旦没被接管（也没被用例自行 mock），
+// Mongoose 在无连接时会缓冲 10 秒才超时，错误还常被代码吞掉（#203）。这里兜底成立即抛错，
+// 并记录调用：被吞掉的错误也会让用例在 t.after 里失败，漏接管不再静默。
+const GUARDED_MODELS = {
+  Transaction, Asset, Price, Portfolio, SourceAccount, ImportBatch, ImportSession,
+  TransferLeg, BrokerSymbolMapping, LedgerLock, LedgerWriteBoundary, LedgerMigration
+};
+const DB_METHODS = [
+  'find', 'findOne', 'findById', 'findOneAndUpdate', 'findByIdAndUpdate', 'findOneAndDelete', 'findByIdAndDelete', 'findOneAndReplace',
+  'updateOne', 'updateMany', 'replaceOne', 'deleteOne', 'deleteMany', 'create', 'insertMany', 'bulkWrite',
+  'countDocuments', 'estimatedDocumentCount', 'aggregate', 'exists', 'distinct'
+];
+
+function guardUnmocked(t) {
+  const unmockedCalls = [];
+  for (const [modelName, Model] of Object.entries(GUARDED_MODELS)) {
+    for (const method of DB_METHODS) {
+      if (typeof Model[method] !== 'function' || Model[method].mock) continue;
+      t.mock.method(Model, method, () => {
+        const label = `${modelName}.${method}`;
+        unmockedCalls.push(label);
+        throw new Error(`importWorld: ${label} 未接管：请在 installImportWorld 补替身，或在用例里显式 mock`);
+      });
+    }
+  }
+  t.after(() => {
+    if (unmockedCalls.length) throw new Error(`importWorld: 用例触发了未接管的数据库方法（可能已被代码吞掉错误）：${[...new Set(unmockedCalls)].join(', ')}`);
+  });
+  return unmockedCalls;
 }
 
 module.exports = { installImportWorld, matches };
