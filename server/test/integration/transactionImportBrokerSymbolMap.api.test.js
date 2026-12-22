@@ -152,3 +152,24 @@ test('#184：同一代码有多个已核实候选，或映射资产币种与报�
   assert.match(conflict.reason, /SYNQ\.TO.*CAD.*USD|CAD[\s\S]*USD/);
   assert.equal(data.blocking, true);
 });
+
+test('#195：多个已核实候选与映射币种冲突的行进入「待匹配」组（key 同 symbolMapKey），候选含各映射资产，选定后可入账', async (t) => {
+  freshWorld(t, { symbolMappings: [
+    { _id: 'm1', broker: 'questrade', format: 'questrade', key: 'Z000001@USD', assetSymbol: 'SYNU.US', evidence: { source: 'statement', reference: 'A 月结单' } },
+    { _id: 'm2', broker: 'questrade', format: 'questrade', key: 'Z000001@USD', assetSymbol: 'SYNQ.TO', evidence: { source: 'manual', reference: 'B 人工' } },
+    { _id: 'm3', broker: 'questrade', format: 'questrade', key: 'Z000002@USD', assetSymbol: 'SYNQ.TO', evidence: { source: 'statement', reference: 'C 月结单' } }
+  ] });
+  const input = body(await questradeXlsx([internalBuy(), internalBuy({ Symbol: 'Z000002' })]));
+  const data = await preview(input);
+  const groups = Object.fromEntries(data.instrumentIssues.map(group => [group.key, group]));
+  assert.deepEqual(Object.keys(groups).sort(), ['Z000001@USD', 'Z000002@USD'], JSON.stringify(data.instrumentIssues));
+  assert.deepEqual([groups['Z000001@USD'].kind, groups['Z000001@USD'].code, groups['Z000001@USD'].rowNumbers], ['match', 'SYMBOL_AMBIGUOUS', [2]]);
+  assert.deepEqual(groups['Z000001@USD'].candidates.map(item => item.symbol).sort(), ['SYNQ.TO', 'SYNU.US']);
+  assert.deepEqual([groups['Z000002@USD'].kind, groups['Z000002@USD'].code], ['match', 'CURRENCY_MISMATCH']);
+  assert.match(groups['Z000002@USD'].reason, /已核实映射/);
+
+  // 在页面里选定 SYNU.US（显式 symbolMap 优先于映射）后，两行都可入账
+  const resolved = await preview({ ...input, symbolMap: { 'Z000001@USD': 'SYNU.US', 'Z000002@USD': 'SYNU.US' } });
+  assert.deepEqual([rowOf(resolved, 2).disposition, rowOf(resolved, 3).disposition], ['add', 'add']);
+  assert.deepEqual(resolved.instrumentIssues, []);
+});

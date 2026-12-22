@@ -82,6 +82,7 @@ async function applyVerifiedMappings(rows, { broker, format }) {
     const candidate = row.candidate;
     if (found.length > 1) {
       candidate.verifiedMappingOptions = found.map(item => item.assetSymbol);
+      row.verifiedMappingIssue = true;
       markReview(row, 'SYMBOL_AMBIGUOUS', `代码 ${key} 有多个已核实映射候选：${found.map(describe).join(' / ')}，无法自动选择：请在代码映射中选择其一或跳过`, ['symbolMap', 'skip']);
       row.symbolMapKey = key;
       continue;
@@ -90,6 +91,8 @@ async function applyVerifiedMappings(rows, { broker, format }) {
     const assetCurrency = currencyOf.get(mapping.assetSymbol);
     const listingCurrency = candidate.pricesInAssetCurrency ? null : candidate.listingCurrency;
     if (assetCurrency && listingCurrency && assetCurrency !== listingCurrency) {
+      candidate.verifiedMappingOptions = [mapping.assetSymbol];
+      row.verifiedMappingIssue = true;
       markReview(row, 'CURRENCY_MISMATCH', `已核实映射 ${key} → ${describe(mapping)} 的资产币种与报表证券币种 ${listingCurrency} 不一致：请核对映射依据，或在代码映射中另选标的 / 跳过`, ['symbolMap', 'skip']);
       row.symbolMapKey = key;
       continue;
