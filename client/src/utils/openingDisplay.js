@@ -72,3 +72,11 @@ export function coverageSummary(opening) {
   const missing = opening.coverage?.missing?.length || 0;
   return `持仓${label(opening.coverage?.positions)} · 现金${label(opening.coverage?.cash)}${missing ? ` · 缺项 ${missing} 条` : ''}`;
 }
+
+// #219：更正草稿绑定「打开时」的期初版本。提交一律用草稿自带的 baseRevision，
+// 绝不读取查询缓存里当前的 revision；后台刷新到新版本时草稿标记为过期，由用户主动重新加载。
+export const openCorrectionDraft = opening => ({ baseRevision: opening.revision, initial: openingToForm(opening) });
+export const isCorrectionDraftStale = (draft, opening) => Boolean(draft && opening && opening.revision !== draft.baseRevision);
+export function correctionPayload(draft, body, reason) {
+  return { ...body, baseRevision: draft.baseRevision, reason: String(reason || '').trim() };
+}
