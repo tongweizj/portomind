@@ -48,11 +48,14 @@ test('A 股 2025 静态表：国庆休市；沪深各自得出结果', () => {
   }
 });
 
-test('A 股 2027 静态表待上交所公告复核：不视为已确认，包括周末', () => {
+test('A 股 2027 静态表已复核：节假日确认休市，调休后的普通工作日确认开市；2028 无覆盖仍待核对', () => {
   for (const market of ['CN-SH', 'CN-SZ']) {
-    assert.equal(resolveMarketDay(market, '2027-10-01').kind, 'PENDING');
-    assert.equal(resolveMarketDay(market, '2027-12-11').kind, 'PENDING');
-    assert.equal(resolveMarketDay(market, '2027-12-11').reason, 'UNREVIEWED_SOURCE');
+    const closed = resolveMarketDay(market, '2027-10-01');
+    assert.deepEqual([closed.kind, closed.status, closed.reason], ['CONFIRMED', 'CLOSED', 'HOLIDAY']);
+    assert.equal(resolveMarketDay(market, '2027-10-08').status, 'OPEN');
+    assert.equal(resolveMarketDay(market, '2027-12-11').reason, 'WEEKEND');
+    assert.equal(resolveMarketDay(market, '2028-01-12').kind, 'PENDING');
+    assert.equal(resolveMarketDay(market, '2028-01-12').reason, 'NO_COVERAGE');
   }
 });
 
