@@ -12,7 +12,7 @@
     "backfill:market-days": "node src/tasks/marketDayBackfill.js",
     "backfill:fx-rates": "node src/tasks/fxRateBackfill.js",
     "check:integrity": "node src/tasks/integrityCheck.js",
-    "test": "node --test"
+    "test": "node --test --test-timeout=30000"
   },
   "dependencies": {
     "@portomind/shared": "*",
