@@ -3,6 +3,7 @@
 const brokerageAccounts = require('@portomind/shared/services/brokerageAccount.service');
 const accountClear = require('@portomind/shared/services/accountClear.service');
 const accountLedger = require('@portomind/shared/services/transaction/accountLedger');
+const { getAccountValuation } = require('@portomind/shared/services/familySummary.service');
 const accountTransfer = require('@portomind/shared/services/transaction/accountTransfer');
 const transactions = require('@portomind/shared/services/transaction.service');
 const cashReconciliation = require('@portomind/shared/services/transactionImport/cashReconciliation');
@@ -86,3 +87,5 @@ exports.createTransfer = async (req, res, next) => {
 };
 exports.positions = handle(req => accountLedger.getAccountPositions(req.params.id));
 exports.cash = handle(req => accountLedger.getAccountCash(req.params.id));
+// #180：账户最新人民币市值（与家庭总览同一取价、同一取汇率）
+exports.valuation = handle(req => getAccountValuation(req.params.id));

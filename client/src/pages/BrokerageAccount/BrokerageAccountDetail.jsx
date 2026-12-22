@@ -11,16 +11,18 @@ import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
 import { Banner, Button, Card, Chip, Tabs } from '../../components/ui';
 import { colors } from '../../constants/design-tokens';
 import { ROUTES } from '../../constants/routes';
-import { useBrokerageAccount } from '../../hooks/useBrokerageAccounts';
+import { useAccountValuation, useBrokerageAccount } from '../../hooks/useBrokerageAccounts';
 import { getApiErrorMessage } from '../../services/api.client';
+import { accountAmountText } from '../../utils/householdDisplay';
 import {
   brokerLabel, isProfilePending, maskedAccountNumber, missingFieldsText, portfolioText,
 } from '../../utils/brokerageAccountDisplay';
 
+// #180：先看持仓，再按需切到现金与流水
 const LEDGER_TABS = [
-  { key: 'transactions', label: '流水' },
   { key: 'positions', label: '持仓' },
   { key: 'cash', label: '现金' },
+  { key: 'transactions', label: '流水' },
 ];
 
 export default function BrokerageAccountDetail() {
@@ -28,20 +30,26 @@ export default function BrokerageAccountDetail() {
   const { data: account, isLoading, isError, error } = useBrokerageAccount(id);
   const navigate = useNavigate();
   const [dialog, setDialog] = useState(null);
-  const [tab, setTab] = useState('transactions');
+  const [tab, setTab] = useState('positions');
+  const [showMore, setShowMore] = useState(false);
+  const { data: valuation, isLoading: valuationLoading, isError: valuationError } = useAccountValuation(id);
   useBreadcrumbLabel(account?.alias);
 
   if (isLoading) return <LoadingState />;
   if (isError) return <ErrorState>{getApiErrorMessage(error, '加载券商账户失败')}</ErrorState>;
 
   const pending = isProfilePending(account);
-  const fields = [
+  // 摘要：券商、类型、最新人民币总市值（旁带本次详情自己的计算时点）；其余资料收在「更多」里
+  const summaryFields = [
     ['券商', brokerLabel(account)],
-    ['账户标识', maskedAccountNumber(account)],
     ['账户类型', account.accountType || '—'],
+  ];
+  const moreFields = [
+    ['账户标识', maskedAccountNumber(account)],
     ['归属组合', portfolioText(account)],
     ['流水笔数', account.transactionCount],
   ];
+  const marketValueText = valuationLoading ? '加载中…' : valuationError || !valuation ? '—' : accountAmountText(valuation);
 
   return (
     <div className="space-y-6">
@@ -67,13 +75,37 @@ export default function BrokerageAccountDetail() {
         )}
       >
         <dl className="grid gap-4 sm:grid-cols-3 text-sm">
-          {fields.map(([label, value]) => (
+          {summaryFields.map(([label, value]) => (
             <div key={label}>
               <dt style={{ color: colors.textSecondary }}>{label}</dt>
               <dd className="mt-1">{value}</dd>
             </div>
           ))}
+          <div>
+            <dt style={{ color: colors.textSecondary }}>最新市值（人民币）</dt>
+            <dd className="mt-1 font-semibold" aria-label="最新人民币总市值">
+              {marketValueText}
+              {valuation && (
+                <span className="ml-2 text-xs font-normal" style={{ color: colors.textMuted }}>
+                  计算时点 {new Date(valuation.asOf).toLocaleString('zh-CN')}
+                </span>
+              )}
+            </dd>
+          </div>
         </dl>
+        <div className="mt-3">
+          <Button size="sm" onClick={() => setShowMore(value => !value)} aria-expanded={showMore}>{showMore ? '收起' : '更多'}</Button>
+        </div>
+        {showMore && (
+          <dl className="grid gap-4 sm:grid-cols-3 text-sm mt-3">
+            {moreFields.map(([label, value]) => (
+              <div key={label}>
+                <dt style={{ color: colors.textSecondary }}>{label}</dt>
+                <dd className="mt-1">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
       </Card>
       <Tabs label="账户账本" items={LEDGER_TABS} value={tab} onChange={setTab} />
       {tab === 'transactions' && <AccountTransactions key={id} account={account} />}
