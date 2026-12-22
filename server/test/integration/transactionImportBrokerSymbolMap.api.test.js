@@ -197,3 +197,17 @@ test('#215：按报表代码解析不到资产的股息行，复用键完全匹�
   assert.deepEqual([natural.disposition, natural.candidate.symbol, natural.symbolMapSource], ['add', 'SYNU.US', null], JSON.stringify(natural));
   assert.deepEqual(data.instrumentIssues, []);
 });
+
+test('#215 边界：已核实映射指向已不存在的资产时，ASSET_NOT_FOUND 行保持原提示且不被改写', async (t) => {
+  freshWorld(t, {
+    assets: [{ _id: '64b000000000000000000e71', symbol: 'SYNQ.TO', type: 'etf', market: 'CA', currency: 'CAD', active: true }],
+    symbolMappings: [{ _id: 'm9', broker: 'questrade', format: 'questrade', key: 'SYNZ@USD', assetSymbol: 'GONE.U.TO', evidence: { source: 'manual', reference: '资产已删除' } }]
+  });
+  const row = qtRow({ 'Activity Type': 'Dividends', Action: 'DIV', Symbol: 'SYNZ', Description: 'SYNTHETIC CASH DIV', Quantity: '0.00000', Price: '0.00000000',
+    'Gross Amount': '0.00', Commission: '0.00', 'Net Amount': '3.10', Currency: 'USD' });
+  const data = await preview(body(await questradeXlsx([row])));
+  const r = rowOf(data, 2);
+  assert.equal(r.code, 'ASSET_NOT_FOUND');
+  assert.match(r.reason, /SYNZ/);
+  assert.doesNotMatch(r.reason, /GONE/);
+});
