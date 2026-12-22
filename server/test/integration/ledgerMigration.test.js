@@ -11,7 +11,7 @@ const { reconcile } = require('@portomind/shared/services/ledgerMigration/reconc
 const { planRollback } = require('@portomind/shared/services/ledgerMigration/rollbackPlan');
 const { PROTECTED_COLLECTIONS } = require('@portomind/shared/services/ledgerMigration/boundary');
 const { computeFamilySummary } = require('@portomind/shared/services/familySummary.service');
-const fxRateService = require('@portomind/shared/services/fxRate.service');
+const { stubLatestRates } = require('../helpers/fxQuotes');
 const marketData = require('@portomind/shared/services/marketData.service');
 const Portfolio = require('@portomind/shared/models/portfolio');
 const RebalanceRecord = require('@portomind/shared/models/rebalanceRecord');
@@ -173,7 +173,7 @@ test('核对的家庭总额与家庭总览一致（持仓市值 + 现金，含�
   t.mock.method(SourceAccount, 'find', () => reads(migrated.sourceAccounts));
   t.mock.method(Transaction, 'find', filter => reads(filter.sourceAccountId ? migrated.transactions : []));
   t.mock.method(RebalanceRecord, 'find', () => reads([]));
-  t.mock.method(fxRateService, 'getLatestRates', async () => valuation.rates);
+  stubLatestRates(t, valuation.rates);
   t.mock.method(marketData, 'getLatestPriceDetails', async () => Object.fromEntries(
     Object.entries(valuation.latestPrices).map(([symbol, price]) => [symbol, price == null ? null : { price, stale: false }])));
   const agrees = async (changed) => {

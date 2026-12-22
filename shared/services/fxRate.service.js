@@ -3,7 +3,8 @@
 // - collectValetRange / collectErApiBackup / collectDailyRates：采集，供日常任务（#130）与历史回填（#131）复用；
 // - getRateForDate / getRatesForDate / getRateAsOf：交易日历（#128）统一取值，
 //   同日优先级 Valet → er-api（备份）→ H.10 → 人工录入；仅同步日期的存量记录不参与同日取值；
-// - getLatestRates / getLatestRateDocs：家庭 / 券商账户估值读取，基于同一取值规则。
+// - getLatestRateQuotes / getLatestRates / getLatestRateDocs：家庭 / 券商账户估值读取，基于同一取值规则；
+//   估值用 getLatestRateQuotes（带日期与来源），getLatestRates 只是它的数值视图。
 // 取值缺失返回 null / 不出现在结果里（缺价不猜）。
 const dayjs = require('dayjs');
 const FxRate = require('../models/fxRate');
@@ -207,6 +208,17 @@ async function getLatestRates(now = new Date()) {
   return result;
 }
 
+/**
+ * 估值取汇率的唯一入口：截至查询时点各币种最近有效报价日内、同日优先级最高的一笔，
+ * 与交易日历 getRateAsOf 同一规则；保留币种、汇率、实际报价日期与来源，供验收核对。
+ * dateBasis 为 'sync' 表示该币种没有任何可信报价，只能沿用存量的同步日期记录（日期不是实际报价日）。
+ * 缺失币种不出现在结果里；人民币汇率恒为 1，不在此返回。
+ */
+async function getLatestRateQuotes(now = new Date()) {
+  const latest = await latestDocsByCurrency(now);
+  return Object.fromEntries([...latest].map(([currency, doc]) => [currency, present(doc)]));
+}
+
 /** 最新汇率详情（含日期与来源，前端展示 / 维护用）。 */
 async function getLatestRateDocs(now = new Date()) {
   const latest = await latestDocsByCurrency(now);
@@ -343,6 +355,7 @@ module.exports = {
   getRatesForRange,
   getRateAsOf,
   getLatestRates,
+  getLatestRateQuotes,
   getLatestRateDocs,
   convertValetDay,
   collectValetRange,
