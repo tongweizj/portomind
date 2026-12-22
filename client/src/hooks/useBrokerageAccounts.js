@@ -10,6 +10,7 @@ import {
   deleteAccountTransaction,
   deleteBrokerageAccount,
   getAccountCash,
+  getAccountValuation,
   getAccountPositions,
   getAccountTransaction,
   getBrokerageAccount,
@@ -160,4 +161,9 @@ export function usePreviewTransfer(accountId) {
 /** 确认证券划转：两端账户一起写入 */
 export function useConfirmTransfer(accountId) {
   return useLedgerMutation(payload => confirmTransfer(accountId, payload));
+}
+
+/** 账户最新人民币市值：key 在账户 key 之下，流水写入后随账本读数一起失效；计算时点以返回的 asOf 为准。 */
+export function useAccountValuation(accountId) {
+  return useQuery(ledgerQuery(accountId, ['valuation'], () => getAccountValuation(accountId)));
 }

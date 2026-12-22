@@ -45,3 +45,6 @@ export const confirmTransfer = async (accountId, payload) =>
 export const getAccountPositions = async accountId => (await api.get(`/source-accounts/${accountId}/positions`)).data;
 
 export const getAccountCash = async accountId => (await api.get(`/source-accounts/${accountId}/cash`)).data;
+
+// #180：账户最新人民币市值（与家庭总览同一取价、同一取汇率）
+export const getAccountValuation = async accountId => (await api.get(`/source-accounts/${accountId}/valuation`)).data;

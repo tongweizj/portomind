@@ -46,6 +46,7 @@ router.post('/:id/transfers/preview', controller.previewTransfer);
 router.post('/:id/transfers', controller.createTransfer);
 router.get('/:id/positions', controller.positions);
 router.get('/:id/cash', controller.cash);
+router.get('/:id/valuation', controller.valuation);
 // TASK-103：POST 仅因请求体携带用户提供的期初 / 期末余额；不写库
 router.post('/:id/cash-reconciliation', controller.reconcileCash);
 
