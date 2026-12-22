@@ -39,8 +39,8 @@ export function describeHoldingPnl({ amount, pct }) {
   return { text: `${formatSignedAmount(amount)}（${formatSignedPercent(pct)}）`, tone: pnlTone(amount) };
 }
 
-/** 累计收益（已实现盈亏）：仅金额，同样的配色与缺项规则。 */
-export function describeRealizedPnl(amount) {
+/** 仅金额的收益读数（累计收益、币种合计的持有收益）：同样的配色与缺项规则。 */
+export function describePnlAmount(amount) {
   return { text: formatSignedAmount(amount), tone: pnlTone(amount) };
 }
 
