@@ -13,6 +13,7 @@ const app = require('../../app');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
 const { installImportWorld } = require('../helpers/importWorld');
 const { completeAccount, importPath, commitBody } = require('../helpers/accountImport');
+const { shortLockWait } = require('../helpers/lockWait');
 const marketData = require('@portomind/shared/services/marketData.service');
 
 const ACCOUNT = '64b000000000000000000d01';
@@ -376,6 +377,7 @@ test('混合新增 + 更新：确认成功后回读账本与持仓', async (t) =
 // ─────────────────────────────────────────────────────────────
 
 test('S3 两份含同一成交的报表同时确认到同一账户：后到者 409 IMPORT_IN_PROGRESS，同一成交只入账一次', async (t) => {
+  shortLockWait(t);
   let inside = null;
   const world = freshWorld(t, { hooks: { beforeFlip: async () => { if (inside) { const run = inside; inside = null; await run(); } } } });
   const { sourceAccount } = await seedImport([{ external_id: 'S3-0', trade_date: '2026-01-02' }]);
@@ -397,6 +399,7 @@ test('S3 两份含同一成交的报表同时确认到同一账户：后到者 4
 });
 
 test('S3 / TASK-118 导入确认写入期间：该账户的手工新增、编辑、删除与删除账户都返回 409，导入照常完成', async (t) => {
+  shortLockWait(t);
   let inside = null;
   const world = freshWorld(t, { hooks: { beforeFlip: async () => { if (inside) { const run = inside; inside = null; await run(); } } } });
   const { sourceAccount } = await seedImport([{ external_id: 'S3-2' }]);
@@ -425,6 +428,7 @@ test('S3 / TASK-118 导入确认写入期间：该账户的手工新增、编辑
 });
 
 test('TASK-118 账户正在被手工修改：确认导入返回 409，不写入，也不留下批次', async (t) => {
+  shortLockWait(t);
   const world = freshWorld(t);
   const { sourceAccount } = await seedImport([{ external_id: 'S3-4' }]);
   world.ledgerLocks.push({ _id: `account:${sourceAccount.id}`, owner: 'manual', kind: 'manual', expiresAt: new Date(Date.now() + 60_000) });
