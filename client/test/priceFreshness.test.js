@@ -48,7 +48,22 @@ test('fmtPriceExact：普通报价按币种位数可读，缺价仍为「—」�
   assert.equal(fmtPriceExact(100, 'CAD'), 'C$100.00');
   assert.equal(fmtPriceExact(1.5, 'CNY'), '¥1.500');
   assert.equal(fmtPriceExact(1.23456, 'CNY'), '¥1.23456');
-  assert.equal(fmtPriceExact(0.1 + 0.2, 'USD'), '$0.30');
   assert.equal(fmtPriceExact(0.00000123, 'HKD'), 'HK$0.00000123');
   for (const missing of [null, undefined, Number.NaN, 'abc']) assert.equal(fmtPriceExact(missing, 'USD'), '—');
+});
+
+// #221 补充：不固定位数舍入；正价格不得显示为零；与同次响应数值逐位一致
+test('fmtPriceExact：超过 8 位小数的单价原样显示，极小正价格不显示为零', () => {
+  assert.equal(fmtPriceExact(12.123456789, 'USD'), '$12.123456789');
+  assert.equal(fmtPriceExact(0.000000001, 'USD'), '$0.000000001');
+  assert.equal(fmtPriceExact(1.5e-7, 'CAD'), 'C$0.00000015');
+  assert.equal(fmtPriceExact(-1e-9, 'USD'), '$-0.000000001');
+  assert.equal(fmtPriceExact(1e21, 'USD'), '$1000000000000000000000.00');
+  assert.equal(fmtPriceExact('12.123456789', 'USD'), '$12.123456789', '接口以字符串返回时同样适用');
+  for (const price of [12.3456, 12.123456789, 0.000000001, 1e-7, 30, 0.5]) {
+    assert.equal(Number(fmtPriceExact(price, 'USD').replace('$', '')), price, `显示值与响应逐位一致：${price}`);
+    assert.ok(price <= 0 || Number(fmtPriceExact(price, 'USD').replace(/[^0-9.]/g, '')) > 0, '正价格不显示为零');
+  }
+  assert.equal(fmtPriceExact(0, 'USD'), '$0.00', '真实为 0 的价格不改变');
+  assert.equal(fmtPriceExact(Infinity, 'USD'), '—');
 });

@@ -143,6 +143,9 @@ async function scenarioValuation() {
       rowOf('SYNC.TO', 'CAD', 30, 10, 300),
       rowOf('SYNH.HK', 'HKD', 7.12345, 100, 712.345),
       rowOf('NOPX.US', 'USD', null, 5, null),
+      rowOf('LONG.US', 'USD', 12.123456789, 1000, 12123.46, { priceBasis: 'current' }),
+      rowOf('TINY.US', 'USD', 0.000000001, 1000000000, 1, { priceBasis: 'previous-trading-day', priceDate: '2026-12-19' }),
+      rowOf('FALL.US', 'USD', 20.5, 10, 205, { priceBasis: 'earlier', priceDate: '2026-12-10' }),
     ],
     byCurrency: [{ currency: 'USD', amount: 12345.6, rate: 7.1, rateDate: '2026-12-22', rateSource: 'valet', cnyValue: 87654.2 }],
   };
@@ -157,11 +160,21 @@ async function scenarioValuation() {
   check('#221 按显示单价 × 1,000 复算 12,345.60 USD，与同次响应原币市值一致', recomputed === '12,345.60' && syn[5] === '12,345.60 USD', `${recomputed} vs ${syn[5]}`);
   check('#221 CAD 普通报价 C$30.00，HKD 保留 HK$7.12345', byName['SYNC.TO'][2] === 'C$30.00' && byName['SYNH.HK'][2] === 'HK$7.12345', `${byName['SYNC.TO'][2]} / ${byName['SYNH.HK'][2]}`);
   check('#221 缺价仍显示「—」，原币市值「—」', byName['NOPX.US'][2] === '—' && byName['NOPX.US'][5] === '—', JSON.stringify(byName['NOPX.US']));
+  check('#221 12.123456789 原样显示，不舍入成 12.12345679', byName['LONG.US'][2] === '$12.123456789', byName['LONG.US'][2]);
+  const tiny = byName['TINY.US'];
+  const tinyShown = Number(tiny[2].replace('$', ''));
+  check('#221 0.000000001 显示为 $0.000000001（不是 $0.00），× 1,000,000,000 复算 1.00 USD，与原币市值一致',
+    tiny[2] === '$0.000000001' && (tinyShown * 1e9).toFixed(2) === '1.00' && tiny[5] === '1.00 USD', JSON.stringify(tiny));
+  check('#221 报价回退：上一交易日 / 更早报价仍显示实际报价日与依据，单价不受影响',
+    tiny[3] === '2026-12-19' && tiny[4] === '上一交易日报价' && byName['FALL.US'][2] === '$20.50' && byName['FALL.US'][3] === '2026-12-10' && byName['FALL.US'][4] === '更早的报价',
+    JSON.stringify([tiny.slice(2, 5), byName['FALL.US'].slice(2, 5)]));
   check('#221 摘要计算时点与面板来自同一次响应，无额外请求', document.querySelector('[data-testid="basis-as-of"]')?.textContent.length > 0);
   await view.unmount();
 
   // 刷新换价：同一面板收到新响应（12.3456 → 13.0001），单价随之更新
   const next = { ...valuation, asOf: '2026-12-22T16:00:00.000Z', holdings: [rowOf('SYNP.US', 'USD', 13.0001, 1000, 13000.1)], missing: [] };
+  const firstShown = [...document.querySelectorAll('tbody tr')].length; // 上一个面板已卸载，页面无残留
+  check('#221 换价前面板已卸载，无残留行', firstShown === 0, firstShown);
   const view2 = await mount(<ValuationBasisDialog valuation={next} onClose={() => {}} />);
   const cells = [...document.querySelectorAll('tbody tr')][0].children;
   check('#221 刷新换价后单价 $13.0001、原币市值 13,000.10 USD', cells[2].textContent === '$13.0001' && cells[5].textContent === '13,000.10 USD', `${cells[2].textContent} / ${cells[5].textContent}`);
