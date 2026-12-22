@@ -42,3 +42,30 @@ test('侧栏：收起时点击 → 展开并进入落点；展开时点击 → �
   assert.deepEqual(parentClick(false), { expanded: true, navigate: true });
   assert.deepEqual(parentClick(true), { expanded: false, navigate: false });
 });
+
+// #201 估值依据：展示文案只翻译服务端字段，不推算
+test('rateSourceText 把来源翻成中文，未知来源原样保留', async () => {
+  const { rateSourceText } = await import('../src/utils/householdDisplay.js');
+  assert.equal(rateSourceText('er-api'), 'er-api（备份源）');
+  assert.equal(rateSourceText('valet'), 'Valet（加拿大央行）');
+  assert.equal(rateSourceText('h10'), 'H.10（美联储）');
+  assert.equal(rateSourceText('manual'), '人工录入');
+  assert.equal(rateSourceText('x'), 'x');
+  assert.equal(rateSourceText(null), '—');
+});
+
+test('priceBasisText：缺价「无报价」；当日、上一交易日、更早各自标注', async () => {
+  const { priceBasisText } = await import('../src/utils/householdDisplay.js');
+  assert.equal(priceBasisText({ price: null }), '无报价');
+  assert.equal(priceBasisText({ price: 100, priceBasis: 'current' }), '当日报价');
+  assert.equal(priceBasisText({ price: 100, priceBasis: 'previous-trading-day' }), '上一交易日报价');
+  assert.equal(priceBasisText({ price: 98, priceBasis: 'earlier' }), '更早的报价');
+  assert.equal(priceBasisText({ price: 98, priceBasis: null }), '报价日期无法判断');
+});
+
+test('missingReasonText：缺价、账本不成立、缺汇率、现金缺金额', async () => {
+  const { missingReasonText } = await import('../src/utils/householdDisplay.js');
+  assert.deepEqual(missingReasonText({ currency: 'USD', code: 'VALUE_MISSING', symbols: [{ symbol: 'AAPL.US', reason: 'PRICE_MISSING' }, { symbol: 'X', reason: 'LEDGER_INVALID' }], cashMissing: true }),
+    ['AAPL.US：缺最新价', 'X：流水无法推算出持仓', '现金缺金额']);
+  assert.deepEqual(missingReasonText({ currency: 'CAD', code: 'FX_RATE_MISSING', symbols: [], cashMissing: false }), ['缺参考汇率']);
+});
