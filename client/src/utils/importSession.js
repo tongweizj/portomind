@@ -79,3 +79,39 @@ export function describeCommit(response) {
   if (response.interrupted) text += `写入中断（${response.interrupted.message}），已写入部分不会重复，点击「继续写入」续办。`;
   return text;
 }
+
+// ── #195：已核实的标的映射 ──
+export const EVIDENCE_SOURCE_LABELS = Object.freeze({
+  report_description: '报表描述',
+  statement: '月结单',
+  instrument: '证券资料',
+  manual: '人工核实',
+});
+
+/** 映射依据的一行文案：来源 · 凭据说明（备注）。缺项如实显示。 */
+export function evidenceText(evidence) {
+  if (!evidence) return '无依据记录';
+  const label = EVIDENCE_SOURCE_LABELS[evidence.source] || evidence.source || '未知来源';
+  return `${label} · ${evidence.reference || '—'}${evidence.note ? `（${evidence.note}）` : ''}`;
+}
+
+/** 预览行上「采用了已核实映射」的回查文案；显式 symbolMap 或无映射为 null。 */
+export function mappingSourceText(row) {
+  const source = row?.symbolMapSource;
+  if (source?.type !== 'verified') return null;
+  return `已核实映射 ${row.candidate?.mappedFrom ?? row.symbolMapKey} → ${source.assetSymbol}；依据 ${evidenceText(source.evidence)}`;
+}
+
+/** 确认失效的原因文案（服务端 approvalInvalidated.reason）。 */
+export function invalidationReasonText(reason) {
+  if (reason === 'symbol-mapping-saved') return '已保存或更新标的映射';
+  if (reason === 'symbol-mapping-removed') return '已删除标的映射';
+  if (typeof reason === 'string' && reason.startsWith('opening-')) return '结单期初已变化';
+  return '账本或设置已变化';
+}
+
+/** 保存映射表单 → PUT symbol-mappings 请求体；依据凭据说明必填。 */
+export function mappingPayloadOf({ format, key, assetSymbol, source, reference, note }) {
+  const evidence = { source, reference: String(reference || '').trim(), ...(String(note || '').trim() && { note: String(note).trim() }) };
+  return { format, key, assetSymbol, evidence };
+}
