@@ -148,6 +148,9 @@ async function computePreview(requestedAccountId, input, options = {}) {
   // #184：未显式映射的行复用同券商同格式的已核实映射（依据随行返回）
   await applyVerifiedMappings(rows, { broker: account.broker, format });
   await resolveAssets(rows);
+  // #215：按报表代码解析不到资产的行，复用键完全匹配的已核实映射后再解析一次
+  const remapped = await applyVerifiedMappings(rows, { broker: account.broker, format, unresolved: true });
+  if (remapped.length) await resolveAssets(remapped);
   for (const row of rows) {
     if (row.disposition !== 'pending') continue;
     const resolution = resolutions[row.rowKey];
