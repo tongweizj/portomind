@@ -21,6 +21,7 @@ const marketData = require('@portomind/shared/services/marketData.service');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
 const { installImportWorld } = require('../helpers/importWorld');
 const { completeAccount, importPath, commitBody } = require('../helpers/accountImport');
+const { shortLockWait } = require('../helpers/lockWait');
 
 const P1 = '64b000000000000000000a01';
 const P2 = '64b000000000000000000a02';
@@ -244,6 +245,7 @@ test('缺少或伪造 scopeToken 一律拒绝', async (t) => {
 });
 
 test('与导入、手工写入互斥：账户被占用时 409 且不删除；占用释放后可继续', async (t) => {
+  shortLockWait(t);
   const world = freshWorld(t, [buy(RESP)]);
   const scope = await scopeOf(RESP);
   world.ledgerLocks.push({ _id: `account:${RESP}`, owner: 'other-process', kind: 'import', expiresAt: new Date(Date.now() + 60_000) });
@@ -255,6 +257,7 @@ test('与导入、手工写入互斥：账户被占用时 409 且不删除；占
 });
 
 test('多账户划转时同时锁对手账户：对手账户被占用则整次拒绝', async (t) => {
+  shortLockWait(t);
   const [out, inn] = transferPair(RESP, FAMILY);
   const world = freshWorld(t, [buy(RESP, { quantity: 5 }), out, inn]);
   const scope = await scopeOf(RESP);

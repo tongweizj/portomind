@@ -12,6 +12,7 @@ const assert = require('node:assert/strict');
 const app = require('../../app');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
 const { installImportWorld } = require('../helpers/importWorld');
+const { shortLockWait } = require('../helpers/lockWait');
 const marketData = require('@portomind/shared/services/marketData.service');
 
 const PORTFOLIO = '64b000000000000000000e11';
@@ -418,6 +419,7 @@ async function assertAllWritesBusy(world, accountId, txId, code) {
 }
 
 test('账户账本被占用时：新增、编辑、删除流水与删除账户都返回 409，其他账户不受影响', async (t) => {
+  shortLockWait(t);
   const world = freshWorld(t);
   const own = await record(ASSIGNED);
   world.ledgerLocks.push(leaseOf(ASSIGNED));

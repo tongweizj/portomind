@@ -13,6 +13,13 @@ const { logger } = require('../../config/logger');
 const LEASE_MS = 60_000;
 const RENEW_MS = 15_000;
 const WAIT_MS = 3_000;
+
+// #207：默认等待可由 LEDGER_LOCK_WAIT_MS 覆盖，仅供测试缩短「账户被占用返回 409」用例的等待；
+// 生产不设置，行为不变。每次创建租约时读取；非负整数以外的值回落到默认。
+function defaultWaitMs() {
+  const raw = process.env.LEDGER_LOCK_WAIT_MS;
+  return /^\d+$/.test(raw || '') ? Number(raw) : WAIT_MS;
+}
 const RETRY_MS = 40;
 
 const pause = ms => new Promise(resolve => { setTimeout(resolve, ms); });
@@ -31,7 +38,7 @@ class LedgerLease {
    * @param {object} options { kind, importBatchId?, waitMs?, onTakeover? }
    *   onTakeover(importBatchId)：接管到未回收的导入批次时调用，成功后才算取得该键。
    */
-  constructor({ kind, importBatchId, waitMs = WAIT_MS, onTakeover }) {
+  constructor({ kind, importBatchId, waitMs = defaultWaitMs(), onTakeover }) {
     this.owner = crypto.randomUUID();
     this.kind = kind;
     this.importBatchId = importBatchId;
