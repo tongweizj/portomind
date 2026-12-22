@@ -50,3 +50,27 @@ test('describeCommit：中断时提示已写入不重复并给出续办入口', 
   assert.match(describeCommit({ written: { added: 500, updated: 0, staged: 0, chunks: 1 }, interrupted: { message: 'lost' } }), /写入中断（lost）.*继续写入/);
   assert.doesNotMatch(describeCommit({ written: { added: 2, updated: 0, staged: 0, chunks: 1 }, interrupted: null }), /中断/);
 });
+
+// #195 映射依据与失效原因的展示
+import { evidenceText, invalidationReasonText, mappingPayloadOf, mappingSourceText } from '../src/utils/importSession.js';
+
+test('evidenceText / mappingSourceText：来源与凭据可回查，缺依据如实显示', () => {
+  assert.equal(evidenceText({ source: 'statement', reference: '2021-11 月结单', note: '代码与币种一致' }), '月结单 · 2021-11 月结单（代码与币种一致）');
+  assert.equal(evidenceText(null), '无依据记录');
+  const row = { symbolMapKey: 'Z000001@USD', candidate: { mappedFrom: 'Z000001' }, symbolMapSource: { type: 'verified', assetSymbol: 'SYNU.US', evidence: { source: 'manual', reference: 'B' } } };
+  assert.equal(mappingSourceText(row), '已核实映射 Z000001 → SYNU.US；依据 人工核实 · B');
+  assert.equal(mappingSourceText({ symbolMapSource: null }), null);
+});
+
+test('invalidationReasonText 区分映射与期初', () => {
+  assert.match(invalidationReasonText('symbol-mapping-saved'), /映射/);
+  assert.match(invalidationReasonText('symbol-mapping-removed'), /删除/);
+  assert.match(invalidationReasonText('opening-revision-2-active'), /期初/);
+  assert.match(invalidationReasonText('opening-changed-since-approval'), /期初/);
+  assert.equal(invalidationReasonText('x'), '账本或设置已变化');
+});
+
+test('mappingPayloadOf：依据去空白，空备注不带', () => {
+  assert.deepEqual(mappingPayloadOf({ format: 'questrade', key: 'Z1@USD', assetSymbol: 'SYNU.US', source: 'statement', reference: ' 月结单 ', note: ' ' }),
+    { format: 'questrade', key: 'Z1@USD', assetSymbol: 'SYNU.US', evidence: { source: 'statement', reference: '月结单' } });
+});

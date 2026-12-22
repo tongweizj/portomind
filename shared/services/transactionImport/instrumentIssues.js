@@ -21,6 +21,8 @@ const CANDIDATE_LIMIT = 20;
 
 function isInstrumentIssue(row) {
   if (!['error', 'review'].includes(row.disposition) || !row.candidate) return false;
+  // #195：已核实映射给出多个候选 / 与报表币种冲突的行：交给用户在页面选定标的（待匹配组）
+  if (row.verifiedMappingIssue) return Boolean(row.symbolMapKey);
   if (row.candidate.mappedFrom) return SELECTION_CODES.has(row.code);
   if (!row.candidate.rawSymbol) return false;
   return INSTRUMENT_CODES.has(row.code) || (row.code === 'CURRENCY_MISMATCH' && Boolean(row.candidate.market));
@@ -32,7 +34,7 @@ function groupOf(row) {
   const rawSymbol = normalizeSymbol(mapped ? c.mappedFrom : c.rawSymbol);
   const market = (mapped ? c.reportMarket : c.market) || marketFromSuffix(rawSymbol) || null;
   const currency = tradingCurrencyOf(c);
-  const kind = !mapped && ['ASSET_NOT_FOUND', 'CURRENCY_MISMATCH'].includes(row.code) ? 'missing' : 'match';
+  const kind = !mapped && !row.verifiedMappingIssue && ['ASSET_NOT_FOUND', 'CURRENCY_MISMATCH'].includes(row.code) ? 'missing' : 'match';
   return {
     key: row.symbolMapKey || symbolMapKeyOf(c),
     kind,
@@ -47,7 +49,8 @@ function groupOf(row) {
     rowNumbers: [],
     rowCount: 0,
     candidates: [],
-    sameCodeOptions: c.symbolOptionsFound || ASSET_MARKETS.map(item => toStorageSymbol(baseSymbol(rawSymbol), item))
+    // 已核实映射的各候选资产排在最前，便于对照依据后选择
+    sameCodeOptions: [...(c.verifiedMappingOptions || []), ...(c.symbolOptionsFound || ASSET_MARKETS.map(item => toStorageSymbol(baseSymbol(rawSymbol), item)))]
   };
 }
 

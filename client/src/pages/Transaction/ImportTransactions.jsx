@@ -38,14 +38,16 @@ import {
   useImportSessions,
   useOpenImportSession,
   useSaveImportDecisions,
+  useSaveSymbolMapping,
   useSessionPendingCsv,
 } from '../../hooks/useTransactionImport';
 import {
   ROW_STATUS_LABELS, ROW_STATUS_STYLES, SESSION_STATUS_LABELS, STATUS_COUNT_ORDER,
-  decisionsPatchOf, describeCommit, hydrateFromSession, progressOf,
+  decisionsPatchOf, describeCommit, hydrateFromSession, invalidationReasonText, mappingPayloadOf, mappingSourceText, progressOf,
 } from '../../utils/importSession';
 import ImportMatchResolution from './ImportMatchResolution';
 import ImportInstrumentIssues from './ImportInstrumentIssues';
+import VerifiedSymbolMappings from './VerifiedSymbolMappings';
 import { useInstrumentSelections } from '../../hooks/useInstrumentSelections';
 import StagedTransfers from '../../components/brokerageAccount/StagedTransfers';
 import { DataTable } from '../../components/DataTable';
@@ -264,6 +266,9 @@ function AccountImport({ account }) {
   const openSession = useOpenImportSession(account.id);
   const saveDecisions = useSaveImportDecisions(account.id);
   const closeSession = useCloseImportSession(account.id);
+  const saveMapping = useSaveSymbolMapping(account.id);
+  // #195：本页刚保存的已核实映射（键 → { assetSymbol, text }），用于回显
+  const [savedMappings, setSavedMappings] = useState({});
   // 输入修订号：任何使预览失效的变化（输入、选择、添加页保存通知）都递增。预览请求记下发起时的修订号，
   // 只有发起后没有新变化的那次预览才能清除失效与「待重新预览」标记；previewSeq 让过期的响应直接作废。
   const revisionRef = useRef(0);
@@ -544,6 +549,22 @@ function AccountImport({ account }) {
     invalidate();
   };
 
+  // #195：映射保存 / 删除会使同券商未结束批次的确认失效（服务端）。刷新批次视图以显示失效提示，并要求重新预览。
+  const afterMappingChange = async (notice) => {
+    invalidate();
+    setAddNotice({ tone: 'warning', text: notice });
+    if (sessionId) {
+      try { setSessionView(await openSession.mutateAsync(sessionId)); } catch { /* 批次视图稍后重新预览时刷新 */ }
+    }
+  };
+
+  const handleSaveMapping = async (group, form) => {
+    const payload = mappingPayloadOf({ format: importFormat, key: group.key, ...form });
+    const saved = await saveMapping.mutateAsync(payload).catch((err) => { throw new Error(getApiErrorMessage(err, '保存映射失败')); });
+    setSavedMappings(current => ({ ...current, [group.key]: { assetSymbol: saved.assetSymbol, text: `${group.key} → ${saved.assetSymbol}` } }));
+    await afterMappingChange(`已保存映射 ${group.key} → ${saved.assetSymbol}。此前的确认已失效，请点击「重新预览」重新核对受影响的行。`);
+  };
+
   // #110：为一组报表标的选择已有标的（候选或搜索结果）；asset 为 null 表示清除选择
   const selectInstrument = (key, asset) => {
     instruments.select(key, asset);
@@ -636,7 +657,12 @@ function AccountImport({ account }) {
     {
       key: 'symbol',
       title: '匹配标的',
-      render: ({ row, c }) => (row.instrumentKey || !c?.symbol ? <span className="text-gray-500">—</span> : c.symbol),
+      render: ({ row, c }) => (row.instrumentKey || !c?.symbol ? <span className="text-gray-500">—</span> : (
+        <>
+          {c.symbol}
+          {mappingSourceText(row) && <div className="text-xs text-blue-700" title={mappingSourceText(row)}>{mappingSourceText(row)}</div>}
+        </>
+      )),
     },
     {
       key: 'action',
@@ -919,7 +945,7 @@ function AccountImport({ account }) {
               </p>
               {sessionView.approvalInvalidated && (
                 <Banner tone="warning" title="此前的确认已失效">
-                  期初、代码映射或账本发生了变化，旧确认不能继续写入。请重新核对受影响的行，点击「重新预览」后再次「确认导入」。
+                  {invalidationReasonText(sessionView.approvalInvalidated.reason)}，旧确认不能继续写入。请重新核对受影响的行，点击「重新预览」后再次「确认导入」。
                 </Banner>
               )}
               {commitReport?.text && (
@@ -1082,8 +1108,12 @@ function AccountImport({ account }) {
             selectedAssets={instruments.selectedAssets}
             savedInstruments={instruments.savedInstruments}
             onSelect={selectInstrument}
+            onSaveMapping={handleSaveMapping}
+            savedMappings={savedMappings}
             disabled={loading}
           />
+          <VerifiedSymbolMappings accountId={account.id} format={importFormat} formatLabel={IMPORT_FORMAT_LABELS[importFormat]?.label || importFormat} disabled={loading}
+            onRemoved={mapping => afterMappingChange(`已删除映射 ${mapping.key} → ${mapping.assetSymbol}。此前的确认已失效，请点击「重新预览」重新核对受影响的行。`)} />
 
           {/* 流水明细：标题左、筛选右 */}
           <Card bodyClassName="space-y-3">

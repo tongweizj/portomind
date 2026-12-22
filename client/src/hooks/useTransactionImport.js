@@ -12,6 +12,9 @@ import {
   getImportSession,
   listImportSessions,
   listStagedTransfers,
+  listSymbolMappings,
+  removeSymbolMapping,
+  saveSymbolMapping,
   reconcileSourceAccountCash,
   saveImportDecisions,
 } from '../services/transactionImport.service';
@@ -77,6 +80,26 @@ export const useCommitImportSession = accountId =>
 export const useCloseImportSession = accountId => useSessionMutation(accountId, sessionId => closeImportSession(accountId, sessionId));
 /** 从批次下载待处理 CSV（只读） */
 export const useSessionPendingCsv = accountId => useMutation({ mutationFn: sessionId => downloadSessionPendingCsv(accountId, sessionId) });
+
+// ── #195：已核实的标的映射。保存 / 删除会使同券商未结束批次的确认失效，故一并刷新批次列表 ──
+const mappingsKey = (accountId, format) => ['transaction-import', 'symbol-mappings', accountId, format];
+
+export function useSymbolMappings(accountId, format) {
+  return useQuery({ queryKey: mappingsKey(accountId, format), queryFn: () => listSymbolMappings(accountId, format), enabled: Boolean(accountId && format), staleTime: 0, retry: 1 });
+}
+
+function useMappingMutation(accountId, mutationFn) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['transaction-import', 'symbol-mappings', accountId] });
+      queryClient.invalidateQueries({ queryKey: sessionsKey(accountId) });
+    },
+  });
+}
+export const useSaveSymbolMapping = accountId => useMappingMutation(accountId, payload => saveSymbolMapping(accountId, payload));
+export const useRemoveSymbolMapping = accountId => useMappingMutation(accountId, mappingId => removeSymbolMapping(accountId, mappingId));
 
 /** 券商账户现金核对（TASK-103）：POST 只为携带用户填写的余额，不改任何数据 */
 export function useCashReconciliation() {
