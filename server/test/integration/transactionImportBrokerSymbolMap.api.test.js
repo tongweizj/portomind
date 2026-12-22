@@ -173,3 +173,27 @@ test('#195：多个已核实候选与映射币种冲突的行进入「待匹配�
   assert.deepEqual([rowOf(resolved, 2).disposition, rowOf(resolved, 3).disposition], ['add', 'add']);
   assert.deepEqual(resolved.instrumentIssues, []);
 });
+
+test('#215：按报表代码解析不到资产的股息行，复用键完全匹配的已核实映射；本来能解析的行不被映射改写', async (t) => {
+  freshWorld(t, {
+    assets: [
+      { _id: '64b000000000000000000e61', symbol: 'SYNQ.TO', type: 'etf', market: 'CA', currency: 'CAD', active: true },
+      { _id: '64b000000000000000000e62', symbol: 'SYNU.US', type: 'etf', market: 'US', currency: 'USD', active: true },
+      { _id: '64b000000000000000000e63', symbol: 'SYNZ.TO', type: 'etf', market: 'CA', currency: 'CAD', active: true },
+      { _id: '64b000000000000000000e64', symbol: 'SYNZ.U.TO', type: 'etf', market: 'CA', currency: 'USD', active: true }
+    ],
+    symbolMappings: [
+      { _id: 'm1', broker: 'questrade', format: 'questrade', key: 'SYNZ@USD', assetSymbol: 'SYNZ.U.TO', evidence: { source: 'manual', reference: '验收人核实：美元份额' } },
+      // 键完全匹配也不改写本来就能解析的行（SYNU 在目录里直接解析为 SYNU.US）
+      { _id: 'm2', broker: 'questrade', format: 'questrade', key: 'SYNU@USD', assetSymbol: 'SYNQ.TO', evidence: { source: 'manual', reference: '陈旧映射' } }
+    ]
+  });
+  const dividend = symbol => qtRow({ 'Activity Type': 'Dividends', Action: 'DIV', Symbol: symbol, Description: 'SYNTHETIC CASH DIV', Quantity: '0.00000', Price: '0.00000000',
+    'Gross Amount': '0.00', Commission: '0.00', 'Net Amount': '3.10', Currency: 'USD' });
+  const data = await preview(body(await questradeXlsx([dividend('SYNZ'), dividend('SYNU')])));
+  const mapped = rowOf(data, 2);
+  assert.deepEqual([mapped.disposition, mapped.candidate.symbol, mapped.candidate.mappedFrom, mapped.symbolMapSource?.assetSymbol], ['add', 'SYNZ.U.TO', 'SYNZ', 'SYNZ.U.TO'], JSON.stringify(mapped));
+  const natural = rowOf(data, 3);
+  assert.deepEqual([natural.disposition, natural.candidate.symbol, natural.symbolMapSource], ['add', 'SYNU.US', null], JSON.stringify(natural));
+  assert.deepEqual(data.instrumentIssues, []);
+});

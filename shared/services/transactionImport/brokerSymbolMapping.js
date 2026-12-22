@@ -58,25 +58,31 @@ async function removeVerifiedMapping(account, id) {
 }
 
 /**
- * 对仍未映射、且需要映射（内部代码 / 跨币种划转转入端）的行应用已核实映射。须在 applySymbolMap 之后、resolveAssets 之前调用。
+ * 对仍未映射的行应用已核实映射。默认（unresolved=false）须在 applySymbolMap 之后、resolveAssets 之前调用，
+ * 处理需要映射（内部代码 / 跨币种划转转入端）的行；unresolved=true（#215）须在 resolveAssets 之后调用，
+ * 处理按报表代码解析不到资产（ASSET_NOT_FOUND）的行，且只接受键完全匹配（含币种）的映射——本来能解析的行不会被改写。
+ * 返回被改回待处理、需要再解析资产的行（unresolved 模式下由调用方再跑一次 resolveAssets）。
  */
-async function applyVerifiedMappings(rows, { broker, format }) {
-  const targets = rows.filter(row => row.candidate?.rawSymbol && row.candidate.symbolMapRequired &&
-    (row.disposition === 'pending' || row.code === 'SYMBOL_UNMAPPED'));
-  if (!targets.length || !broker) return;
+async function applyVerifiedMappings(rows, { broker, format, unresolved = false }) {
+  const targets = unresolved
+    ? rows.filter(row => row.disposition === 'error' && row.code === 'ASSET_NOT_FOUND' && row.candidate?.rawSymbol && !row.candidate.mappedFrom)
+    : rows.filter(row => row.candidate?.rawSymbol && row.candidate.symbolMapRequired &&
+      (row.disposition === 'pending' || row.code === 'SYMBOL_UNMAPPED'));
+  const applied = [];
+  if (!targets.length || !broker) return applied;
   const keys = [...new Set(targets.flatMap(row => {
     const key = symbolMapKeyOf(row.candidate);
     return [key, key.split('@')[0]];
   }))];
   const mappings = await BrokerSymbolMapping.find({ broker, format, key: { $in: keys } }).lean();
-  if (!mappings.length) return;
+  if (!mappings.length) return applied;
   const assets = await Asset.find({ symbol: { $in: [...new Set(mappings.map(item => item.assetSymbol))] } }).lean();
   const currencyOf = new Map(assets.map(asset => [asset.symbol, asset.currency]));
   for (const row of targets) {
     const key = symbolMapKeyOf(row.candidate);
     // 精确键（含币种）优先于仅代码键
     const exact = mappings.filter(item => item.key === key);
-    const found = exact.length ? exact : mappings.filter(item => item.key === key.split('@')[0]);
+    const found = exact.length || unresolved ? exact : mappings.filter(item => item.key === key.split('@')[0]);
     if (!found.length) continue;
     const describe = item => `${item.assetSymbol}（${currencyOf.get(item.assetSymbol) || '资产不存在'}；依据 ${item.evidence?.source} ${item.evidence?.reference}）`;
     const candidate = row.candidate;
@@ -105,9 +111,14 @@ async function applyVerifiedMappings(rows, { broker, format }) {
     candidate.market = null;
     candidate.marketCandidates = null;
     candidate.symbolMapRequired = null;
+    // 重新解析资产：清掉按原报表代码解析时留下的候选
+    candidate.symbolOptions = null;
+    candidate.symbolOptionsFound = null;
+    applied.push(row);
     row.symbolMapKey = key;
     row.symbolMapSource = { type: 'verified', mappingId: String(mapping._id), assetSymbol: mapping.assetSymbol, evidence: publicMapping(mapping).evidence };
   }
+  return applied;
 }
 
 module.exports = { listVerifiedMappings, saveVerifiedMapping, removeVerifiedMapping, applyVerifiedMappings };
