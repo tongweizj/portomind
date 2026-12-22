@@ -155,6 +155,9 @@ for (const [label, prices, expectedValue, expectedDate, expectedBasis] of [
     const view = await detail(US_IN_PORTFOLIO);
     assert.deepEqual([row.cnyValue, view.cnyValue, groupOf(family, US_FUND).cnyValue, family.totalCny], [expectedValue, expectedValue, expectedValue, expectedValue]);
     assert.deepEqual([held.priceDate, held.priceBasis, held.marketValue], [expectedDate, expectedBasis, expectedValue / 7.1]);
+    // #201：估值依据取自同一响应，逐标的价格与实际报价日和持仓页一致
+    assert.deepEqual(view.holdings.map(({ symbol, currency, quantity, price, priceDate, priceBasis, priceSource }) => ({ symbol, currency, quantity, price, priceDate, priceBasis, priceSource })),
+      [{ symbol: 'AAPL.US', currency: 'USD', quantity: 10, price: held.latestPrice, priceDate: expectedDate, priceBasis: expectedBasis, priceSource: 'yahoo' }]);
     record({ id: `A2-${label}`, scenario: '美元报价回退', queryAt: now, sample: 'AAPL.US×10（USD），挂牌市场 US，USD 汇率 7.10',
       expected: { price: expectedValue / 7.1 / 10, priceDate: expectedDate, value: expectedValue },
       actual: { price: held.latestPrice, priceDate: held.priceDate, basis: held.priceBasis, row: row.cnyValue, detail: view.cnyValue, group: groupOf(family, US_FUND).cnyValue, total: family.totalCny }, fx: { USD: fxKey(view.fxRateQuotes.USD) } });
@@ -172,6 +175,8 @@ test('A2 完全缺价：概要行与详情均「估值不完整」，家庭总�
   const held = (await positions(TFSA)).positions[0];
   assert.deepEqual([row.cnyValue, row.incomplete, view.cnyValue, view.incomplete], [null, true, null, true]);
   assert.equal(held.latestPrice, null);
+  assert.deepEqual(view.holdings.map(({ symbol, price, priceDate }) => [symbol, price, priceDate]), [['AAPL.US', null, null]], '缺价标的在依据里 price 为 null');
+  assert.deepEqual(view.missing[0].symbols, [{ symbol: 'AAPL.US', reason: 'PRICE_MISSING' }]);
   assert.equal(family.totalCny, 5200);
   assert.equal(groupOf(family, CA_LONG).cnyValue, null);
   assert.deepEqual(family.missing.map(({ accountName, currency, code, symbols }) => [accountName, currency, code, symbols[0].symbol]), [['TFSA', 'USD', 'VALUE_MISSING', 'AAPL.US']]);

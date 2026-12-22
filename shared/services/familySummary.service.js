@@ -127,6 +127,19 @@ function buildFamilySummary({ accounts = [], portfolios = [], rates = {} }) {
   };
 }
 
+/** 持仓估值所用的价格依据（估值依据面板用）：只取已算好的持仓字段，不重新取价。 */
+const holdingBasis = ({ symbol, currency, quantity, latestPrice, priceDate, priceBasis, priceSource, priceStale, marketValue }) => ({
+  symbol,
+  currency: currency || 'UNKNOWN',
+  quantity,
+  price: latestPrice ?? null,
+  priceDate: priceDate ?? null,
+  priceBasis: priceBasis ?? null,
+  priceSource: priceSource ?? null,
+  priceStale: priceStale ?? null,
+  marketValue: marketValue ?? null
+});
+
 /**
  * 各券商账户的资产分桶，每户一项，unvalued 为无法估值的标的及原因；一次读流水、一次取价（截至 now）。
  * incomplete：该户有无法估值的标的或现金缺金额；分桶按币种独立，缺价只让对应币种的桶为 null，
@@ -147,6 +160,8 @@ async function valueAccounts(accounts, now = new Date()) {
       buckets,
       cash,
       stalePrices: stalePricesOf(positions),
+      // 逐持仓取价依据：与上面分桶同一次取价、同一批持仓；缺价时 price 为 null、priceDate 为 null
+      holdings: positions.map(holdingBasis),
       unvalued: positions.filter(item => item.marketValue == null).map(({ symbol, currency }) => ({
         symbol, currency: currency || 'UNKNOWN', reason: broken.has(symbol) ? 'LEDGER_INVALID' : 'PRICE_MISSING'
       }))
@@ -182,6 +197,8 @@ async function getAccountValuation(accountId, { now = new Date() } = {}) {
       symbols: reading.unvalued.filter(({ currency }) => currency === item.currency).map(({ symbol, reason }) => ({ symbol, reason })),
       cashMissing: reading.cash.some(cash => cash.currency === item.currency && cash.balance === null)
     })),
+    // 估值实际用到的各标的价格与报价日（同一次取价，缺价标的 price 为 null）
+    holdings: reading.holdings,
     fxRateQuotes: Object.fromEntries(used.filter(currency => quotes[currency]).map(currency => [currency, quotes[currency]]))
   };
 }
