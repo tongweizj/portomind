@@ -16,7 +16,7 @@ const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const AlertEvent = require('@portomind/shared/models/alertEvent');
 const Price = require('@portomind/shared/models/price');
 const RebalanceRecord = require('@portomind/shared/models/rebalanceRecord');
-const fxRateService = require('@portomind/shared/services/fxRate.service');
+const { stubLatestRates } = require('../helpers/fxQuotes');
 const marketData = require('@portomind/shared/services/marketData.service');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
 const { installImportWorld } = require('../helpers/importWorld');
@@ -489,7 +489,7 @@ test('删除账户后家庭总览读回不再包含该账户', async (t) => {
   t.mock.method(RebalanceRecord, 'findOne', () => ({ sort: () => ({ lean: async () => null }) }));
   t.mock.method(AlertEvent, 'aggregate', async () => []);
   t.mock.method(Price, 'find', () => empty);
-  t.mock.method(fxRateService, 'getLatestRates', async () => ({ USD: 7, CAD: 5 }));
+  stubLatestRates(t, { USD: 7, CAD: 5 });
   const names = async () => (await call('GET', '/api/family/summary')).body.data.recentTransactions.map(item => item.accountName).sort();
   assert.deepEqual(await names(), ['合成 Family RESP', '合成 RESP', '合成 其他账户']);
   const scope = await scopeOf(RESP, previewDelete);

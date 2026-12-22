@@ -9,6 +9,7 @@ function matches(doc, filter) {
     if (expected && typeof expected === 'object') {
       return Object.entries(expected).every(([op, value]) => {
         if (op === '$gte') return actual >= value;
+        if (op === '$lte') return actual <= value;
         if (op === '$lt') return actual < value;
         if (op === '$ne') return String(actual) !== String(value);
         if (op === '$exists') return (actual !== undefined) === value;

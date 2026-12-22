@@ -274,6 +274,7 @@ function priceFreshness(latestPrices, symbol) {
   return {
     priceDate: detail.timestamp ? todayString(detail.timestamp) : null,
     priceStale: detail.stale ?? null,
+    priceBasis: detail.basis ?? null,
     priceSource: detail.source ?? null
   };
 }
