@@ -14,9 +14,12 @@
 //   - 任何输入变化都使预览失效，必须重新预览后才能确认；服务端检测到账本变化时同样要求重新预览。
 //   - #112：标题行操作组（重新预览 / 确认导入 / 取消导入，提交后「查看账户流水」）。「确认导入」只认最新一次成功预览：
 //     选择或添加标的后、重新预览进行中或失败时均不可提交；失败可重试，文件、设置与本批选择保留。
-//     「取消导入」在提交前任何状态可用：回到券商账户，本批预览与手动选择随页面卸载丢弃（服务端不持有批次）。
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+//     「返回账户」随时可用。
+// #194：预览一律创建服务端持久化批次（#183）：原文件只上传一次，之后重开、决议、确认、下载待处理 CSV、
+//   回传修正都按批次号（URL ?session=<id>）。确认由服务端按每批 500 条写入并保存进度；关页或中断后从账户的
+//   「历史批次」重新打开，已入账行、余项与分批进度均取自服务端重算的批次视图，页面不自己推断。
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { Upload, Download, RefreshCw, ExternalLink, X } from 'lucide-react';
 import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
 import { TRANSACTION_ACTION_LABELS } from '../../constants/enums';
@@ -28,11 +31,19 @@ import { useBrokerageAccount } from '../../hooks/useBrokerageAccounts';
 import { brokerLabel, isProfilePending, maskedAccountNumber, missingFieldsText, portfolioText } from '../../utils/brokerageAccountDisplay';
 import { downloadImportTemplate } from '../../services/transactionImport.service';
 import {
-  useImportCommit,
+  useCloseImportSession,
+  useCommitImportSession,
+  useCreateImportSession,
   useImportFormat,
-  useImportPreview,
-  usePendingCsvDownload,
+  useImportSessions,
+  useOpenImportSession,
+  useSaveImportDecisions,
+  useSessionPendingCsv,
 } from '../../hooks/useTransactionImport';
+import {
+  ROW_STATUS_LABELS, ROW_STATUS_STYLES, SESSION_STATUS_LABELS, STATUS_COUNT_ORDER,
+  decisionsPatchOf, describeCommit, hydrateFromSession, progressOf,
+} from '../../utils/importSession';
 import ImportMatchResolution from './ImportMatchResolution';
 import ImportInstrumentIssues from './ImportInstrumentIssues';
 import { useInstrumentSelections } from '../../hooks/useInstrumentSelections';
@@ -145,6 +156,56 @@ function ImportError({ error }) {
   );
 }
 
+/** #194：账户下未关闭的导入批次。服务端返回的批次摘要原样展示；打开后由页面重算批次视图。 */
+function ImportSessionHistory({ sessions, loading, error, currentId, busy, onOpen, onClose }) {
+  if (loading || (!error && sessions.length === 0)) return null;
+  return (
+    <Card bodyClassName="space-y-3">
+      <div>
+        <h3 className={PANEL_TITLE}>历史批次</h3>
+        <p className="mt-0.5 text-sm text-gray-500">关闭页面或写入中断后，从这里重新打开同一批次，原文件无需重新上传。</p>
+      </div>
+      {error && <Banner tone="warning">历史批次加载失败：{getApiErrorMessage(error, '请稍后重试')}</Banner>}
+      {sessions.length > 0 && (
+        <DataTable
+          variant="plain"
+          density="compact"
+          label="历史导入批次"
+          rows={sessions}
+          rowKey="sessionId"
+          rowTone={item => (item.sessionId === currentId ? 'warn' : null)}
+          columns={[
+            { key: 'fileName', title: '原文件', render: item => item.fileName || '—' },
+            { key: 'status', title: '状态', nowrap: true, render: item => SESSION_STATUS_LABELS[item.status] || item.status },
+            { key: 'rowCount', title: '行数', align: 'right', render: item => item.rowCount },
+            { key: 'heldCount', title: '待核对保持', align: 'right', render: item => item.heldCount },
+            {
+              key: 'approved',
+              title: '确认',
+              nowrap: true,
+              render: item => (item.approved ? `已确认 ${item.approvalTotal ?? ''} 条` : '未确认'),
+            },
+            { key: 'updatedAt', title: '更新时间', nowrap: true, render: item => String(item.updatedAt || '').replace('T', ' ').slice(0, 16) },
+            {
+              key: 'actions',
+              title: '操作',
+              nowrap: true,
+              render: item => (
+                <span className="flex gap-2">
+                  <Button size="sm" disabled={busy || item.sessionId === currentId} onClick={() => onOpen(item.sessionId)}>
+                    {item.sessionId === currentId ? '当前批次' : '打开'}
+                  </Button>
+                  <Button size="sm" variant="link" disabled={busy} onClick={() => onClose(item.sessionId)}>关闭</Button>
+                </span>
+              ),
+            },
+          ]}
+        />
+      )}
+    </Card>
+  );
+}
+
 export default function ImportTransactions() {
   const { id } = useParams();
   const { data: account, error } = useBrokerageAccount(id);
@@ -186,18 +247,30 @@ function AccountImport({ account }) {
   const [rowFilter, setRowFilter] = useState('all');
   const [preview, setPreview] = useState(null);
   const [stale, setStale] = useState(false);
-  const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   // { text, code?, accounts? }
   const [error, setError] = useState(null);
-  const previewMutation = useImportPreview(account.id);
+  // #194：持久化批次。sessionId 来自 URL ?session=；sessionView 是服务端最近一次返回的批次视图（进度、逐行状态）
+  const [searchParams, setSearchParams] = useSearchParams();
+  const sessionId = searchParams.get('session');
+  const [sessionView, setSessionView] = useState(null);
+  const [commitReport, setCommitReport] = useState(null);
+  // 当前页面已加载 / 创建的批次号，用来区分「自己刚创建」与「用户从历史批次打开另一个」
+  const loadedSessionRef = useRef(null);
+  // 有未保存到批次的决议变化时，重新预览先 PUT decisions（会使既有确认失效）；否则只重算
+  const decisionsDirtyRef = useRef(false);
+  const sessionsQuery = useImportSessions(account.id);
+  const createSession = useCreateImportSession(account.id);
+  const openSession = useOpenImportSession(account.id);
+  const saveDecisions = useSaveImportDecisions(account.id);
+  const closeSession = useCloseImportSession(account.id);
   // 输入修订号：任何使预览失效的变化（输入、选择、添加页保存通知）都递增。预览请求记下发起时的修订号，
   // 只有发起后没有新变化的那次预览才能清除失效与「待重新预览」标记；previewSeq 让过期的响应直接作废。
   const revisionRef = useRef(0);
   const previewSeqRef = useRef(0);
   const correctionInputRef = useRef(null);
-  const commitMutation = useImportCommit(account.id);
-  const pendingCsvMutation = usePendingCsvDownload(account.id);
+  const commitMutation = useCommitImportSession(account.id);
+  const pendingCsvMutation = useSessionPendingCsv(account.id);
 
   // #111：接收添加页的保存通知；只更新展示，是否匹配以重新预览时服务端判定为准
   useEffect(() => subscribeInstrumentSaved(importRunId, (message) => {
@@ -209,7 +282,7 @@ function AccountImport({ account }) {
   }), [importRunId, markSaved]);
 
   // 任一输入变化 → 预览失效（必须重新预览才能确认）
-  const invalidate = () => { revisionRef.current += 1; if (preview) setStale(true); setResult(null); };
+  const invalidate = () => { revisionRef.current += 1; decisionsDirtyRef.current = true; if (preview) setStale(true); };
 
   const showError = (err, fallback, suffix = '') => setError({
     text: `${getApiErrorMessage(err, fallback)}${suffix}`, code: err.code, accounts: err.response?.data?.details?.accounts,
@@ -238,6 +311,15 @@ function AccountImport({ account }) {
     ...overrides,
   });
 
+  // 脱离当前批次：清掉批次号与视图；原批次保留在服务端
+  const detachSession = () => {
+    loadedSessionRef.current = null;
+    decisionsDirtyRef.current = false;
+    setSessionView(null);
+    setCommitReport(null);
+    setSearchParams({}, { replace: true });
+  };
+
   const resetSelections = () => {
     instruments.reset();
     setAddNotice(null);
@@ -251,6 +333,7 @@ function AccountImport({ account }) {
       const bytes = new Uint8Array(reader.result || new ArrayBuffer(0));
       revisionRef.current += 1;
       previewSeqRef.current += 1; // 换文件：进行中的预览结果作废
+      detachSession(); // 新文件 = 新批次（旧批次仍在历史批次中，可再打开）
       setFile({ name: picked.name, text: new TextDecoder('utf-8').decode(bytes), base64: toBase64(bytes) });
       resetSelections();
       setMapping(null);
@@ -259,32 +342,86 @@ function AccountImport({ account }) {
       setCorrections(null);
       setPreview(null);
       setStale(false);
-      setResult(null);
       setError(null);
       setLoading(false);
     };
     reader.readAsArrayBuffer(picked);
   };
 
-  const runPreview = async (overrides) => {
-    if (!file) { setError({ text: '请先选择报表文件' }); return; }
+  // 把批次视图装入页面：预览、进度与逐行状态都以服务端返回为准
+  const adoptView = (view, startRevision) => {
+    setSessionView(view);
+    setPreview(view.preview);
+    setMapping(view.preview.mapping);
+    instruments.applyPreview(view.preview, view.decisions?.symbolMap, startRevision);
+  };
+
+  // 重新打开批次：恢复决议与格式；原文件不回传，只显示文件名
+  const loadSession = async (targetId) => {
+    loadedSessionRef.current = targetId;
     setLoading(true);
     setError(null);
-    setResult(null);
+    setCommitReport(null);
+    setPreview(null);
+    setFile(null);
+    const seq = ++previewSeqRef.current;
+    try {
+      const view = await openSession.mutateAsync(targetId);
+      if (seq !== previewSeqRef.current) return;
+      const restored = hydrateFromSession(view);
+      setImportFormat(restored.format);
+      setResolutions(restored.resolutions);
+      setTimeZone(restored.timeZone);
+      setCorrections(restored.corrections);
+      setAccountConfirmed(false);
+      instruments.reset();
+      for (const [key, symbol] of Object.entries(restored.symbolMap)) instruments.select(key, { symbol });
+      decisionsDirtyRef.current = false;
+      adoptView(view, revisionRef.current);
+      setStale(false);
+    } catch (err) {
+      if (seq !== previewSeqRef.current) return;
+      loadedSessionRef.current = null;
+      setSessionView(null);
+      showError(err, '打开导入批次失败');
+    } finally {
+      if (seq === previewSeqRef.current) setLoading(false);
+    }
+  };
+
+  // 从历史批次打开：URL 的批次号变化且不是本页刚创建的 → 加载
+  useEffect(() => {
+    if (sessionId && sessionId !== loadedSessionRef.current) loadSession(sessionId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
+
+  const runPreview = async (overrides) => {
+    if (!file && !sessionId) { setError({ text: '请先选择报表文件' }); return; }
+    setLoading(true);
+    setError(null);
     // #112：重新预览一开始旧预览即失效；失败时保持失效（不可提交），成功才恢复
     if (preview) setStale(true);
     const startRevision = revisionRef.current;
     const seq = ++previewSeqRef.current;
     try {
-      const payload = buildPayload(overrides);
-      const data = await previewMutation.mutateAsync(payload);
+      let view;
+      if (!sessionId) {
+        // 首次预览：上传原文件并创建批次（之后不再上传文件）
+        view = await createSession.mutateAsync(buildPayload(overrides));
+        loadedSessionRef.current = view.sessionId;
+        setSearchParams({ session: view.sessionId }, { replace: true });
+      } else if (decisionsDirtyRef.current || overrides) {
+        view = await saveDecisions.mutateAsync({
+          sessionId,
+          decisions: decisionsPatchOf({ resolutions, symbolMap, timeZone, mapping, corrections, ...overrides }),
+        });
+      } else {
+        view = await openSession.mutateAsync(sessionId);
+      }
       if (seq !== previewSeqRef.current) return; // 已有更新的预览请求或已换文件
       const changedSince = revisionRef.current !== startRevision;
-      setPreview(data);
-      setMapping(data.mapping);
-      // 发起本次预览前保存的标的已由本次预览按当前目录重新判定：其「待重新预览」标记随之清除；
-      // 预览进行中才到达的保存通知（或期间改了输入 / 选择）不在本次结果内，标记与失效状态保留
-      instruments.applyPreview(data, payload.symbolMap, startRevision);
+      decisionsDirtyRef.current = changedSince;
+      adoptView(view, startRevision);
       if (!changedSince) setAddNotice(null);
       setStale(changedSince);
     } catch (err) {
@@ -296,11 +433,11 @@ function AccountImport({ account }) {
     }
   };
 
-  // #169：下载待处理 CSV。数据行由服务端按当前输入重算；文件在 Excel 中补填后可经标准 CSV 入口预览
+  // #169 / #194：从批次下载待处理 CSV。数据行由服务端按批次的原文件与决议重算；文件在 Excel 中补填后可经标准 CSV 入口预览
   const handleDownloadPending = async () => {
     setError(null);
     try {
-      saveText('portomind-pending-transactions.csv', await pendingCsvMutation.mutateAsync(buildPayload()));
+      saveText('portomind-pending-transactions.csv', await pendingCsvMutation.mutateAsync(sessionId));
     } catch (err) {
       showError(err, '下载待处理 CSV 失败');
     }
@@ -316,7 +453,8 @@ function AccountImport({ account }) {
       const next = { name: picked.name, text: new TextDecoder('utf-8').decode(new Uint8Array(reader.result || new ArrayBuffer(0))) };
       revisionRef.current += 1;
       setCorrections(next);
-      runPreview({ corrections: { name: next.name, encoding: 'text', content: next.text } });
+      // 修正文件随批次决议保存：服务端按 source_ref 对应原报表行，只确认选中行，未修余项留在原批次
+      runPreview({ corrections: next });
     };
     reader.readAsArrayBuffer(picked);
   };
@@ -326,25 +464,58 @@ function AccountImport({ account }) {
     invalidate();
   };
 
-  const handleCommit = async () => {
-    if (!canCommit) return;
+  // #194：关闭批次（不影响已入账流水）。关闭当前批次后回到空白导入页
+  const handleCloseSession = async (targetId) => {
+    try {
+      await closeSession.mutateAsync(targetId);
+      if (targetId === sessionId) {
+        previewSeqRef.current += 1;
+        detachSession();
+        setPreview(null); setStale(false); setFile(null); setLoading(false);
+      }
+    } catch (err) {
+      showError(err, '关闭批次失败');
+    }
+  };
+
+  const startNewImport = () => {
+    previewSeqRef.current += 1;
+    detachSession();
+    setPreview(null); setStale(false); setFile(null); setError(null); setLoading(false);
+    setCorrections(null); setResolutions({}); setMapping(null); setAccountConfirmed(false);
+    resetSelections();
+  };
+
+  // 确认（带预览指纹）或续办（空 body，按服务端已记录的确认范围）。服务端分批写入并保存进度；
+  // 写入若干批后中断也返回 201（interrupted），已写入行不会重复。
+  const runCommit = async (body) => {
     setLoading(true);
     setError(null);
+    const startRevision = revisionRef.current;
     try {
-      const data = await commitMutation.mutateAsync(buildPayload({
-        previewToken: preview.previewToken,
-        ledgerFingerprint: preview.ledgerFingerprint,
-        ...(preview.accountCheck.requiresConfirmation ? { confirmedAccountId: account.id } : {}),
-      }));
-      setResult(data);
-      setStale(true);
+      const view = await commitMutation.mutateAsync({ sessionId, body });
+      adoptView(view, startRevision);
+      setCommitReport({ text: describeCommit(view), interrupted: view.interrupted });
+      setStale(false);
+      decisionsDirtyRef.current = false;
     } catch (err) {
-      if (err.code === 'PREVIEW_STALE' || err.code === 'IMPORT_IN_PROGRESS') setStale(true);
+      if (['PREVIEW_STALE', 'IMPORT_IN_PROGRESS', 'PREVIEW_REQUIRED'].includes(err.code)) setStale(true);
       showError(err, '导入失败');
     } finally {
       setLoading(false);
     }
   };
+
+  const handleCommit = () => {
+    if (!canCommit) return;
+    return runCommit({
+      previewToken: preview.previewToken,
+      ledgerFingerprint: preview.ledgerFingerprint,
+      ...(preview.accountCheck.requiresConfirmation ? { confirmedAccountId: account.id } : {}),
+    });
+  };
+
+  const handleResume = () => runCommit({});
 
   const changeMapping = (columnIndex, key) => {
     const next = { ...(mapping || {}) };
@@ -401,7 +572,7 @@ function AccountImport({ account }) {
     return (
       <>
         {group.createDraft && (
-          <Button size="sm" variant={saved ? 'link' : 'primary'} disabled={loading || Boolean(result)}
+          <Button size="sm" variant={saved ? 'link' : 'primary'} disabled={loading}
             icon={<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />}
             aria-label={`去添加 ${group.rawSymbol}（新标签页）`}
             onClick={() => openAddInstrument(group)}>
@@ -412,10 +583,6 @@ function AccountImport({ account }) {
     );
   };
 
-  const resultRowsByKey = useMemo(
-    () => new Map((result?.rows || []).map(row => [row.rowKey, row])),
-    [result]
-  );
   const columnOptions = format?.columns || [];
   const needsAccountConfirm = Boolean(preview?.accountCheck.requiresConfirmation && !accountConfirmed);
   const canCommit = Boolean(preview && !stale && !preview.blocking && !needsAccountConfirm && !loading);
@@ -423,15 +590,19 @@ function AccountImport({ account }) {
   const goToAccount = () => navigate(ROUTES.BROKERAGE_ACCOUNT_DETAIL(account.id));
   const commitHint = !preview ? null
     : loading ? '处理中…'
-      : stale && !result ? '预览已失效，请先重新预览'
-        : preview.blocking && !result ? (preview.writeCount === 0 && (preview.counts.error || preview.counts.review) && !preview.blockingReasons.some(item => item.code !== 'ROW_ERRORS' && item.code !== 'UNRESOLVED_REVIEW' && item.code !== 'NOTHING_TO_IMPORT')
+      : stale ? '预览已失效，请先重新预览'
+        : preview.blocking ? (preview.writeCount === 0 && (preview.counts.error || preview.counts.review) && !preview.blockingReasons.some(item => item.code !== 'ROW_ERRORS' && item.code !== 'UNRESOLVED_REVIEW' && item.code !== 'NOTHING_TO_IMPORT')
           ? '本次可确认 0 笔，没有可入账的流水；请先处理待处理行'
           : '存在阻塞项，暂不可提交')
-          : needsAccountConfirm && !result ? '请先确认报表属于当前账户'
+          : needsAccountConfirm ? '请先确认报表属于当前账户'
             : null;
   const instrumentIssues = preview?.instrumentIssues || [];
   // 已按本批选择匹配成功的组：保留展示，便于核对或改选
   const matchedGroups = instruments.matchedGroupsOf(instrumentIssues);
+  // #194：批次进度（服务端 progress；尚未确认时为 null）与已入账行数（逐行状态由服务端给出）
+  const progress = progressOf(sessionView);
+  const writtenCount = sessionView?.statusCounts?.written || 0;
+  const canResume = Boolean(sessionView && sessionView.status === 'open' && progress && progress.remaining > 0 && !sessionView.approvalInvalidated);
   const pendingCount = preview ? (preview.counts.error || 0) + (preview.counts.review || 0) : 0;
   const correctionReport = preview?.corrections || null;
   const rejectedCorrections = (preview?.rows || []).filter(row => row.correction?.status === 'rejected');
@@ -496,6 +667,15 @@ function AccountImport({ account }) {
       title: '处置',
       nowrap: true,
       render: ({ disposition }) => <span className={DISPOSITION_STYLES[disposition] || ''}>{DISPOSITION_LABELS[disposition] || disposition}</span>,
+    },
+    {
+      key: 'status',
+      title: '批次状态',
+      nowrap: true,
+      cellTitle: ({ row }) => (row.status === 'written' && row.matches?.[0]?.id ? `账本流水 ${row.matches[0].id}` : undefined),
+      render: ({ row }) => (row.status
+        ? <span className={ROW_STATUS_STYLES[row.status] || ''}>{ROW_STATUS_LABELS[row.status] || row.status}</span>
+        : '—'),
     },
     {
       key: 'settlement',
@@ -623,29 +803,34 @@ function AccountImport({ account }) {
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="批次操作">
           {commitHint && <span className="text-sm text-amber-800" aria-live="polite">{commitHint}</span>}
           {preview && (
-            <Button onClick={() => runPreview()} disabled={loading || !file}
+            <Button onClick={() => runPreview()} disabled={loading || (!file && !sessionId)}
               icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}>
               重新预览
             </Button>
           )}
-          {result ? (
-            <Button variant="primary" onClick={goToAccount}>查看账户流水 →</Button>
-          ) : (
-            <>
-              {preview && (
-                <Button variant="primary" onClick={handleCommit} disabled={!canCommit}
-                  icon={<Upload className="h-4 w-4" aria-hidden="true" />}>
-                  {loading ? '处理中…' : '确认导入'}
-                </Button>
-              )}
-              <Button onClick={goToAccount} disabled={commitMutation.isPending}
-                icon={<X className="h-4 w-4" aria-hidden="true" />}>
-                取消导入
-              </Button>
-            </>
+          {preview && (
+            <Button variant="primary" onClick={handleCommit} disabled={!canCommit}
+              icon={<Upload className="h-4 w-4" aria-hidden="true" />}>
+              {loading ? '处理中…' : '确认导入'}
+            </Button>
           )}
+          {canResume && (
+            <Button variant="primary" onClick={handleResume} disabled={loading || stale}>
+              继续写入（剩余 {progress.remaining} 条）
+            </Button>
+          )}
+          {writtenCount > 0 && <Button onClick={goToAccount}>查看账户流水 →</Button>}
+          <Button onClick={goToAccount} disabled={commitMutation.isPending}
+            icon={<X className="h-4 w-4" aria-hidden="true" />}>
+            {sessionId ? '返回账户（批次已保存）' : '返回账户'}
+          </Button>
         </div>
       </div>
+
+      {/* #194：账户下的历史批次：关页或中断后从这里重新打开 */}
+      <ImportSessionHistory sessions={sessionsQuery.data || []} loading={sessionsQuery.isLoading}
+        error={sessionsQuery.error} currentId={sessionId} busy={loading}
+        onOpen={id => setSearchParams({ session: id })} onClose={handleCloseSession} />
 
       {/* 导入报表：券商账户（由路径锁定）、时区、格式与文件 */}
       <Card bodyClassName="space-y-4">
@@ -699,7 +884,7 @@ function AccountImport({ account }) {
             下载标准模板
           </Button>
         </div>
-        {!preview && (
+        {!preview && !sessionId && (
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="primary" onClick={() => runPreview()} disabled={loading || !file}
               icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}>
@@ -718,16 +903,68 @@ function AccountImport({ account }) {
 
       {preview && (
         <>
+          {sessionView && (
+            <Card bodyClassName="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className={PANEL_TITLE}>批次进度</h3>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" onClick={startNewImport} disabled={loading}>开始新的导入</Button>
+                  <Button size="sm" onClick={() => handleCloseSession(sessionView.sessionId)} disabled={loading}
+                    title="关闭批次不影响已入账流水；关闭后不再出现在历史批次">关闭此批次</Button>
+                </div>
+              </div>
+              <p className="text-sm text-gray-600">
+                原文件「{sessionView.fileName || '—'}」已保存在批次中，无需重新上传 · 批次状态：{SESSION_STATUS_LABELS[sessionView.status] || sessionView.status}
+                {sessionView.heldCount > 0 && ` · 此前待核对且缺少新证据的 ${sessionView.heldCount} 行保持待核对`}
+              </p>
+              {sessionView.approvalInvalidated && (
+                <Banner tone="warning" title="此前的确认已失效">
+                  期初、代码映射或账本发生了变化，旧确认不能继续写入。请重新核对受影响的行，点击「重新预览」后再次「确认导入」。
+                </Banner>
+              )}
+              {commitReport?.text && (
+                <Banner tone={commitReport.interrupted ? 'warning' : 'success'} title={commitReport.interrupted ? '写入中断' : '写入完成'}>
+                  {commitReport.text}
+                </Banner>
+              )}
+              {!commitReport?.interrupted && sessionView.lastError && progress && progress.remaining > 0 && (
+                <Banner tone="warning" title="上次写入未完成">{sessionView.lastError.message}。点击「继续写入」续办，已入账行不会重复。</Banner>
+              )}
+              {progress ? (
+                <div role="status" aria-label="分批写入进度">
+                  <div className="h-2 overflow-hidden rounded bg-gray-100" aria-hidden="true">
+                    <div className="h-2 bg-emerald-600" style={{ width: `${progress.percent}%` }} />
+                  </div>
+                  <p className="mt-1.5 text-sm text-gray-800">
+                    已写入 <strong className="text-emerald-700">{progress.written}</strong> / {progress.total} 条
+                    · 剩余 <strong>{progress.remaining}</strong> 条
+                    {progress.needsRecheck > 0 && <span className="text-amber-700"> · {progress.needsRecheck} 条需重新核对</span>}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-sm text-gray-500">尚未确认写入。确认后系统按每批 {preview.commitLimit} 条分批写入并保存进度。</p>
+              )}
+              <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8" aria-label="逐行状态">
+                {STATUS_COUNT_ORDER.map(key => (
+                  <div key={key} className="rounded-md bg-gray-50 px-2.5 py-1.5">
+                    <dt className="text-xs text-gray-500">{ROW_STATUS_LABELS[key]}</dt>
+                    <dd className={`text-lg font-semibold ${ROW_STATUS_STYLES[key] || ''}`}>{sessionView.statusCounts?.[key] ?? 0}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Card>
+          )}
+
           {/* 批次预览：概要句、账户 / 归属 / 文件、各处置计数 */}
           <Card bodyClassName="space-y-4">
             <h3 className={PANEL_TITLE}>批次预览</h3>
-            {stale && !result && !loading && (
+            {stale && !loading && (
               <Banner tone="warning">
                 输入已变化或账本已更新：当前预览已失效，请点击「重新预览」后再确认。
               </Banner>
             )}
             <p className="-mt-2 text-sm text-gray-500" role="status">
-              {result ? '本批已确认导入，实际写入结果见下方。' : describeBatch(preview.counts)}
+              {describeBatch(preview.counts)}
             </p>
             <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
               <div>
@@ -788,16 +1025,17 @@ function AccountImport({ account }) {
                     {rejectedCorrections.map(row => <li key={`r-${row.rowKey}`}>报表第 {row.rowNumber} 行：{row.correction.reason}</li>)}
                   </ul>
                 )}
-                <Button size="sm" className="mt-2" onClick={removeCorrections} disabled={loading || Boolean(result)}>移除修正文件</Button>
+                <Button size="sm" className="mt-2" onClick={removeCorrections} disabled={loading}>移除修正文件</Button>
               </Banner>
             )}
             {preview.requiresSplit && (
               <Banner tone="info">
                 共 {preview.writeCount} 条待写入，超过每次 {preview.commitLimit} 条上限：
-                本次确认提交第 1 批（{preview.batches[0].count} 条，成对流水不拆开），完成后重新预览同一文件即继续下一批（已入账的行自动跳过）。
+                确认一次后系统分 {preview.batches.length} 批写入（成对流水不拆开）并保存进度；中途中断可从历史批次重新打开，
+                点击「继续写入」续办，原文件无需重传，已入账的行不会重复。
               </Banner>
             )}
-            {preview.accountCheck.requiresConfirmation && !result && (
+            {preview.accountCheck.requiresConfirmation && (
               <Banner tone="warning" title="请确认账户">
                 <p>{preview.accountCheck.reason}。</p>
                 <label className="mt-2 flex items-center gap-2">
@@ -844,7 +1082,7 @@ function AccountImport({ account }) {
             selectedAssets={instruments.selectedAssets}
             savedInstruments={instruments.savedInstruments}
             onSelect={selectInstrument}
-            disabled={loading || Boolean(result)}
+            disabled={loading}
           />
 
           {/* 流水明细：标题左、筛选右 */}
@@ -853,7 +1091,7 @@ function AccountImport({ account }) {
               <h3 className={PANEL_TITLE}>流水明细</h3>
               <input ref={correctionInputRef} type="file" accept=".csv,text/csv" className="hidden"
                 aria-label="上传修正 CSV" onChange={handleCorrectionFile} />
-              <Button size="sm" onClick={() => correctionInputRef.current?.click()} disabled={loading || Boolean(result)}
+              <Button size="sm" onClick={() => correctionInputRef.current?.click()} disabled={loading}
                 title="上传在表格中补填后的待处理 CSV，按来源标识回填到本批次对应的原报表行">
                 上传修正 CSV
               </Button>
@@ -876,11 +1114,10 @@ function AccountImport({ account }) {
               maxHeight="32rem"
               label="导入预览"
               rows={visibleRows.map(row => {
-                const committed = resultRowsByKey.get(row.rowKey);
                 return {
                   row,
                   c: row.candidate,
-                  disposition: committed?.disposition || row.disposition,
+                  disposition: row.disposition,
                   resolution: resolutions[row.rowKey] || {},
                 };
               })}
@@ -919,19 +1156,6 @@ function AccountImport({ account }) {
             </Card>
           )}
 
-          {result && (
-            <Card bodyClassName="space-y-1 text-sm">
-              <h3 className={`${PANEL_TITLE} mb-2`}>当次导入结果</h3>
-              <p>新增：<strong className="text-emerald-700">{result.added}</strong> 条 · 更新：{result.updated} 条 · 跳过：{result.skipped} 条 · 待核对：{result.review} 条</p>
-              {(result.staged > 0 || result.counterpartsWritten > 0) && (
-                <p className="text-indigo-800">
-                  证券划转：暂存待配对 {result.staged || 0} 端（两边账本未变）· 同次写入对端账户 {result.counterpartsWritten || 0} 条
-                </p>
-              )}
-              {result.deferred > 0 && <p className="text-blue-800">尚有 {result.deferred} 条留待下一批：请点击「重新预览」继续。</p>}
-              <Button variant="link" onClick={goToAccount} className="mt-2">查看账户流水 →</Button>
-            </Card>
-          )}
         </>
       )}
     </div>

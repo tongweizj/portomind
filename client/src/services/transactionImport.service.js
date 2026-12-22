@@ -38,6 +38,44 @@ export async function downloadPendingCsv(accountId, payload) {
   }
 }
 
+// #194：可续办的导入批次（服务端 #183）。原文件只在创建批次时上传一次；之后重开、决议、确认、下载都按批次号。
+const sessionBase = (accountId, sessionId) =>
+  `/source-accounts/${accountId}/import/sessions${sessionId ? `/${sessionId}` : ''}`;
+
+export const createImportSession = async (accountId, payload) =>
+  (await api.post(sessionBase(accountId), payload, { timeout: IMPORT_TIMEOUT_MS })).data;
+
+export const listImportSessions = async (accountId) => (await api.get(sessionBase(accountId))).data;
+
+export const getImportSession = async (accountId, sessionId) =>
+  (await api.get(sessionBase(accountId, sessionId), { timeout: IMPORT_TIMEOUT_MS })).data;
+
+export const saveImportDecisions = async (accountId, sessionId, decisions) =>
+  (await api.put(`${sessionBase(accountId, sessionId)}/decisions`, decisions, { timeout: IMPORT_TIMEOUT_MS })).data;
+
+// body 带 previewToken / ledgerFingerprint = 确认当前预览；空对象 = 按已有确认范围续办
+export const commitImportSession = async (accountId, sessionId, body = {}) =>
+  (await api.post(`${sessionBase(accountId, sessionId)}/commit`, body, { timeout: IMPORT_TIMEOUT_MS * 5 })).data;
+
+export const closeImportSession = async (accountId, sessionId) =>
+  (await api.delete(sessionBase(accountId, sessionId))).data;
+
+export async function downloadSessionPendingCsv(accountId, sessionId) {
+  try {
+    const text = await api.get(`${sessionBase(accountId, sessionId)}/pending-csv`, { responseType: 'text', timeout: IMPORT_TIMEOUT_MS });
+    return typeof text === 'string' ? text : String(text ?? '');
+  } catch (error) {
+    const raw = error.response?.data;
+    try {
+      const body = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (body?.message) error.apiMessage = body.message;
+      if (body?.code) error.code = body.code;
+      if (body?.traceId) error.traceId = body.traceId;
+    } catch { /* 非 JSON 错误体：保留默认文案 */ }
+    throw error;
+  }
+}
+
 export const getImportFormat = async () => (await api.get('/transactions/import/format')).data;
 
 // TASK-099：暂存待核对的证券划转一端（先到的一端）；放弃后需重新提供该端报表行
