@@ -90,7 +90,10 @@ cron-worker ──────────────┘
 
 ## 测试
 
-- 使用 Node 内置 `node --test`，无 Jest/Vitest。`server` 测试是 HTTP 级集成测试：`app.listen(0)` + 模型/会话 stub，不依赖 MongoDB；`cron-worker` 测试覆盖 fetcher、日历、重试、各调度器与到期规则。
+- 使用 Node 内置 `node --test`，无 Jest/Vitest。`server` 测试是 HTTP 级集成测试：`app.listen(0)` + 模型/会话 stub；`cron-worker` 测试覆盖 fetcher、日历、重试、各调度器与到期规则。
+- **该用真实 MongoDB 时就用真实库，不用 stub 糊弄。** 凡依赖真实持久层行为的断言（Mongoose 更新路径、唯一索引、聚合、`exclusiveRunKey`/TaskRun 防重、迁移与回读核对、汇率/价格取值），必须连本机真实 MongoDB 的测试库（库名以 `_test` 结尾，如 `portomind_test`）运行；这类用例没有可用 MongoDB 时应明确失败，不得靠 stub 或超时挂住假装通过。纯协议层、不依赖持久层行为的用例仍可用 stub。
+- **测试前先同步测试库。** 每次运行需要真实库的测试之前，先用现成的 `npm run sync:db` 把线上库镜像到测试库：先 `npm run sync:db -- --to portomind_test --dry-run` 核对方向与集合，再 `npm run sync:db -- --to portomind_test`，必要时 `--verify-only` 回读校验。`sync-db.cjs` 的安全守卫只允许目标库名以 `_dev` / `_test` / `_e2e` 结尾；**任何测试都不得把 `MONGO_URI` 指向线上库 `portomind`，也不得对线上库写入**（线上库只作 `sync:db` 的只读来源）。仓库为 public：同步出的数据与测试输出不得带入 Issue/PR。
+- 全量测试加 `--test-timeout`（如 `node --test --test-timeout=30000 ...`），避免单条用例等不到依赖时拖住整个运行。
 - `shared/` 自身没有 test 脚本，只能通过两个后端的测试间接覆盖；改动 shared 逻辑时优先补能穿过 API 或调度层的断言。
 - 任务函数支持 `options.dependencies` 依赖注入（默认回退真实实现），测试用它替换外部协作者。
 - 改了调度器注册或再平衡到期规则，必须同步更新 `cron-worker/test/scheduler.test.js` / `rebalanceScheduler.test.js`。
