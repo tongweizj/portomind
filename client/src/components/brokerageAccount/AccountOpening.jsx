@@ -8,7 +8,7 @@ import { colors } from '../../constants/design-tokens';
 import { useAccountOpening, useCorrectOpening, useCreateOpening, useReconcileOpening } from '../../hooks/useBrokerageAccounts';
 import { getApiErrorMessage } from '../../services/api.client';
 import { formatMoney, formatQuantity } from '../../utils/ledgerDisplay';
-import { costBasisText, coverageSummary, openingFormToPayload, openingToForm, reconcileStatusText } from '../../utils/openingDisplay';
+import { correctionPayload, costBasisText, coverageSummary, isCorrectionDraftStale, openCorrectionDraft, openingFormToPayload, reconcileStatusText } from '../../utils/openingDisplay';
 import { maskedAccountNumber } from '../../utils/brokerageAccountDisplay';
 
 const EMPTY_FORM = {
@@ -29,13 +29,13 @@ const CASH_COLUMNS = [
   { key: 'amount', title: '原币现金', align: 'right', render: row => (row.amount == null ? '缺失' : formatMoney(row.amount)) },
 ];
 
-function OpeningForm({ account, initial, correcting, onSubmit, onCancel, busy, error }) {
+function OpeningForm({ account, initial, correcting, onSubmit, onCancel, busy, error, blocked }) {
   const [form, setForm] = useState(initial);
   const set = (patch) => setForm(current => ({ ...current, ...patch }));
   const setRow = (key, index, patch) => set({ [key]: form[key].map((row, i) => (i === index ? { ...row, ...patch } : row)) });
   const addRow = (key, blank) => set({ [key]: [...form[key], blank] });
   const removeRow = (key, index) => set({ [key]: form[key].filter((_, i) => i !== index) });
-  const ready = form.statementDate && (!correcting || form.reason.trim());
+  const ready = form.statementDate && (!correcting || form.reason.trim()) && !blocked;
   return (
     <form className="space-y-4 text-sm" onSubmit={(event) => { event.preventDefault(); onSubmit(form); }} aria-label={correcting ? '更正期初' : '建立期初'}>
       <p style={{ color: colors.textSecondary }}>
@@ -119,6 +119,7 @@ export default function AccountOpening({ account }) {
   const correct = useCorrectOpening(account.id);
   const reconcile = useReconcileOpening(account.id);
   const [mode, setMode] = useState(null); // 'create' | 'correct'
+  const [draft, setDraft] = useState(null); // 更正草稿：打开时的 baseRevision 与字段（#219）
   const [formError, setFormError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [reconciled, setReconciled] = useState(null);
@@ -131,9 +132,10 @@ export default function AccountOpening({ account }) {
     try {
       const body = openingFormToPayload(form);
       const result = mode === 'correct'
-        ? await correct.mutateAsync({ ...body, baseRevision: opening.revision, reason: form.reason.trim() })
+        ? await correct.mutateAsync(correctionPayload(draft, body, form.reason))
         : await create.mutateAsync(body);
       setMode(null);
+      setDraft(null);
       setReconciled(null);
       const changed = result.readings && (result.readings.positions.changed || result.readings.cash.changed);
       setNotice(`${result.replayed ? '内容未变化，未产生新版本。' : mode === 'correct' ? '期初已更正。' : '期初已建立。'}${changed ? '账户持仓与现金读数已按新期初重放。' : ''}同账户此前的导入确认已失效，请回到导入页重新核对受影响的行。`);
@@ -153,10 +155,20 @@ export default function AccountOpening({ account }) {
   };
 
   if (mode) {
+    const stale = mode === 'correct' && isCorrectionDraftStale(draft, opening);
     return (
       <Card title={mode === 'correct' ? '更正结单期初' : '建立结单期初'}>
-        <OpeningForm account={account} correcting={mode === 'correct'} busy={create.isPending || correct.isPending} error={formError}
-          initial={mode === 'correct' ? openingToForm(opening) : EMPTY_FORM} onSubmit={submit} onCancel={() => { setMode(null); setFormError(null); }} />
+        {stale && (
+          <div className="mb-4">
+            <Banner tone="warning" title={`期初已在别处更新到第 ${opening.revision} 版，当前草稿基于第 ${draft.baseRevision} 版，已禁止提交`}>
+              <p>草稿保留供参考。核对新版本后，点击「加载新版本」以第 {opening.revision} 版重新填写更正。</p>
+              <Button size="sm" onClick={() => { setDraft(openCorrectionDraft(opening)); setFormError(null); }}>加载新版本（放弃当前草稿）</Button>
+            </Banner>
+          </div>
+        )}
+        <OpeningForm key={mode === 'correct' ? `correct-${draft.baseRevision}` : 'create'} account={account} correcting={mode === 'correct'} busy={create.isPending || correct.isPending} error={formError}
+          blocked={stale} initial={mode === 'correct' ? draft.initial : EMPTY_FORM} onSubmit={submit}
+          onCancel={() => { setMode(null); setDraft(null); setFormError(null); }} />
       </Card>
     );
   }
@@ -171,7 +183,7 @@ export default function AccountOpening({ account }) {
         </Card>
       ) : (
         <Card title="结单期初" subtitle={<Chip tone={opening.state === 'active' ? 'success' : 'gray'}>{opening.state === 'active' ? '生效中' : '已被历史取代'}</Chip>}
-          extra={<Button onClick={() => setMode('correct')}>更正期初</Button>} bodyClassName="space-y-4">
+          extra={<Button onClick={() => { setDraft(openCorrectionDraft(opening)); setFormError(null); setMode('correct'); }}>更正期初</Button>} bodyClassName="space-y-4">
           <dl className="grid gap-3 text-sm sm:grid-cols-4">
             <div><dt style={{ color: colors.textSecondary }}>目标账户</dt><dd>{account.alias}（{maskedAccountNumber(account)}）</dd></div>
             <div><dt style={{ color: colors.textSecondary }}>结单日期</dt><dd>{opening.statementDate}（流水自 {opening.replayFrom} 起接续）</dd></div>
