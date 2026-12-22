@@ -1,10 +1,10 @@
-// client/scripts/verify-task-161.cjs
+// client/scripts/verify-v2-fixes.cjs
 //
 // v2.0.0 修复票 验收脚本：启动 Vite + 本机 Chrome（DevTools 协议，真实时钟：图表事件经
 // requestAnimationFrame 节流，--virtual-time-budget 下不可靠），运行
-// client/scripts/fixtures/v2fixes-fixture.jsx 的图表断言。不连真实后端与 MongoDB。
+// client/scripts/fixtures/v2fixes-fixture.jsx 的 #219 / #220 / #221 断言。不连真实后端与 MongoDB。
 //
-// 运行：CHROME_PATH=<chrome 可执行文件> node client/scripts/verify-task-161.cjs
+// 运行：CHROME_PATH=<chrome 可执行文件> node client/scripts/verify-v2-fixes.cjs
 
 const fs = require('fs');
 const net = require('net');
