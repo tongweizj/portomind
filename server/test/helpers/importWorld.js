@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const Transaction = require('@portomind/shared/models/transaction');
 const Asset = require('@portomind/shared/models/asset');
+const Price = require('@portomind/shared/models/price');
 const Portfolio = require('@portomind/shared/models/portfolio');
 const SourceAccount = require('@portomind/shared/models/sourceAccount');
 const ImportBatch = require('@portomind/shared/models/importBatch');
@@ -78,6 +79,7 @@ function query(compute) {
 function single(compute) {
   const chain = {
     select() { return chain; },
+    sort() { return chain; },
     lean: async () => { const doc = compute(); return doc ? clone(doc) : null; },
     then(resolve, reject) { return chain.lean().then(resolve, reject); }
   };
@@ -146,6 +148,15 @@ function installImportWorld(t, world = {}, hooks = {}) {
   t.mock.method(Portfolio, 'find', (filter) => query(() => portfolios.filter(doc => matches(doc, filter))));
   t.mock.method(Portfolio, 'findById', (id) => single(() => portfolios.find(doc => same(doc._id, id))));
 
+  // 估值读最新价（marketData.getLatestPriceRecords）会直接 Asset.aggregate / Price.findOne；
+  // 未接管时 Mongoose 在无连接下缓冲 10 秒才超时，每次触发都白等 10 秒（#203）。世界里没有行情，返回空。
+  // 用例已自行接管行情（如家庭验收）时不覆盖
+  const unmocked = method => !method.mock;
+  if (unmocked(Asset.aggregate)) t.mock.method(Asset, 'aggregate', async (pipeline = []) => {
+    const match = pipeline.find(stage => stage.$match)?.$match || {};
+    return assets.filter(doc => matches(doc, match)).map(doc => ({ symbol: doc.symbol, market: doc.market }));
+  });
+  if (unmocked(Price.findOne)) t.mock.method(Price, 'findOne', () => single(() => null));
   t.mock.method(Asset, 'find', (filter) => query(() => assets.filter(doc => matches(doc, filter))));
   t.mock.method(Asset, 'findOne', (filter) => single(() => assets.find(doc => matches(doc, filter))));
   // #111：从导入预览经标的管理 API 添加标的（POST /api/assets）
