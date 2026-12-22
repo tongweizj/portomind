@@ -1,0 +1,192 @@
+{
+ "sessionId": "synthetic-session-1",
+ "sourceAccountId": "acc-synthetic",
+ "status": "open",
+ "format": "questrade",
+ "fileName": "synthetic.xlsx",
+ "fileHash": "20b873254ea2c8396d90ed7902b80a8f22a4a37f54201094b0549354f34f97bb",
+ "createdAt": "2026-12-22T05:53:04.239Z",
+ "updatedAt": "2026-12-22T05:53:04.239Z",
+ "decisions": {
+  "partial": true
+ },
+ "heldCount": 0,
+ "statusCounts": {
+  "needs_review": 1
+ },
+ "progress": null,
+ "approvalInvalidated": null,
+ "lastError": null,
+ "preview": {
+  "previewToken": "7a9d3dfe071deffaed527df3f47dcce986ebe42b48057927c0a2afa64d957032",
+  "ledgerFingerprint": "9ba700e861bc850bc54e0ed3be435c1de856fae0f34fbf2b49e7adcacb8a3f7d",
+  "sourceAccount": {
+   "id": "6b2a10406220d862eb6a6731",
+   "broker": "questrade",
+   "alias": "合成 QT 32456584041",
+   "accountKeyLast4": "5658",
+   "accountType": null,
+   "portfolioId": null,
+   "portfolioIds": [],
+   "profileStatus": "complete",
+   "missingFields": [],
+   "portfolioName": null
+  },
+  "accountCheck": {
+   "status": "matched",
+   "requiresConfirmation": false,
+   "reason": null,
+   "otherAccounts": []
+  },
+  "requiresTimeZone": false,
+  "timeZoneOptions": [
+   "Asia/Shanghai",
+   "America/Toronto"
+  ],
+  "fileName": "synthetic.xlsx",
+  "format": "questrade",
+  "headers": [
+   "Transaction Date",
+   "Settlement Date",
+   "Action",
+   "Symbol",
+   "Description",
+   "Quantity",
+   "Price",
+   "Gross Amount",
+   "Commission",
+   "Net Amount",
+   "Currency",
+   "Account #",
+   "Activity Type",
+   "Account Type"
+  ],
+  "mapping": {},
+  "rows": [
+   {
+    "rowKey": "R2",
+    "rowNumber": 2,
+    "rowNumberKind": "original",
+    "identity": null,
+    "heldFrom": null,
+    "fileLine": 2,
+    "disposition": "review",
+    "code": "SYMBOL_UNMAPPED",
+    "reason": "报表使用券商内部证券代码，无法对应资产库代码：请在代码映射中为 Z584041@USD 指定资产代码（如 VTI.US、XEQT.TO），或跳过此行",
+    "options": [
+     "symbolMap",
+     "skip"
+    ],
+    "resolved": false,
+    "correction": null,
+    "matches": [],
+    "duplicateOf": null,
+    "targetId": null,
+    "orderConflict": null,
+    "orderResolved": null,
+    "transfer": null,
+    "splitEffect": null,
+    "pair": null,
+    "pairCandidates": [],
+    "symbolMapKey": "Z584041@USD",
+    "symbolMapSource": null,
+    "instrumentKey": "Z584041@USD",
+    "candidate": {
+     "activityType": "buy",
+     "action": "buy",
+     "kind": "trade",
+     "symbol": "Z584041",
+     "reportSymbol": "Z584041",
+     "mappedFrom": null,
+     "date": "2026-03-02T00:00:00.000Z",
+     "dateKind": "date",
+     "timeZone": null,
+     "timeZoneSource": null,
+     "localDate": "2026-03-02",
+     "localTime": null,
+     "settlementDate": "2026-03-03T00:00:00.000Z",
+     "settlementStatus": "known",
+     "quantity": 4,
+     "price": 25,
+     "splitRatio": null,
+     "grossAmount": 100,
+     "fee": 0,
+     "feeSource": "broker",
+     "cashAmount": -100,
+     "cashCurrency": "USD",
+     "cashAmountSource": "broker",
+     "cashFxRate": null,
+     "cashDifference": null,
+     "fundingReasonStatus": null,
+     "withholdingKind": null,
+     "withholdingSource": null,
+     "externalId": null,
+     "pairGroup": null,
+     "counterEvidence": null,
+     "transferCost": null,
+     "transferCostCurrency": null,
+     "transferFxRate": null,
+     "notes": "SYNTHETIC RESP ETF"
+    },
+    "status": "needs_review",
+    "decision": null
+   }
+  ],
+  "instrumentIssues": [
+   {
+    "key": "Z584041@USD",
+    "kind": "match",
+    "rawSymbol": "Z584041",
+    "market": null,
+    "currency": "USD",
+    "code": "SYMBOL_UNMAPPED",
+    "reason": "报表使用券商内部证券代码，无法对应资产库代码：请在代码映射中为 Z584041@USD 指定资产代码（如 VTI.US、XEQT.TO），或跳过此行",
+    "selectedSymbol": null,
+    "createDraft": null,
+    "rowKeys": [
+     "R2"
+    ],
+    "rowNumbers": [
+     2
+    ],
+    "rowCount": 1,
+    "candidates": [
+     {
+      "symbol": "SYNU.US",
+      "name": "合成 USD 标的",
+      "market": "US",
+      "currency": "USD"
+     }
+    ]
+   }
+  ],
+  "positionsAfter": [],
+  "counts": {
+   "add": 0,
+   "update": 0,
+   "skip": 0,
+   "review": 1,
+   "error": 0,
+   "stage": 0,
+   "total": 1
+  },
+  "blocking": true,
+  "partial": true,
+  "corrections": null,
+  "blockingReasons": [
+   {
+    "code": "UNRESOLVED_REVIEW",
+    "reason": "1 行待核对"
+   },
+   {
+    "code": "NOTHING_TO_IMPORT",
+    "reason": "没有需要写入的流水"
+   }
+  ],
+  "commitLimit": 500,
+  "writeCount": 0,
+  "batches": [],
+  "requiresSplit": false,
+  "counterpartAccountIds": []
+ }
+}
