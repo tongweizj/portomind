@@ -6,6 +6,7 @@ import AccountScopeDialog from '../../components/brokerageAccount/AccountScopeDi
 import AccountOpening from '../../components/brokerageAccount/AccountOpening';
 import AccountCash from '../../components/brokerageAccount/AccountCash';
 import AccountPositions from '../../components/brokerageAccount/AccountPositions';
+import ValuationBasisDialog from '../../components/brokerageAccount/ValuationBasisDialog';
 import AccountTransactions from '../../components/brokerageAccount/AccountTransactions';
 import { ErrorState, LoadingState } from '../../components/DataState';
 import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
@@ -34,7 +35,8 @@ export default function BrokerageAccountDetail() {
   const [dialog, setDialog] = useState(null);
   const [tab, setTab] = useState('positions');
   const [showMore, setShowMore] = useState(false);
-  const { data: valuation, isLoading: valuationLoading, isError: valuationError } = useAccountValuation(id);
+  const { data: valuation, isLoading: valuationLoading, isError: valuationError, refetch: refetchValuation, isFetching: valuationFetching } = useAccountValuation(id);
+  const [basisOpen, setBasisOpen] = useState(false);
   useBreadcrumbLabel(account?.alias);
 
   if (isLoading) return <LoadingState />;
@@ -92,6 +94,12 @@ export default function BrokerageAccountDetail() {
                   计算时点 {new Date(valuation.asOf).toLocaleString('zh-CN')}
                 </span>
               )}
+              {valuation && (
+                <>
+                  <Button size="sm" className="ml-2" onClick={() => setBasisOpen(true)}>估值依据</Button>
+                  <Button size="sm" className="ml-1" onClick={() => refetchValuation()} disabled={valuationFetching}>刷新估值</Button>
+                </>
+              )}
             </dd>
           </div>
         </dl>
@@ -114,6 +122,7 @@ export default function BrokerageAccountDetail() {
       {tab === 'positions' && <AccountPositions accountId={id} />}
       {tab === 'opening' && <AccountOpening key={id} account={account} />}
       {tab === 'cash' && <AccountCash key={id} account={account} />}
+      {basisOpen && valuation && <ValuationBasisDialog valuation={valuation} onClose={() => setBasisOpen(false)} />}
       {dialog && (
         <AccountScopeDialog
           accountId={id}
