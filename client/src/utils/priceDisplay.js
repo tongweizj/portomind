@@ -39,22 +39,33 @@ export function fmtPrice(value, currency) {
   return `${meta.symbol}${Number(value).toFixed(meta.digits)}`;
 }
 
-// 最多保留的单价小数位：覆盖行情源实际精度，同时避免浮点尾差（0.1+0.2）刷出长串
-const EXACT_PRICE_MAX_DIGITS = 8;
-
 /**
- * 估值依据的「采用价格」（#221）：保留同次估值响应传回的有效小数位，至少按币种惯用位数（USD 12.30、CNY 1.500），
- * 至多 8 位，去掉多余的尾随 0。普通报价读起来不变，12.3456 不再被四舍五入成 12.35；缺价仍为「—」。
- * 只用于展示单价，不参与任何计算；金额仍用各自现有的显示精度。
+ * 估值依据的「采用价格」（#221）：显示同次估值响应传回的数值本身，不做固定位数舍入。
+ * 至少按币种惯用位数补齐（USD 12.30、CNY 1.500），超出部分按数值实际小数位原样保留（12.123456789、0.000000001），
+ * 因此正价格不会被显示成零。只用于展示单价，不参与任何计算；金额仍用各自现有的显示精度。
  */
 export function fmtPriceExact(value, currency) {
-  if (value == null || Number.isNaN(Number(value))) return '—';
+  if (value == null || value === '' || Number.isNaN(Number(value))) return '—';
+  const number = Number(value);
+  if (!Number.isFinite(number)) return '—';
   const meta = currencyMeta(currency);
-  let text = Number(value).toFixed(EXACT_PRICE_MAX_DIGITS);
+  let text = String(number);
+  const exponent = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/i.exec(text);
+  if (exponent) {
+    // 极小 / 极大数值的科学计数法展开为十进制，避免出现「1e-9」
+    const [, sign, whole, fraction = '', power] = exponent;
+    const shift = Number(power);
+    if (shift < 0) {
+      const digits = whole + fraction;
+      text = `${sign}0.${'0'.repeat(-shift - whole.length)}${digits}`;
+    } else {
+      const digits = (whole + fraction).padEnd(whole.length + shift, '0');
+      text = `${sign}${digits.slice(0, whole.length + shift)}`;
+    }
+  }
   const dot = text.indexOf('.');
-  let end = text.length;
-  while (end - dot - 1 > meta.digits && text[end - 1] === '0') end -= 1;
-  text = text.slice(0, end);
+  const decimals = dot === -1 ? 0 : text.length - dot - 1;
+  if (decimals < meta.digits) text = `${dot === -1 ? text : text.slice(0, dot)}.${(dot === -1 ? '' : text.slice(dot + 1)).padEnd(meta.digits, '0')}`;
   return `${meta.symbol}${text}`;
 }
 
