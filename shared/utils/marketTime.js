@@ -16,17 +16,38 @@ try {
   throw new Error(`Invalid MARKET_TIMEZONE: ${MARKET_TIMEZONE}`);
 }
 
+// #206：这些函数在历史覆盖 / 补采的逐日循环里被反复调用，而 dayjs.tz 与 new Intl.DateTimeFormat 每次都很贵
+// （实测约 66 µs / 39 µs，复用格式化器约 0.75 µs）。日期边界是 (日期, 时区) 的纯函数，做有上限的记忆化；
+// 缓存的是毫秒值，每次返回新的 Date（Date 可变，不能共享）。
+const CACHE_LIMIT = 20000;
+function memoize() {
+  const cache = new Map();
+  return (key, build) => {
+    if (cache.has(key)) return cache.get(key);
+    const value = build();
+    if (cache.size >= CACHE_LIMIT) cache.clear();
+    cache.set(key, value);
+    return value;
+  };
+}
+const dateStringCache = memoize();
+const dateBoundsCache = memoize();
+const monthBoundsCache = memoize();
+
 function isDateString(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;
-  return dayjs.tz(value, MARKET_TIMEZONE).format('YYYY-MM-DD') === value;
+  return dateStringCache(`${MARKET_TIMEZONE}|${value}`, () => dayjs.tz(value, MARKET_TIMEZONE).format('YYYY-MM-DD') === value);
 }
 
 function dateBounds(date) {
   if (!isDateString(date)) throw new Error('Invalid date format. Use YYYY-MM-DD.');
-  const start = dayjs.tz(date, MARKET_TIMEZONE).startOf('day');
-  const nextDate = dayjs.utc(`${date}T00:00:00Z`).add(1, 'day').format('YYYY-MM-DD');
-  const end = dayjs.tz(nextDate, MARKET_TIMEZONE).startOf('day');
-  return { start: start.utc().toDate(), end: end.utc().toDate() };
+  const [start, end] = dateBoundsCache(`${MARKET_TIMEZONE}|${date}`, () => {
+    const startOfDay = dayjs.tz(date, MARKET_TIMEZONE).startOf('day');
+    const nextDate = dayjs.utc(`${date}T00:00:00Z`).add(1, 'day').format('YYYY-MM-DD');
+    const endOfDay = dayjs.tz(nextDate, MARKET_TIMEZONE).startOf('day');
+    return [startOfDay.valueOf(), endOfDay.valueOf()];
+  });
+  return { start: new Date(start), end: new Date(end) };
 }
 
 function monthBounds(year, month) {
@@ -35,19 +56,30 @@ function monthBounds(year, month) {
       !Number.isInteger(month) || month < 1 || month > 12) {
     throw new Error('Invalid year/month.');
   }
-  const start = dayjs.tz(value, MARKET_TIMEZONE).startOf('month');
-  const nextMonth = dayjs.utc(`${value}T00:00:00Z`).add(1, 'month').format('YYYY-MM-DD');
-  const end = dayjs.tz(nextMonth, MARKET_TIMEZONE).startOf('month');
-  return { start: start.utc().toDate(), end: end.utc().toDate() };
+  const [start, end] = monthBoundsCache(`${MARKET_TIMEZONE}|${value}`, () => {
+    const startOfMonth = dayjs.tz(value, MARKET_TIMEZONE).startOf('month');
+    const nextMonth = dayjs.utc(`${value}T00:00:00Z`).add(1, 'month').format('YYYY-MM-DD');
+    const endOfMonth = dayjs.tz(nextMonth, MARKET_TIMEZONE).startOf('month');
+    return [startOfMonth.valueOf(), endOfMonth.valueOf()];
+  });
+  return { start: new Date(start), end: new Date(end) };
 }
 
 // 时区日期字符串：date（UTC 时间点）按 timeZone 解释为 YYYY-MM-DD。
-// 默认时区遵循「调度时区优先，其次 MARKET_TIMEZONE，最后 America/Toronto」（与任务 runKey 语义一致）。
+// 默认时区遵循「调度时区优先，其次 MARKET_TIMEZONE，最后 America/Toronto」（与任务 runKey 语义一致），每次调用读取环境变量。
+const dateFormatters = new Map();
+function dateFormatter(timeZone) {
+  let formatter = dateFormatters.get(timeZone);
+  if (!formatter) {
+    // 非法时区在此抛 RangeError，不会被缓存
+    formatter = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    dateFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 function marketDate(date = new Date(), timeZone = process.env.SCHEDULER_TIMEZONE || process.env.MARKET_TIMEZONE || 'America/Toronto') {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric', month: '2-digit', day: '2-digit'
-  }).format(date);
+  return dateFormatter(timeZone).format(date);
 }
 
 // MARKET_TIMEZONE 语义下的「今天」，即 marketDate 的 MARKET_TIMEZONE 特例。
@@ -58,8 +90,7 @@ function todayString(now = new Date()) {
 function canonicalDayTimestamp(value) {
   const date = dayjs(value);
   if (!date.isValid()) throw new Error('Invalid price timestamp');
-  const marketDate = date.tz(MARKET_TIMEZONE).format('YYYY-MM-DD');
-  return dateBounds(marketDate).start;
+  return dateBounds(marketDate(date.toDate(), MARKET_TIMEZONE)).start;
 }
 
 module.exports = {

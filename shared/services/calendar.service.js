@@ -5,13 +5,10 @@
 // CN/HK 年份未在表中维护时打 warn（每 (market, year) 一次），避免「无节假日」被静默当作全开市。
 
 const dayjs = require('dayjs');
-const utc = require('dayjs/plugin/utc');
-const timezone = require('dayjs/plugin/timezone');
 const { MARKETS, CN_HOLIDAYS, HK_HOLIDAYS } = require('../config/markets');
 const { logger } = require('../config/logger');
+const { marketDate } = require('../utils/marketTime');
 
-dayjs.extend(utc);
-dayjs.extend(timezone);
 
 function normalizeMarket(market) {
   const normalized = String(market || '').trim().toUpperCase();
@@ -27,8 +24,9 @@ function addDays(date, days) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + days));
 }
 
-function isWeekend(date, timeZone) {
-  const day = dayjs(date).tz(timeZone).day();
+// 市场当地日期（YYYY-MM-DD）是否周末。#206：不再每次 dayjs.tz，当地日期由缓存的时区格式化器得出。
+function isWeekendDate(dateStr) {
+  const day = new Date(`${dateStr}T00:00:00Z`).getUTCDay();
   return day === 0 || day === 6;
 }
 
@@ -142,17 +140,25 @@ function staticHolidaysFor(table, label, eventName, year) {
   return closed;
 }
 
+// 闭市日集合按 (市场, 年) 缓存（只读；逐日循环里每天都会取一次）
+const holidayCache = new Map();
+function cachedHolidays(market, year) {
+  const key = `${market}:${year}`;
+  if (!holidayCache.has(key)) holidayCache.set(key, market === 'US' ? usHolidays(year) : caHolidays(year));
+  return holidayCache.get(key);
+}
+
 // 判断 market（US / CA / CN* / HK）在 date（默认当天，按市场时区解释）是否为交易日。
 function isMarketOpenToday(market, date = new Date()) {
   const normalized = normalizeMarket(market);
   const config = MARKETS[normalized];
   if (!config) throw new Error(`Unsupported market: ${market}`);
 
-  const marketDay = dayjs(date).tz(config.timezone);
-  const dateStr = marketDay.format('YYYY-MM-DD');
-  const year = marketDay.year();
+  // 调用方可能传 Date、ISO 字符串或 dayjs 对象：沿用 dayjs 归一化（解析很便宜，贵的是 .tz）
+  const dateStr = marketDate(dayjs(date).toDate(), config.timezone);
+  const year = Number(dateStr.slice(0, 4));
 
-  if (isWeekend(date, config.timezone)) return false;
+  if (isWeekendDate(dateStr)) return false;
 
   if (normalized === 'CN') {
     const closed = staticHolidaysFor(CN_HOLIDAYS, 'CN', 'CN_HOLIDAYS_YEAR_NOT_MAINTAINED', year);
@@ -164,8 +170,7 @@ function isMarketOpenToday(market, date = new Date()) {
     return !closed.includes(dateStr);
   }
 
-  const holidays = normalized === 'US' ? usHolidays(year) : caHolidays(year);
-  return !holidays.has(dateStr);
+  return !cachedHolidays(normalized, year).has(dateStr);
 }
 
 module.exports = { isMarketOpenToday, normalizeMarket, easterSunday, usHolidays, caHolidays };
