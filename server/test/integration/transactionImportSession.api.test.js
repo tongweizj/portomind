@@ -309,3 +309,70 @@ test('续办时账户期初印记与确认时不一致（绕过失效钩子）�
   assert.equal(resumed.status, 409, JSON.stringify(resumed.body));
   assert.equal(world.transactions.length, before);
 });
+
+// #194：重开批次后客户端不再持有原文件，待处理 CSV 与修正回传都只凭批次号
+test('批次内下载待处理 CSV、部分修正回传：只确认选中行，未修余项留在原批次且来源可回读', async (t) => {
+  const { parseCsv, toCsvLine } = require('@portomind/shared/services/transactionImport/csv');
+  const world = freshWorld(t);
+  // R2 可入账；R3、R4 缺数量（错误）
+  const view = await create(input(csv([{ trade_date: '2026-03-02' }, { trade_date: '2026-03-03', quantity: '' }, { trade_date: '2026-03-04', quantity: '' }])));
+  assert.equal(statusOf(view, 3), 'error');
+
+  const download = await fetch(`${baseUrl}${base}/${view.sessionId}/pending-csv`, { headers: { cookie: authHeaders().cookie } });
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get('x-pending-row-count'), '2');
+  const [header, ...records] = parseCsv(await download.text());
+  const names = header.cells;
+  assert.deepEqual(records.map(record => record.cells[names.indexOf('original_row')]), ['3', '4']);
+  assert.ok(records.every(record => record.cells[names.indexOf('source_ref')]));
+
+  // 只修第 3 行
+  const fixed = records.map(record => {
+    const cells = [...record.cells];
+    if (cells[names.indexOf('original_row')] === '3') cells[names.indexOf('quantity')] = '2';
+    return cells;
+  });
+  const content = `\uFEFF${[toCsvLine(names), ...fixed.map(toCsvLine)].join('\r\n')}\r\n`;
+  const saved = await call('PUT', `${base}/${view.sessionId}/decisions`, { corrections: { name: 'fixed.csv', encoding: 'text', content } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(statusOf(saved.body.data, 3), 'ready');
+  assert.equal(statusOf(saved.body.data, 4), 'error');
+
+  const commit = await call('POST', `${base}/${view.sessionId}/commit`, confirmBody(saved.body.data));
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+  assert.equal(commit.body.data.written.added, 2);
+  assert.equal(world.transactions.length, 2);
+  const reopened = (await call('GET', `${base}/${view.sessionId}`)).body.data;
+  assert.equal(statusOf(reopened, 2), 'written');
+  assert.equal(statusOf(reopened, 3), 'written');
+  assert.equal(statusOf(reopened, 4), 'error');
+  assert.equal(reopened.status, 'open');
+  assert.ok(world.transactions.every(tx => tx.source.sourceRef));
+});
+
+test('批次内下载待处理 CSV：没有待处理行 422，他账户批次 404', async (t) => {
+  freshWorld(t);
+  const view = await create(input(csv([{ trade_date: '2026-03-02' }])));
+  const none = await fetch(`${baseUrl}${base}/${view.sessionId}/pending-csv`, { headers: { cookie: authHeaders().cookie } });
+  assert.equal(none.status, 422);
+  assert.equal((await none.json()).code, 'NO_PENDING_ROWS');
+  const other = await fetch(`${baseUrl}/api/source-accounts/64b000000000000000000d99/import/sessions/${view.sessionId}/pending-csv`, { headers: { cookie: authHeaders().cookie } });
+  assert.ok([404, 400].includes(other.status));
+});
+
+test('移除已保存的修正文件（corrections: null）：回到原行状态，时区可用空串清除', async (t) => {
+  freshWorld(t);
+  const view = await create(input(csv([{ trade_date: '2026-03-02', quantity: '' }])));
+  const download = await fetch(`${baseUrl}${base}/${view.sessionId}/pending-csv`, { headers: { cookie: authHeaders().cookie } });
+  const { parseCsv, toCsvLine } = require('@portomind/shared/services/transactionImport/csv');
+  const [header, record] = parseCsv(await download.text());
+  const cells = [...record.cells];
+  cells[header.cells.indexOf('quantity')] = '3';
+  const content = [toCsvLine(header.cells), toCsvLine(cells)].join('\r\n');
+  const fixed = await call('PUT', `${base}/${view.sessionId}/decisions`, { corrections: { name: 'f.csv', encoding: 'text', content }, timeZone: 'America/Toronto' });
+  assert.equal(statusOf(fixed.body.data, 2), 'ready');
+  const removed = await call('PUT', `${base}/${view.sessionId}/decisions`, { corrections: null, timeZone: '' });
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  assert.equal(statusOf(removed.body.data, 2), 'error');
+  assert.equal(removed.body.data.decisions.corrections, null);
+});
