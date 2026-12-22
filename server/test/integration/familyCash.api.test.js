@@ -13,7 +13,7 @@ const { installAdminSession, uninstallSessionStub, authHeaders } = require('../h
 const { installImportWorld, matches } = require('../helpers/importWorld');
 const Portfolio = require('@portomind/shared/models/portfolio');
 const RebalanceRecord = require('@portomind/shared/models/rebalanceRecord');
-const fxRateService = require('@portomind/shared/services/fxRate.service');
+const { stubLatestRates } = require('../helpers/fxQuotes');
 const marketData = require('@portomind/shared/services/marketData.service');
 
 const A = '64b000000000000000000c01';
@@ -83,7 +83,7 @@ function freshWorld(t, { transactions = [], rates = { USD: 7, CAD: 5 } } = {}) {
   });
   t.mock.method(RebalanceRecord, 'deleteMany', async () => ({ deletedCount: 0 }));
   t.mock.method(RebalanceRecord, 'find', () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }));
-  t.mock.method(fxRateService, 'getLatestRates', async () => rates);
+  stubLatestRates(t, rates);
   t.mock.method(marketData, 'getLatestPrices', async symbols =>
     Object.fromEntries(symbols.map(symbol => [symbol, symbol === 'VTI.US' ? 120 : null])));
   t.mock.method(marketData, 'getLatestPriceDetails', async symbols =>

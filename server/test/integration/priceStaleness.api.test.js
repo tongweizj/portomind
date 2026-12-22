@@ -12,7 +12,7 @@ const Asset = require('@portomind/shared/models/asset');
 const Portfolio = require('@portomind/shared/models/portfolio');
 const Price = require('@portomind/shared/models/price');
 const RebalanceRecord = require('@portomind/shared/models/rebalanceRecord');
-const fxRateService = require('@portomind/shared/services/fxRate.service');
+const { stubLatestRates } = require('../helpers/fxQuotes');
 const { todayString } = require('@portomind/shared/utils/marketTime');
 
 const PORTFOLIO = '64b000000000000000000a01';
@@ -73,7 +73,7 @@ function freshWorld(t, prices) {
   t.mock.method(RebalanceRecord, 'findOne', () => ({ sort: () => ({ lean: async () => null }) }));
   t.mock.method(RebalanceRecord.prototype, 'save', async function save() { return this; });
   t.mock.method(Portfolio, 'findByIdAndUpdate', async () => null);
-  t.mock.method(fxRateService, 'getLatestRates', async () => ({ USD: 7, CAD: 5 }));
+  stubLatestRates(t, { USD: 7, CAD: 5 });
 }
 
 const freshAndOld = () => ({

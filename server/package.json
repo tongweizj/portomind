@@ -4,7 +4,11 @@
   "description": "PortoMind REST API（Express + MongoDB）。业务引擎来自 @portomind/shared，本进程不持有任何 cron 调度。",
   "main": "server.js",
   "scripts": {
-    "test": "node --test test/integration/*.test.js",
+    "test": "node --test --test-timeout=30000 test/integration/*.test.js",
+    "test:db": "npm run test:db:run",
+    "pretest:db": "npm run test:db:sync",
+    "test:db:sync": "node ../scripts/sync-db.cjs --to portomind_test",
+    "test:db:run": "node --test --test-timeout=30000 --require ./test/helpers/realDb.cjs test/integration/*.test.js",
     "dev": "nodemon server.js",
     "start": "node server.js",
     "sync:prices": "node tasks/dailySync.js",
