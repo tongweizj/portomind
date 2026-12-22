@@ -290,3 +290,20 @@ test('报表账号已与账户匹配（无需另行确认账户）：写入中�
   assert.equal(rows.length, 600);
   assert.equal(new Set(rows.map(tx => tx.source.sourceRef)).size, 600);
 });
+
+test('内容完全相同的无编号现金行：第一行入账后第二行仍待核对，续办不写入（真实库，rawHash 经持久层回读）', async (t) => {
+  stubPrices(t);
+  const a = await newAccount('丙');
+  const cash = overrides => ({ activity_type: 'interest', symbol: '', market: '', quantity: '', unit_price: '', cash_amount: '5', commission: '', trade_date: '2026-03-02', ...overrides });
+  const view = await create(a.id, input(csv([cash(), cash(), { trade_date: '2026-03-05' }], a.number)));
+  assert.deepEqual([statusOf(view, 2), statusOf(view, 3)], ['ready', 'needs_review']);
+  assert.equal((await call('POST', `${sessionsPath(a.id)}/${view.sessionId}/commit`, confirmBody(view))).status, 201);
+  const rows = await ledger(a.id);
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every(tx => tx.source?.rawHash), '持久化的流水带 rawHash');
+
+  const reopened = (await call('GET', `${sessionsPath(a.id)}/${view.sessionId}`)).body.data;
+  assert.equal(statusOf(reopened, 3), 'needs_review');
+  assert.ok((await call('POST', `${sessionsPath(a.id)}/${view.sessionId}/commit`, {})).status < 300);
+  assert.equal((await ledger(a.id)).filter(tx => tx.action === 'interest').length, 1, '续办没有写入第 3 行');
+});

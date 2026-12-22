@@ -376,3 +376,27 @@ test('移除已保存的修正文件（corrections: null）：回到原行状态
   assert.equal(statusOf(removed.body.data, 2), 'error');
   assert.equal(removed.body.data.decisions.corrections, null);
 });
+
+test('文件内内容完全相同的无编号现金行：先写入第一行后，第二行仍待核对，续办不得替用户决定写入', async (t) => {
+  const world = freshWorld(t);
+  // 第 2、3 行同日同类型同币种同金额，无原成交编号 → 第 3 行 CASH_DUPLICATE_IN_FILE（待核对）
+  const view = await create(input(csv([
+    { activity_type: 'interest', symbol: '', market: '', quantity: '', unit_price: '', commission: '', cash_amount: '5', trade_date: '2026-03-02' },
+    { activity_type: 'interest', symbol: '', market: '', quantity: '', unit_price: '', commission: '', cash_amount: '5', trade_date: '2026-03-02' },
+    { trade_date: '2026-03-05' }
+  ])));
+  assert.deepEqual([statusOf(view, 2), statusOf(view, 3)], ['ready', 'needs_review']);
+
+  const commit = await call('POST', `${base}/${view.sessionId}/commit`, confirmBody(view));
+  assert.equal(commit.status, 201, JSON.stringify(commit.body));
+  assert.equal(world.transactions.length, 2, '只写入第 2 行与第 4 行');
+
+  const reopened = (await call('GET', `${base}/${view.sessionId}`)).body.data;
+  assert.equal(statusOf(reopened, 2), 'written');
+  assert.equal(statusOf(reopened, 3), 'needs_review', '第 3 行没有用户决议，不能因第 2 行入账而变成「已确认待写入」');
+
+  const resume = await call('POST', `${base}/${view.sessionId}/commit`, {});
+  assert.ok(resume.status < 300, JSON.stringify(resume.body));
+  assert.equal(world.transactions.length, 2, '续办没有写入第 3 行');
+  assert.equal(world.transactions.filter(tx => tx.action === 'interest').length, 1);
+});
