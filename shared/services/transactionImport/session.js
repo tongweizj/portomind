@@ -21,6 +21,7 @@ const { computePreview, toPreviewResponse } = require('./preview');
 const { commitImport } = require('./confirm');
 const { HELD_CODES, approvalSnapshotOf } = require('./heldRows');
 const { invalidateApprovals } = require('./approvalInvalidation');
+const { downloadPendingCsv } = require('./pendingCsv');
 const { openingStampOf } = require('../transaction/accountOpening');
 
 const LEASE_MS = 5 * 60 * 1000;
@@ -194,6 +195,12 @@ async function getSession(accountId, sessionId) {
   return describe(view.session, view.preview, view.approvedKeys);
 }
 
+/** #194：从持久化批次导出待处理 CSV（原文件、决议与「待核对保持」都取自批次，客户端不必再持有文件）。 */
+async function downloadSessionPendingCsv(accountId, sessionId) {
+  const session = await loadSession(accountId, sessionId);
+  return downloadPendingCsv(accountId, inputOf(session), { held: session.held, approval: session.approval || null });
+}
+
 /** 保存决议 / 映射 / 时区。决议变化使既有确认失效（须重新预览并确认），已入账的行不受影响。 */
 async function saveDecisions(accountId, sessionId, patch) {
   const session = await loadSession(accountId, sessionId);
@@ -260,7 +267,8 @@ async function commitSession(accountId, sessionId, body = {}) {
       const approval = {
         previewToken: body.previewToken,
         approvedAt: new Date().toISOString(),
-        confirmedAccountId: body.confirmedAccountId,
+        // 未提供（报表账号已与账户匹配）时不写入字段：真实库会把 undefined 存成 null，续办再被当作「另一个账户」
+        ...(body.confirmedAccountId ? { confirmedAccountId: body.confirmedAccountId } : {}),
         openingStamp: openingStampOf(view.preview.account) ?? null,
         total: view.preview.batches.reduce((sum, batch) => sum + batch.count, 0),
         rows: planned.map(approvalSnapshotOf)
@@ -278,7 +286,7 @@ async function commitSession(accountId, sessionId, body = {}) {
           ...inputOf(current),
           previewToken: preview.previewToken,
           ledgerFingerprint: preview.ledgerFingerprint,
-          confirmedAccountId: current.approval.confirmedAccountId
+          ...(current.approval.confirmedAccountId ? { confirmedAccountId: current.approval.confirmedAccountId } : {})
         }, options);
       } catch (error) {
         // 已写入过的批次：保留进度、返回中断原因，重试即可续办；一批都未写入则按原错误响应
@@ -305,4 +313,4 @@ async function commitSession(accountId, sessionId, body = {}) {
   return { ...described, written, interrupted };
 }
 
-module.exports = { createSession, listSessions, getSession, saveDecisions, closeSession, commitSession, invalidateApprovals };
+module.exports = { createSession, listSessions, getSession, saveDecisions, closeSession, commitSession, invalidateApprovals, downloadSessionPendingCsv };

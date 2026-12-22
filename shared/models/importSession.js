@@ -17,6 +17,8 @@ const ImportSessionSchema = new mongoose.Schema({
   held: { type: mongoose.Schema.Types.Mixed, default: {} },
   // 用户确认的预览：{ previewToken, approvedAt, confirmedAccountId, total, rows: [{ key, symbol, currency, assetId, disposition }] }
   approval: { type: mongoose.Schema.Types.Mixed, default: null },
+  // 期初 / 映射变化使确认失效的原因：{ reason, at }。须在 schema 中声明，否则严格模式会丢弃，页面看不到失效提示（#194）
+  approvalInvalidated: { type: mongoose.Schema.Types.Mixed, default: null },
   // 最近一次预览得出的逐行状态快照，供回查（含已写入流水号）
   rows: { type: mongoose.Schema.Types.Mixed, default: [] },
   lastError: { type: mongoose.Schema.Types.Mixed, default: null },

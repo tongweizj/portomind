@@ -120,8 +120,8 @@ function buildPendingCsv(rows) {
  * 以与预览相同的入参重算预览，导出全部错误与待核对行。
  * 无法识别任何流水（表头 / 整批问题）或没有待处理行时抛 422，由页面提示。
  */
-async function downloadPendingCsv(accountId, input) {
-  const preview = await computePreview(accountId, input);
+async function downloadPendingCsv(accountId, input, options = {}) {
+  const preview = await computePreview(accountId, input, options);
   const missingColumns = preview.blockingReasons.find(reason => reason.code === 'MISSING_COLUMNS');
   if (missingColumns) {
     throw businessError(422, 'PENDING_CSV_UNAVAILABLE', `无法识别报表中的流水，请先解决整批问题：${missingColumns.reason}`);
