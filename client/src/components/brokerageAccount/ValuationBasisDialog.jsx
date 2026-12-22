@@ -3,14 +3,14 @@
 import { DataTable } from '../DataTable';
 import { Banner, Button, Modal } from '../ui';
 import { colors } from '../../constants/design-tokens';
-import { fmtPrice } from '../../utils/priceDisplay';
+import { fmtPriceExact } from '../../utils/priceDisplay';
 import { formatMoney, formatQuantity } from '../../utils/ledgerDisplay';
 import { formatCnyFixed, missingReasonText, priceBasisText, rateSourceText } from '../../utils/householdDisplay';
 
 const HOLDING_COLUMNS = [
   { key: 'symbol', title: '标的' },
   { key: 'quantity', title: '数量', align: 'right', render: row => formatQuantity(row.quantity) },
-  { key: 'price', title: '采用价格', align: 'right', render: row => fmtPrice(row.price, row.currency) },
+  { key: 'price', title: '采用价格', align: 'right', render: row => fmtPriceExact(row.price, row.currency) },
   { key: 'priceDate', title: '实际报价日', render: row => row.priceDate || '—' },
   { key: 'priceBasis', title: '价格依据', render: row => priceBasisText(row) },
   { key: 'marketValue', title: '原币市值', align: 'right', render: row => (row.marketValue == null ? '—' : `${formatMoney(row.marketValue)} ${row.currency}`) },
