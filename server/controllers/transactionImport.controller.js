@@ -51,6 +51,19 @@ exports.downloadPendingCsv = async (req, res, next) => {
   }
 };
 
+// #194：从持久化批次下载待处理 CSV（原文件取自批次，不必重新上传）
+exports.downloadSessionPendingCsv = async (req, res, next) => {
+  try {
+    const { csv, count } = await transactionImport.downloadSessionPendingCsv(req.params.id, req.params.sid);
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', 'attachment; filename="portomind-pending-transactions.csv"');
+    res.set('X-Pending-Row-Count', String(count));
+    return res.status(200).send(csv);
+  } catch (error) {
+    return respondError(req, res, next, error);
+  }
+};
+
 // #184：已核实券商代码映射的查询 / 保存（含核实依据）/ 删除
 const mappingHandler = run => async (req, res, next) => {
   try {

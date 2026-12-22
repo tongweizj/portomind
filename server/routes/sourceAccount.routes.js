@@ -35,6 +35,8 @@ router.get('/:id/import/sessions/:sid', importController.getSession);
 router.put('/:id/import/sessions/:sid/decisions', importController.saveSessionDecisions);
 router.post('/:id/import/sessions/:sid/commit', importController.commitSession);
 router.delete('/:id/import/sessions/:sid', importController.closeSession);
+// #194：批次内下载待处理 CSV（只读；原文件取自批次）
+router.get('/:id/import/sessions/:sid/pending-csv', importController.downloadSessionPendingCsv);
 // #169：下载待处理流水 CSV（POST 仅因携带文件内容；不写库）
 router.post('/:id/import/pending-csv', importController.downloadPendingCsv);
 // #184：已核实券商代码映射（按账户所属券商 + 报表格式复用，带核实依据）

@@ -38,6 +38,20 @@ export default function ImportMatchResolution({ row, resolution, onChange }) {
   // 佣金未知行只带 skip：沿用简单的「跳过」勾选，不展示匹配区块
   const isMatchRow = row.matches.length > 0 || row.duplicateOf;
   if (!actions.length) return null;
+  // #194：此前待核对、账本变化后缺少新证据而保持待核对的行（HELD_FOR_REVIEW）：用户逐行确认「新增」或「跳过」
+  if (!isMatchRow && row.code === 'HELD_FOR_REVIEW') {
+    return (
+      <div className="mt-1 flex flex-wrap items-center gap-3">
+        {actions.map(action => (
+          <label key={action} className="flex items-center gap-1">
+            <input type="radio" name={`held-${row.rowKey}`} checked={resolution.action === action}
+              onChange={() => onChange({ action })} />
+            {action === 'add' ? '确认为另一笔，新增' : '跳过此行'}
+          </label>
+        ))}
+      </div>
+    );
+  }
   if (!isMatchRow) {
     return (
       <label className="mt-1 flex items-center gap-1">
