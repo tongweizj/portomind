@@ -9,11 +9,11 @@ import { formatMoney, formatQuantity } from '../../utils/ledgerDisplay';
 import { fmtPrice } from '../../utils/priceDisplay';
 import { needsPriceWarning } from '../../utils/priceFreshness';
 import { AssetCell, PnlText, PriceWithDate } from '../holding/HoldingCells';
-import { describeHoldingPnl, describeRealizedPnl } from '../../utils/holdingDisplay';
+import { describeHoldingPnl, describePnlAmount } from '../../utils/holdingDisplay';
 import StalePriceBanner from '../StalePriceBanner';
 
 const holdingPnl = row => describeHoldingPnl({ amount: row.unrealizedPnl, pct: row.pnlPct });
-const realizedPnl = row => describeRealizedPnl(row.realizedPnl);
+const realizedPnl = row => describePnlAmount(row.realizedPnl);
 const renderHoldingPnl = row => { const { text, tone } = holdingPnl(row); return <PnlText text={text} tone={tone} />; };
 const renderRealizedPnl = row => { const { text, tone } = realizedPnl(row); return <PnlText text={text} tone={tone} />; };
 
@@ -34,7 +34,7 @@ const TOTAL_COLUMNS = [
   { key: 'currency', title: '币种合计' },
   { key: 'remainingCost', title: '剩余成本', align: 'right', render: row => formatMoney(row.remainingCost) },
   { key: 'marketValue', title: '市值', align: 'right', render: row => formatMoney(row.marketValue) },
-  { key: 'unrealizedPnl', title: '持有收益', align: 'right', render: row => { const { text, tone } = describeRealizedPnl(row.unrealizedPnl); return <PnlText text={text} tone={tone} />; } },
+  { key: 'unrealizedPnl', title: '持有收益', align: 'right', render: row => { const { text, tone } = describePnlAmount(row.unrealizedPnl); return <PnlText text={text} tone={tone} />; } },
   { key: 'realizedPnl', title: '累计收益', align: 'right', render: renderRealizedPnl },
 ];
 
