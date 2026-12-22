@@ -86,7 +86,10 @@ async function applyVerifiedMappings(rows, { broker, format, unresolved = false 
     if (!found.length) continue;
     const describe = item => `${item.assetSymbol}（${currencyOf.get(item.assetSymbol) || '资产不存在'}；依据 ${item.evidence?.source} ${item.evidence?.reference}）`;
     const candidate = row.candidate;
+    // 二次映射（unresolved）转为待核对时，清掉按原报表代码解析留下的候选，避免与已核实映射候选并存
+    const dropStaleOptions = () => { if (unresolved) { candidate.symbolOptions = null; candidate.symbolOptionsFound = null; } };
     if (found.length > 1) {
+      dropStaleOptions();
       candidate.verifiedMappingOptions = found.map(item => item.assetSymbol);
       row.verifiedMappingIssue = true;
       markReview(row, 'SYMBOL_AMBIGUOUS', `代码 ${key} 有多个已核实映射候选：${found.map(describe).join(' / ')}，无法自动选择：请在代码映射中选择其一或跳过`, ['symbolMap', 'skip']);
@@ -94,9 +97,12 @@ async function applyVerifiedMappings(rows, { broker, format, unresolved = false 
       continue;
     }
     const [mapping] = found;
+    // 二次映射不采用指向已不存在资产的映射：保留原报表代码的 ASSET_NOT_FOUND 提示
+    if (unresolved && !currencyOf.has(mapping.assetSymbol)) continue;
     const assetCurrency = currencyOf.get(mapping.assetSymbol);
     const listingCurrency = candidate.pricesInAssetCurrency ? null : candidate.listingCurrency;
     if (assetCurrency && listingCurrency && assetCurrency !== listingCurrency) {
+      dropStaleOptions();
       candidate.verifiedMappingOptions = [mapping.assetSymbol];
       row.verifiedMappingIssue = true;
       markReview(row, 'CURRENCY_MISMATCH', `已核实映射 ${key} → ${describe(mapping)} 的资产币种与报表证券币种 ${listingCurrency} 不一致：请核对映射依据，或在代码映射中另选标的 / 跳过`, ['symbolMap', 'skip']);
