@@ -203,6 +203,25 @@ async function getAccountValuation(accountId, { now = new Date() } = {}) {
   };
 }
 
+/** 归档组合仅在仍有成员账户时列出，使各项贡献与总额对得上。accounts：带 portfolioId 的账户读数或账户文档。 */
+function listedPortfolios(portfolios, accounts) {
+  const occupied = new Set(accounts.map(item => String(item.portfolioId)));
+  return portfolios
+    .filter(item => !item.archived || occupied.has(String(item._id)))
+    .map(item => ({ portfolioId: String(item._id), name: item.name, currency: item.currency, archived: Boolean(item.archived) }));
+}
+
+/** 按当前组合归属分组（与家庭总览同一规则）：每个账户只出现一次，不在列组合的账户并为「未分配账户」排在末尾。 */
+function groupAccounts(portfolios, accounts) {
+  const groups = listedPortfolios(portfolios, accounts).map(item => ({ ...item, accountIds: [] }));
+  const byId = new Map(groups.map(group => [group.portfolioId, group]));
+  const unassigned = { portfolioId: null, name: UNASSIGNED_NAME, currency: null, accountIds: [] };
+  for (const { accountId, portfolioId } of accounts) {
+    (byId.get(String(portfolioId)) || unassigned).accountIds.push(accountId);
+  }
+  return unassigned.accountIds.length ? [...groups, unassigned] : groups;
+}
+
 /**
  * 数据库编排：聚合家庭汇总 + 最近动态。
  * @param {Object} [options]
@@ -215,7 +234,6 @@ async function computeFamilySummary({ now = new Date() } = {}) {
   ]);
   const portfolioNames = new Map(portfolios.map(item => [String(item._id), item.name]));
   const accountById = new Map(accounts.map(item => [String(item._id), item]));
-  const occupied = new Set(accounts.map(item => String(item.portfolioId)));
 
   const [accountValues, fxRateQuotes, recentTransactions, recentRebalanceRecords] = await Promise.all([
     valueAccounts(accounts, now),
@@ -227,10 +245,7 @@ async function computeFamilySummary({ now = new Date() } = {}) {
   const rates = Object.fromEntries(Object.entries(fxRateQuotes).map(([currency, quote]) => [currency, quote.rateToCny]));
   const summary = buildFamilySummary({
     accounts: accountValues,
-    // 归档组合仅在仍有成员账户时列出，使各项贡献与总额对得上
-    portfolios: portfolios
-      .filter(item => !item.archived || occupied.has(String(item._id)))
-      .map(item => ({ portfolioId: String(item._id), name: item.name, currency: item.currency, archived: Boolean(item.archived) })),
+    portfolios: listedPortfolios(portfolios, accounts),
     rates
   });
   const valuesByAccount = new Map(accountValues.map(item => [item.accountId, item]));
@@ -279,4 +294,4 @@ async function computeFamilySummary({ now = new Date() } = {}) {
   };
 }
 
-module.exports = { computeFamilySummary, getAccountValuation, valueAccounts, buildFamilySummary, buildCurrencyBuckets, valueLedger };
+module.exports = { groupAccounts, computeFamilySummary, getAccountValuation, valueAccounts, buildFamilySummary, buildCurrencyBuckets, valueLedger };
