@@ -361,8 +361,7 @@ function settleTransfer({ ledger, outProbe, outName, inn, outCurrency, inCurrenc
   }
   const carry = carryCostOf(resolution, inn, outCurrency, inCurrency, removedCost);
   if (carry.error) return carry;
-  if (removedCost === undefined ||
-      (carry.carryCost !== null && !(carry.carryCost > 0 && (removedCost === null || removedCost > 0)))) {
+  if (carry.carryCost !== null && !(carry.carryCost > 0 && (removedCost === null || removedCost > 0))) {
     return { error: { code: 'TRANSFER_COST_INVALID', reason: '承接成本必须大于 0' } };
   }
   return {

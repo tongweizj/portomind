@@ -38,9 +38,9 @@ const TransferLegSchema = new mongoose.Schema({
   settlementDate: Date,
   settlementStatus: { type: String, enum: ['known', 'unknown'] },
   pairGroup: { type: String, trim: true },
-  // 报表给出的转入成本与换算依据（转入端）
   // #224：经跨币种声明的代码映射而来：报表成本是记账币种，与资产币种不同时不作为承接成本
   crossCurrency: { type: Boolean, default: undefined },
+  // 报表给出的转入成本与换算依据（转入端）
   transferCost: Number,
   transferCostCurrency: { type: String, enum: ASSET_CURRENCIES },
   transferFxRate: Number,

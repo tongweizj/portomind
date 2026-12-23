@@ -248,3 +248,19 @@ test('本批显式 symbolMap 与已声明的映射指向同一标的：跨币种
   }
   assert.deepEqual((await read(FAMILY, 'positions')).positions.map(p => [p.quantity, p.remainingCost]), [[10, null]]);
 });
+
+test('成本未换算的划转仍可补填转入成本：按用户补填承接', async (t) => {
+  freshWorld(t);
+  await saveMapping({ crossCurrency: true });
+  await createOpening();
+  await importRows(OLD, outRows());
+  const body = await input(inRows());
+  const first = await preview(FAMILY, body);
+  const security = first.rows.find(row => row.candidate.action === 'transfer_in');
+  assert.deepEqual([security.transfer.removedCost, security.transfer.carryCostSource], [null, 'unconverted']);
+  const withCost = { ...body, resolutions: { [security.rowKey]: { transferCost: 900 } } };
+  const data = await preview(FAMILY, withCost);
+  const response = await call('POST', importPath(FAMILY, 'commit'), commitBody(FAMILY, withCost, data));
+  assert.equal(response.status, 201, JSON.stringify(response.body));
+  assert.deepEqual((await read(FAMILY, 'positions')).positions.map(p => [p.quantity, p.remainingCost]), [[10, 900]]);
+});

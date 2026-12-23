@@ -416,12 +416,12 @@ function comparePosition(position, history, positionsKnown) {
     return position.quantity === 0 && positionsKnown ? { ...base, status: 'match' } : { ...base, status: 'history_absent', reason: '没有期初日及之前的流水可核对' };
   }
   const quantityDiff = round(history.quantity - position.quantity);
-  const costComparable = position.quantity === 0 ||
-    (isReplayablePosition(position) && !isUnconvertedCost(position) && history.remainingCost !== null);
+  const historyCostKnown = history.remainingCost !== null;
+  const costComparable = historyCostKnown && (position.quantity === 0 || (isReplayablePosition(position) && !isUnconvertedCost(position)));
   const costDiff = costComparable ? round(history.remainingCost - (position.quantity === 0 ? 0 : position.cost.amount)) : null;
   const detail = { ...base, historyQuantity: round(history.quantity), historyCost: round(history.remainingCost), quantityDifference: quantityDiff, costDifference: costDiff };
   if (!near(history.quantity, position.quantity, QUANTITY_TOLERANCE)) return { ...detail, status: 'mismatch' };
-  if (!costComparable) return { ...detail, status: 'cost_unverifiable', reason: '结单成本不是资产原币种，无法与流水成本核对' };
+  if (!costComparable) return { ...detail, status: 'cost_unverifiable', reason: historyCostKnown ? '结单成本不是资产原币种，无法与流水成本核对' : '流水成本未换算，无法与结单成本核对' };
   return near(history.remainingCost, position.quantity === 0 ? 0 : position.cost.amount, MONEY_TOLERANCE) ? { ...detail, status: 'match' } : { ...detail, status: 'mismatch' };
 }
 
