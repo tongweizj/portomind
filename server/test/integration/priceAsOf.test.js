@@ -94,7 +94,7 @@ function useAccount(t, transactions) {
   t.mock.method(Portfolio, 'find', () => query([]));
   t.mock.method(SourceAccount, 'find', () => query([{ _id: accountId, alias: '合成账户', portfolioId: null }]));
   t.mock.method(Transaction, 'find', filter => query(filter.sourceAccountId
-    ? transactions.map(row => ({ sourceAccountId: accountId, date: new Date('2026-01-05'), action: 'div_reinvest', ...row }))
+    ? transactions.map(row => ({ sourceAccountId: accountId, date: new Date('2026-01-05'), action: 'div_reinvest', cashAmount: 0, cashCurrency: row.currency, ...row }))
     : []));
   t.mock.method(RebalanceRecord, 'find', () => query([]));
   return accountId;

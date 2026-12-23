@@ -25,6 +25,7 @@ const marketData = require('./marketData.service');
 const { aggregateAccounts } = require('./transaction/accountAggregate');
 const { readAccountLedgers, requireAccount, summarizeCash, symbolsOf } = require('./transaction/accountLedger');
 const { visibleQuery } = require('./transaction/visibility');
+const { isActive } = require('./transaction/accountOpening');
 const { stalePricesOf } = require('./transaction/positionCalculator');
 
 const RECENT_LIMIT = 10;
@@ -48,10 +49,26 @@ function buildCurrencyBuckets(positions = [], cash = []) {
   return buckets;
 }
 
-/** 纯函数：单个账户账本计入家庭总资产的读数。家庭总览与迁移核对共用，口径只有这一份。 */
-function valueLedger(accountId, transactions, latestPrices) {
+/**
+ * 有持仓而账本没有该币种现金记录的币种：结单列全了现金才是有依据的零，否则现金未知（余额 null）。
+ * 与家庭资产日历（householdDay/ledger.js）同一口径：未知不按 0 计，该币种桶（持仓与现金）整体为 null。
+ */
+function withUnknownCash(positions, cash, cashComplete) {
+  const cashed = new Set(cash.map(row => row.currency));
+  const added = [...new Set(positions.map(item => item.currency).filter(Boolean))]
+    .filter(currency => !cashed.has(currency))
+    .map(currency => ({ currency, balance: cashComplete ? 0 : null }));
+  return added.length ? [...cash, ...added].sort((a, b) => a.currency.localeCompare(b.currency)) : cash;
+}
+
+/**
+ * 纯函数：单个账户账本计入家庭总资产的读数。家庭总览与迁移核对共用，口径只有这一份。
+ * 传入 options.account（账户文档）时按「现金缺依据 → 未知」补现金行（家庭总览、账户估值）；不传则保持只读流水现金（迁移核对）。
+ */
+function valueLedger(accountId, transactions, latestPrices, { account } = {}) {
   const { positions, issues } = aggregateAccounts(new Map([[accountId, transactions]]), latestPrices);
-  const cash = summarizeCash(transactions);
+  const read = summarizeCash(transactions);
+  const cash = account ? withUnknownCash(positions, read, Boolean(isActive(account.opening) && account.opening.cashComplete)) : read;
   return { positions, issues, cash, buckets: buildCurrencyBuckets(positions, cash) };
 }
 
@@ -151,7 +168,7 @@ async function valueAccounts(accounts, now = new Date()) {
   const latestPrices = symbols.length ? await marketData.getLatestPriceDetails(symbols, { now }) : {};
   return accounts.map(account => {
     const accountId = String(account._id);
-    const { positions, issues, cash, buckets } = valueLedger(accountId, ledgers.get(accountId), latestPrices);
+    const { positions, issues, cash, buckets } = valueLedger(accountId, ledgers.get(accountId), latestPrices, { account });
     const broken = new Set(issues.map(issue => issue.symbol));
     return {
       accountId,

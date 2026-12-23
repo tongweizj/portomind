@@ -148,6 +148,9 @@ for (const [label, prices, expectedValue, expectedDate, expectedBasis] of [
   test(`A2 美元标的周一缺价（${label}）：账户现价日期、账户行、组合小计、家庭总额同源`, async (t) => {
     const now = '2026-12-14T15:00:00Z';
     world(t, { now, fxRows: [quote('USD', '2026-12-14', 'valet', 7.1)], prices });
+    // 美元现金有依据且净额为 0（入金再出金），缺项只剩缺价
+    await ok('POST', ledger(US_IN_PORTFOLIO), cashIn('USD', 500));
+    await ok('POST', ledger(US_IN_PORTFOLIO), { action: 'cash_out', currency: 'USD', amount: 500, date: '2026-01-03' });
     await ok('POST', ledger(US_IN_PORTFOLIO), holdAapl(10));
     const family = await summary();
     const row = rowOf(family, US_IN_PORTFOLIO);

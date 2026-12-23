@@ -20,14 +20,14 @@ const MONDAY_NOON = new Date('2026-12-14T17:00:00Z');
 const day = value => new Date(`${value}T00:00:00.000Z`);
 const quote = (currency, date, source, rateToCny) => ({ currency, date: day(date), source, rateToCny, dateBasis: 'quote' });
 
-/** 单户：持有 `quantity` 份 `symbol`（分红再投取得，无现金变动），现价 `price`。金额 = quantity × price（原币）。 */
+/** 单户：持有 `quantity` 份 `symbol`（分红再投取得，现金变动为 0 = 有依据的零现金），现价 `price`。金额 = quantity × price（原币）。 */
 function holdOne(t, { symbol, currency, quantity, price }) {
   const accountId = '64b0000000000000000000d2';
   const query = rows => ({ sort: () => query(rows), limit: () => query(rows), lean: async () => rows });
   t.mock.method(Portfolio, 'find', () => query([]));
   t.mock.method(SourceAccount, 'find', () => query([{ _id: accountId, alias: '合成账户', portfolioId: null }]));
   t.mock.method(Transaction, 'find', filter => query(filter.sourceAccountId
-    ? [{ sourceAccountId: accountId, symbol, currency, action: 'div_reinvest', quantity, price, date: new Date('2026-01-05') }]
+    ? [{ sourceAccountId: accountId, symbol, currency, action: 'div_reinvest', cashAmount: 0, cashCurrency: currency, quantity, price, date: new Date('2026-01-05') }]
     : []));
   t.mock.method(RebalanceRecord, 'find', () => query([]));
   t.mock.method(marketData, 'getLatestPriceDetails', async () => ({ [symbol]: { price, stale: false } }));
