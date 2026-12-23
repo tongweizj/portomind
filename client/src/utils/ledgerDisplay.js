@@ -7,6 +7,9 @@ export function isEditableTransaction(tx) {
     && !(CASH_MOVEMENT_ACTIONS.includes(tx.action) && tx.source?.kind === 'import');
 }
 
+/** #175：可补录资金原因的流水——待补充，或已补录过（可改）。 */
+export const takesFundingReason = tx => tx.fundingReasonStatus === 'unconfirmed' || Boolean(tx.fundingReason);
+
 export function formatMoney(value) {
   return value === null || value === undefined
     ? '—'

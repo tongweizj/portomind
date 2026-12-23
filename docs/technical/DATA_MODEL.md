@@ -159,7 +159,8 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `settlementDate` / `settlementStatus` | 券商结算日（独立于成交日）；`known` / `unknown`（报表未提供，`settlementDate` 留空，不以成交日代替） |
 | `cashAmount` / `cashCurrency` / `cashAmountSource` | 带符号现金净额（流入正、流出负）、实际现金币种（可与资产 `currency` 不同）、来源（`broker` 券商给出，保留分币差异 / `derived` 由数量 × 单价 ± 佣金推算）。现金类流水的金额即 `cashAmount` |
 | `cashFxRate` | TASK-100：跨币种成交的报表汇率（1 资产币种 = `cashFxRate` 现金币种，如 Wealthsimple 美股以 CAD 结算）。`price` / `fee` / `grossAmount` 已按它换回资产币种（持仓成本保留资产币种），`cashAmount` 保持券商现金净额；同币种成交留空 |
-| `fundingReasonStatus` | #173：现金流水的资金原因待补充（补助、供款冲正、费用返还等），取值 `unconfirmed`，已补充时为空。**现状：导入只写入该标记，尚无补录入口，补录由后续 ticket 提供** |
+| `fundingReasonStatus` | #173：现金流水的资金原因待补充（补助、供款冲正、费用返还等），取值 `unconfirmed`。用户补录原因后清除（#175） |
+| `fundingReason` / `fundingReasonRecordedAt` / `fundingReasonRecordedBy` | #175：用户补录的资金原因（自由文本，≤200 字）、记录时间与操作人（用户名）。只作提示，不参与现金、持仓与汇总；重新导入与导入更新不覆盖 |
 | `feeSource` | `broker`/`derived`/`user`/`confirmed_zero`（佣金缺失不按 0 处理，需推算、补填或明确确认） |
 | `grossAmount` | 数量 × 单价（无编号成交匹配字段，不含佣金与净额） |
 | `pairGroupId` / `sequence` | 成对流水组号（TASK-101 换汇两端：报表 `pair_group` 原值，或建议 / 用户指定配对生成的 `fx-<hash>`；两端共同入账，单端不入账）；同一报表内原行顺序（时间正序），同一时刻同批次按此重放 |
