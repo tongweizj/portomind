@@ -49,7 +49,7 @@ function holdUsd1000(t) {
   t.mock.method(Portfolio, 'find', () => query([{ _id: portfolioId, name: 'US-TFSA', currency: 'USD' }]));
   t.mock.method(SourceAccount, 'find', () => query([{ _id: sourceAccountId, alias: '合成账户', portfolioId }]));
   t.mock.method(Transaction, 'find', filter => query(filter.sourceAccountId
-    ? [{ sourceAccountId, symbol: 'VOO', currency: 'USD', action: 'div_reinvest', quantity: 2, price: 400, date: new Date('2026-01-05') }]
+    ? [{ sourceAccountId, symbol: 'VOO', currency: 'USD', action: 'div_reinvest', cashAmount: 0, cashCurrency: 'USD', quantity: 2, price: 400, date: new Date('2026-01-05') }]
     : []));
   t.mock.method(RebalanceRecord, 'find', () => query([]));
   t.mock.method(marketData, 'getLatestPriceDetails', async () => ({ VOO: { price: 500, stale: false } }));

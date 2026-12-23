@@ -133,6 +133,7 @@ test('负现金按原币照实计入：现金 CAD 1,000、买入 3,500 → 现�
 test('美元标的完全缺价：账户估值不完整，cnyValue 为 null，可估值的加元部分 ¥5,200 保留，原币明细仍在', async (t) => {
   freshWorld(t, { fxRows: [fx('CAD', '2026-12-14', 'valet', 5.2), fx('USD', '2026-12-14', 'valet', 7.1)] });
   await ok('POST', ledger(TFSA), cashIn('CAD', 1000));
+  await ok('POST', ledger(TFSA), cashIn('USD', 100)); // 美元现金有依据，缺项只剩缺价
   await ok('POST', ledger(TFSA), { symbol: 'AAPL.US', action: 'div_reinvest', quantity: 10, price: 90, currency: 'USD', date: '2026-01-05' });
   const result = await valuation(TFSA);
   assert.equal(result.incomplete, true);
@@ -147,6 +148,17 @@ test('美元标的完全缺价：账户估值不完整，cnyValue 为 null，可
   assert.equal(family.totalCny, 5200, '家庭总额保留可估值部分');
   const row = rowOf(family, TFSA);
   assert.deepEqual([row.cnyValue, row.valuedCnyValue, row.incomplete], [null, 5200, true]);
+});
+
+test('#243 有持仓但账本没有该币种现金记录：现金未知，该币种整体不计入，不按 0 补（与家庭资产日历同口径）', async (t) => {
+  freshWorld(t, { fxRows: [fx('CAD', '2026-12-14', 'valet', 5.2), fx('USD', '2026-12-14', 'valet', 7.1)] });
+  await ok('POST', ledger(TFSA), cashIn('CAD', 1000));
+  await ok('POST', ledger(TFSA), { symbol: 'AAPL.US', action: 'div_reinvest', quantity: 10, price: 90, currency: 'USD', date: '2026-01-05' });
+  const result = await valuation(TFSA);
+  assert.equal(result.incomplete, true);
+  assert.equal(result.byCurrency.find(row => row.currency === 'USD').amount, null);
+  assert.equal(result.missing[0].cashMissing, true);
+  assert.equal((await summary()).totalCny, 5200);
 });
 
 test('账户 id 无效 400，不存在 404；空账户估值为 0 且完整', async (t) => {
