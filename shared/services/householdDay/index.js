@@ -32,7 +32,7 @@ async function getHouseholdDay(date, { now = new Date() } = {}) {
     ...day,
     portfolios: groups,
     accounts,
-    gaps: accounts.flatMap(account => account.gaps),
+    ledgerGaps: accounts.flatMap(account => account.gaps),
     valuation: { asOf: now, ...valueDay({ day, accounts, portfolios: groups, priceQuotes, rateQuotes }) }
   };
 }

@@ -104,4 +104,4 @@ function resolveMarketDay(market, dateStr, options = {}) {
   return { ...base, status: 'OPEN', reason: 'REGULAR' };
 }
 
-module.exports = { resolveMarketDay };
+module.exports = { resolveMarketDay, isWeekendDate };

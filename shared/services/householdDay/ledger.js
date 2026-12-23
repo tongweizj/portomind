@@ -8,8 +8,9 @@ const { visibleQuery } = require('../transaction/visibility');
 const { replayAccount, summarizeCash } = require('../transaction/accountLedger');
 const { compareTransactions, localTradeDay } = require('../transaction/positionCalculator');
 const { isActive, withOpening } = require('../transaction/accountOpening');
+const { historyContinuity } = require('../accountOpening.service');
 const {
-  SETTLED_TRADE_ACTIONS, cashCurrencyOf, cashDateOf, deriveCashAmount, hasCashAmount, hasCashEffect, roundMoney
+  SETTLED_TRADE_ACTIONS, cashCurrencyOf, cashDateOf, deriveCashAmount, hasCashAmount, hasCashEffect
 } = require('../transaction/cashFlow');
 const { shiftDate } = require('../../utils/marketTime');
 const { familyDayOf, isWithinReading } = require('./day');
@@ -49,28 +50,20 @@ function transactionView(tx) {
 }
 
 /** 交易日口径现金 = 已结算余额 + 未结算应收 − 未结算应付；结算日未知时只给交易日口径金额。 */
-function cashRows(ledger, date) {
-  return summarizeCash(ledger, { today: date }).map((row) => {
-    const unknown = row.balance === null || row.missing.some(item => item.code === 'SETTLEMENT_UNKNOWN');
-    let receivable = 0;
-    let payable = 0;
-    for (const tx of ledger) {
-      if (!hasCashEffect(tx) || tx.openingCashCovered || cashCurrencyOf(tx) !== row.currency) continue;
-      const { day } = cashDateOf(tx);
-      if (day && day <= date) continue;
-      const amount = hasCashAmount(tx) ? tx.cashAmount : deriveCashAmount(tx);
-      if (amount > 0) receivable += amount;
-      else payable -= amount;
-    }
-    return {
-      currency: row.currency,
-      balance: row.balance,
-      settledBalance: unknown ? null : row.settledBalance,
-      receivable: unknown ? null : roundMoney(receivable),
-      payable: unknown ? null : roundMoney(payable),
-      missing: row.missing
-    };
-  });
+function cashRows(ledger, { date, timeZone }) {
+  // 现金类流水的活动日与当日流水一样按家庭时区归日
+  return summarizeCash(ledger, { today: date, activityDayOf: tx => familyDayOf(tx, timeZone) }).map(({ currency, balance, settledBalance, receivable, payable, missing }) => ({
+    currency, balance, settledBalance: receivable === null ? null : settledBalance, receivable, payable, missing
+  }));
+}
+
+/** 有持仓而账本没有现金记录的币种：结单列全了现金才是有依据的零，否则未知。 */
+function uncashedRow(currency, evidencedZero) {
+  const amount = evidencedZero ? 0 : null;
+  return {
+    currency, balance: amount, settledBalance: amount, receivable: amount, payable: amount,
+    missing: evidencedZero ? [] : [{ code: 'CASH_EVIDENCE_MISSING', count: 1, reason: '账本和结单都没有该币种现金的依据' }]
+  };
 }
 
 const positionRow = fields => ({
@@ -128,8 +121,10 @@ function readAccountDay(account, transactions, day) {
 
   const { applies, later } = openingAt(account, day);
   const ledger = applies ? withOpening(account, usable, { keepUnknownCost: true }) : usable;
-  if (later) {
-    gap('BEFORE_OPENING', `早于结单期初日 ${later.statementDate}，账本历史未与期初核对，读数待核对`);
+  // 覆盖日之前：账本历史与结单对得上的部分照常读数，接不上的标为待核对
+  const history = later ? historyContinuity(account, transactions) : null;
+  if (later && !(usable.length && history.complete)) {
+    gap('BEFORE_OPENING', `早于结单期初日 ${later.statementDate}，账本历史与期初未能全部核对一致，未核对的读数待核对`);
   } else if (!applies && !usable.length) {
     gap('NO_LEDGER_EVIDENCE', '所选日及之前没有账本流水或适用的结单期初');
   }
@@ -145,7 +140,7 @@ function readAccountDay(account, transactions, day) {
     const { quantity } = rows.get(key) || {};
     rows.set(key, { ...positionRow({ ...item, quantity: null, remainingCost: null, avgCost: null }), ledgerQuantity: quantity ?? null });
   };
-  if (later) for (const [key, row] of rows) unverify(key, row);
+  if (later) for (const [key, row] of rows) if (!history.symbolMatches(row.symbol)) unverify(key, row);
   if (applies) {
     openingGaps(applies, usable, gap);
     for (const item of unsupportedSymbols(applies, usable)) unverify(`${item.symbol}:${item.currency}`, item);
@@ -156,12 +151,18 @@ function readAccountDay(account, transactions, day) {
     }
   }
 
-  let cash = cashRows(ledger, day.date);
+  let cash = cashRows(ledger, day);
+  const cashed = new Set(cash.map(row => row.currency));
+  for (const currency of new Set([...rows.values()].map(row => row.currency))) {
+    if (!currency || cashed.has(currency)) continue;
+    cash.push(uncashedRow(currency, later ? history.cashMatches(currency) : Boolean(applies?.cashComplete)));
+  }
+  cash.sort((a, b) => a.currency.localeCompare(b.currency));
   for (const row of cash) {
     for (const item of row.missing) gap(item.code, item.reason, { currency: row.currency });
   }
   if (later) {
-    cash = cash.map(row => ({
+    cash = cash.map(row => (history.cashMatches(row.currency) ? row : {
       ...row, balance: null, settledBalance: null, receivable: null, payable: null, ledgerBalance: row.balance
     }));
   }
