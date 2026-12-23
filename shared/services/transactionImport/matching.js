@@ -99,6 +99,7 @@ function setReview(row, code, reason, options, candidates) {
 function setSkip(row, tx, reason) {
   markSkip(row, 'ALREADY_IMPORTED', reason);
   row.matches = [{ id: String(tx._id) }];
+  row.writtenTx = tx;
 }
 
 /** 是否由报表导入写入（迁移保留来源记录）。 */
@@ -192,7 +193,15 @@ async function matchRows(rows, { accountId }) {
   }
 
   // 同文件无编号现金流水：与前面同日同类型同币种同金额的行重复 → 人工核对（可能是真实的两笔）
-  const cashSeen = [];
+  // 已入账的行仍是文件内对照（#231）：否则首行入账后，续办 / 重传时另一行失去重复依据而变为可新增。
+  // 对照值取账本流水（已入账行不解析标的，且可能经修正后入账）；与行的先后无关，故先全部登记
+  const cashSeen = rows
+    .filter(row => row.writtenTx && !row.writtenTx.source?.externalId && isCashAction(row.writtenTx.action))
+    .map(row => ({
+      rowKey: row.rowKey,
+      rowNumber: row.rowNumber,
+      candidate: { ...summaryOf(row.writtenTx), timeZone: row.writtenTx.timeZone, beneficiaryKey: row.candidate?.beneficiaryKey }
+    }));
   for (const row of active) {
     if (row.disposition !== 'pending' || row.candidate.externalId || !isCashAction(row.candidate.action)) continue;
     const first = cashSeen.find(other => sameCashActivity(other.candidate, row.candidate));
@@ -302,19 +311,24 @@ async function matchRows(rows, { accountId }) {
 }
 
 /**
- * 把用户决议应用到 review 行：skip / add / update（update 需指定候选中的 targetId；唯一候选时可省略）。
- * 不合法的决议保持 review 并说明原因，不会静默生效。
+ * 把用户决议应用到 review 行：skip / add / update（update 需指定候选中的 targetId；唯一候选时可省略）；
+ * skip 对本来可新增（add）的行同样生效（#231）。不合法的决议保持 review 并说明原因，不会静默生效。
  */
 function applyResolutions(rows, resolutions = {}) {
   const takenTargets = new Map();
   for (const row of rows) {
-    if (row.disposition !== 'review') continue;
     const resolution = resolutions[row.rowKey];
     const action = resolution?.action;
-    if (!action || !(row.options || []).includes(action)) continue;
+    // #231：用户显式要求跳过的行，即使账本变化后本来可新增也不写入
+    const skipsAdd = row.disposition === 'add' && action === 'skip';
+    if (!skipsAdd && (row.disposition !== 'review' || !(row.options || []).includes(action))) continue;
     if (action === 'skip') {
       row.disposition = 'skip';
       row.resolved = true;
+      if (skipsAdd) {
+        row.reason = '按你的决议跳过';
+        row.options = ['skip', 'add']; // 页面据此允许撤销
+      }
       continue;
     }
     if (action === 'add') {
