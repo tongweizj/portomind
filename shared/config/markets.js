@@ -1,15 +1,16 @@
 // cron-worker/src/config/markets.js
 // 市场定义：交易日历服务（calendar.service）依赖的时区与静态节假日配置。
 
-// 归一化市场 → 时区。CN-SH / CN-SZ / CN-FUND 统一按 A 股（Asia/Shanghai）处理。
+// 归一化市场 → 时区与常规收盘时刻（当地）。CN-SH / CN-SZ / CN-FUND 统一按 A 股（Asia/Shanghai）处理。
+// closeTime 用于按日估值判定收盘价归属的家庭日（#234）：港股含收市竞价；场外基金按净值估值时点记；不处理半日市。
 const MARKETS = Object.freeze({
-  US: { timezone: 'America/New_York' },
-  CA: { timezone: 'America/Toronto' },
-  'CN-SH': { timezone: 'Asia/Shanghai' },
-  'CN-SZ': { timezone: 'Asia/Shanghai' },
-  'CN-FUND': { timezone: 'Asia/Shanghai' },
-  CN: { timezone: 'Asia/Shanghai' },
-  HK: { timezone: 'Asia/Hong_Kong' }
+  US: { timezone: 'America/New_York', closeTime: '16:00' },
+  CA: { timezone: 'America/Toronto', closeTime: '16:00' },
+  'CN-SH': { timezone: 'Asia/Shanghai', closeTime: '15:00' },
+  'CN-SZ': { timezone: 'Asia/Shanghai', closeTime: '15:00' },
+  'CN-FUND': { timezone: 'Asia/Shanghai', closeTime: '15:00' },
+  CN: { timezone: 'Asia/Shanghai', closeTime: '15:00' },
+  HK: { timezone: 'Asia/Hong_Kong', closeTime: '16:10' }
 });
 
 // A 股法定节假日闭市日（不含周末，周末由规则判定）。春节/清明/端午/中秋依赖农历，
