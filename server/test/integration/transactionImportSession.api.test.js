@@ -400,3 +400,62 @@ test('文件内内容完全相同的无编号现金行：先写入第一行后�
   assert.equal(world.transactions.length, 2, '续办没有写入第 3 行');
   assert.equal(world.transactions.filter(tx => tx.action === 'interest').length, 1);
 });
+
+test('跳过的同内容现金行：原批次保留跳过与原因，重传同一文件新增 0 笔且仍可确认为另一笔（#231）', async (t) => {
+  const world = freshWorld(t);
+  const interest = { activity_type: 'interest', trade_date: '2026-03-13', symbol: '', market: '', quantity: '', unit_price: '', commission: '', cash_amount: '0.01' };
+  const content = csv([interest, interest]);
+  const first = await create(input(content));
+  const skip = { [first.preview.rows[1].rowKey]: { action: 'skip' } };
+  const saved = await call('PUT', `${base}/${first.sessionId}/decisions`, { resolutions: skip });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+
+  const committed = await call('POST', `${base}/${first.sessionId}/commit`, confirmBody(saved.body.data));
+  assert.equal(committed.status, 201, JSON.stringify(committed.body));
+  const original = committed.body.data.preview.rows[1];
+  assert.deepEqual([original.status, original.code], ['skipped', 'CASH_DUPLICATE_IN_FILE'], original.reason);
+  assert.equal(world.transactions.length, 1);
+
+  // 重传：不带决议时回到待核对并给出原因；带同一决议时仍为跳过
+  const again = await create(input(content));
+  const row = again.preview.rows[1];
+  assert.deepEqual([row.disposition, row.code, row.options], ['review', 'CASH_DUPLICATE_IN_FILE', ['skip', 'add']]);
+  assert.equal(again.preview.counts.add, 0);
+  const stateless = await call('POST', `/api/source-accounts/${ACCOUNT}/import/preview`, input(content, { resolutions: skip }));
+  assert.equal(stateless.body.data.rows[1].disposition, 'skip', JSON.stringify(stateless.body.data.rows[1]));
+
+  // 仍可确认它是另一笔活动
+  const confirmed = await call('PUT', `${base}/${again.sessionId}/decisions`, { resolutions: { [row.rowKey]: { action: 'add' } } });
+  const added = await call('POST', `${base}/${again.sessionId}/commit`, confirmBody(confirmed.body.data));
+  assert.equal(added.status, 201, JSON.stringify(added.body));
+  assert.equal(world.transactions.length, 2);
+});
+
+test('显式的跳过决议对本来可新增的行同样生效（#231）', async (t) => {
+  freshWorld(t);
+  const response = await call('POST', `/api/source-accounts/${ACCOUNT}/import/preview`,
+    input(csv([{}]), { resolutions: { L2: { action: 'skip' } } }));
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  const [row] = response.body.data.rows;
+  assert.deepEqual([row.disposition, row.resolved, response.body.data.counts.add], ['skip', true, 0]);
+  assert.deepEqual(row.options, ['skip', 'add'], '页面须能撤销这条跳过');
+});
+
+// 写入其中一行、跳过另一行，再重传同一文件
+for (const [label, skipped] of [['跳过后一行', 'L3'], ['跳过前一行、写入后一行', 'L2']]) {
+  test(`同内容现金分红（${label}）：重传新增 0 笔并保留重复原因（#231）`, async (t) => {
+    const world = freshWorld(t);
+    const dividend = { activity_type: 'div_cash', quantity: '', unit_price: '', commission: '', cash_amount: '5' };
+    const content = csv([dividend, dividend]);
+    const resolutions = { L2: { action: skipped === 'L2' ? 'skip' : 'add' }, L3: { action: skipped === 'L3' ? 'skip' : 'add' } };
+    const first = await create(input(content, { resolutions }));
+    const committed = await call('POST', `${base}/${first.sessionId}/commit`, confirmBody(first));
+    assert.equal(committed.status, 201, JSON.stringify(committed.body));
+    assert.equal(world.transactions.length, 1);
+
+    const again = await create(input(content));
+    assert.equal(again.preview.counts.add, 0, JSON.stringify(again.preview.rows));
+    const row = again.preview.rows.find(item => item.rowKey === skipped);
+    assert.deepEqual([row.disposition, row.code], ['review', 'CASH_DUPLICATE_IN_FILE']);
+  });
+}
