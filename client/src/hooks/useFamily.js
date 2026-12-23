@@ -19,6 +19,9 @@ export function useFamilySummary() {
   return { data, isLoading, isError, refetch };
 }
 
+// 不带日期时请求这个值，由服务端解析为最近一个已结束的家庭日（与 shared householdDay/day.js 的 LATEST_FINISHED 一致）
+export const LATEST_FINISHED = 'latest-finished';
+
 // #233：按日期分键，切换日期时不沿用上一日期的数据（迟到的旧响应只会写进旧日期的缓存）
 export function useFamilyDay(date) {
   const { data = null, isLoading, isError, error, refetch } = useQuery({

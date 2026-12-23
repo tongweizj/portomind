@@ -13,6 +13,29 @@ const buildFamilySummary = ({ portfolioValues, rates }) => familySummary.buildFa
   rates
 });
 
+// ───────────────────────── #243：现金缺依据时与日历同口径（未知不计入） ─────────────────────────
+
+const buy = { _id: 'b1', action: 'transfer_in', symbol: 'VOO.US', currency: 'USD', market: 'US', assetType: 'etf', quantity: 2, price: 100, carryCost: 200, fee: 0, date: new Date('2026-01-05T00:00:00Z'), sequence: 1 };
+const priced = { 'VOO.US': { price: 110, date: '2026-12-01' } };
+
+test('valueLedger：有持仓、账本无该币种现金记录且结单没列全现金 → 该币种桶为 null，不按 0 计', () => {
+  const { buckets, cash } = familySummary.valueLedger('a1', [buy], priced, { account: {} });
+  assert.equal(buckets.USD, null);
+  assert.deepEqual(cash.map(({ currency, balance }) => ({ currency, balance })), [{ currency: 'USD', balance: null }]);
+});
+
+test('valueLedger：结单已列全现金时，未列出的币种是有依据的 0', () => {
+  const account = { opening: { state: 'active', cashComplete: true } };
+  const { buckets } = familySummary.valueLedger('a1', [buy], priced, { account });
+  assert.equal(buckets.USD, 220);
+});
+
+test('valueLedger：账本有该币种现金记录时照常计入', () => {
+  const deposit = { _id: 'c1', action: 'cash_in', currency: 'USD', cashCurrency: 'USD', cashAmount: 500, date: new Date('2026-01-01T00:00:00Z'), sequence: 0 };
+  const { buckets } = familySummary.valueLedger('a1', [deposit, buy], priced, { account: {} });
+  assert.equal(buckets.USD, 720);
+});
+
 // ───────────────────────── 纯函数：buildCurrencyBuckets ─────────────────────────
 
 test('buildCurrencyBuckets：多币种聚合，缺价桶为 null', () => {
