@@ -98,7 +98,8 @@ export const hasUnverifiedQuotes = gaps => gaps.some(gap => UNVERIFIED_QUOTE_COD
 /** 缺项对金额的影响：范围由服务端给出，这里只做文案。 */
 export function gapImpactText({ impact, currency }) {
   if (impact === 'unit') return `该账户的 ${currency} 持仓与现金未计入`;
-  return impact === 'account' ? '该账户估值不完整，只计入可核对部分' : '照常计入';
+  if (impact === 'account') return '该账户估值不完整，只计入可核对部分';
+  return currency ? `${currency} 金额照常计入` : '照常计入';
 }
 
 /** 缺项 → 已有的核对页面。手工价格只有管理员能录。 */

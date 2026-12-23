@@ -55,6 +55,7 @@ test('缺项类型区分应到未到、缺价与只是提示', () => {
 test('缺项影响说明账户与币种范围', () => {
   assert.equal(gapImpactText({ impact: 'unit', currency: 'CAD' }), '该账户的 CAD 持仓与现金未计入');
   assert.equal(gapImpactText({ impact: 'account' }), '该账户估值不完整，只计入可核对部分');
+  assert.equal(gapImpactText({ impact: 'none', currency: 'USD' }), 'USD 金额照常计入');
   assert.equal(gapImpactText({ impact: 'none' }), '照常计入');
 });
 

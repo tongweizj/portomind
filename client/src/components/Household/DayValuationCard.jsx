@@ -19,7 +19,7 @@ export default function DayValuationCard({ reading }) {
       <li key={gapKey(gap)} data-testid="day-gap">
         <Chip tone={gap.impact === 'none' ? 'neutral' : 'warning'}>{gapKindText(gap.code)}</Chip>{' '}
         <Link to={ROUTES.BROKERAGE_ACCOUNT_DETAIL(gap.accountId)} className="underline">{names.get(gap.accountId)}</Link>
-        {' · '}{[gap.symbol, gap.currency].filter(Boolean).join(' · ')}{gap.symbol || gap.currency ? '：' : ''}{gap.message}（{gapImpactText(gap)}）{' '}
+        {' · '}{gap.message}（{gapImpactText(gap)}）{' '}
         <Link to={link.to} className="underline">{link.label}</Link>
       </li>
     );
