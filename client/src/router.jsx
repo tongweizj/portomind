@@ -22,6 +22,7 @@ import BrokerageAccountDetail from './pages/BrokerageAccount/BrokerageAccountDet
 import BrokerageAccountForm from './pages/BrokerageAccount/BrokerageAccountForm';
 import BrokerageAccountList from './pages/BrokerageAccount/BrokerageAccountList';
 import Dashboard from './pages/Dashboard';
+import FamilyCalendar from './pages/FamilyCalendar';
 import FamilyOverview from './pages/FamilyOverview';
 import Login from './pages/Login';
 import LogViewer from './pages/LogViewer';
@@ -56,6 +57,7 @@ export default function AppRouter() {
               {/* ── 首页与家庭总览 ── */}
               <Route path={ROUTE_PATTERNS.DASHBOARD} element={<Dashboard />} />
               <Route path={ROUTE_PATTERNS.FAMILY_OVERVIEW} element={<FamilyOverview />} />
+              <Route path={ROUTE_PATTERNS.FAMILY_CALENDAR} element={<FamilyCalendar />} />
 
               {/* ── 顶栏入口（铃铛与头像下拉），不占侧栏导航位 ── */}
               <Route path={ROUTE_PATTERNS.ALERT_RULES} element={<AlertRules />} />

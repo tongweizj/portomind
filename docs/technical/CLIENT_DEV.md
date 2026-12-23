@@ -32,7 +32,7 @@ client/src/
 │   ├── OpsCenter/          # 运维中心「资产数据」tab（资产总表 / 采集记录 / 补采控件），见 §5.5
 │   ├── RawLog/             # 运维中心「服务器日志 / 任务日志」tab（RawLogView）
 │   ├── ButtonGroup/ DataState/ PortfolioCard/ TransactionTable/
-│   └── Household/          # 家庭区块 6 个（纯 props 组件）
+│   └── Household/          # 家庭区块 6 个（纯 props 组件）与资产日历账户行 DayAccount
 ├── pages/                  # 页面（按域分目录）
 └── utils/
     └── priceDisplay.js     # 价格展示口径（formatCny / formatMoney / 距今文案）
@@ -66,6 +66,7 @@ client/src/
 | `/account/users` | `AccountUsers` | **独立页面**「系统设置」（`D13`，不是 `/account` 的页内 Tab）；仅 admin 渲染入口，member 直访显示 403 屏 |
 | `/` | `Dashboard` | Dashboard：组合健康表 + 提醒中心（事件流 / 筛选 / 立即评估 / 规则入口） |
 | `/family` | `FamilyOverview` | **家庭总览**（「家庭投资」默认页，TASK-122）：总资产 / 缺项说明 / 币种分桶 / 组合占比 / 最近交易 / 最近再平衡 / 汇率面板〔默认收起〕 |
+| `/family/calendar?date=` | `FamilyCalendar` | **家庭资产日历**（#233）：按家庭日期核对当日流水、逐户持仓与原币现金，查看当日人民币估值（`components/Household/DayValuationCard`）与逐户「估值依据」（#234，`components/Household/DayValuationBasis` 复用 `ValuationBasisDialog`）；无 `date` 时停在「请选择日期」（默认日期待产品确认）；入口在家庭总览与侧栏「资产日历」；缺项与「照常计入的待核实提示」（沿用报价未能确认、结算 / 成本待核对）分开列出，逐条给出类型、影响与核对入口（#235：价格历史 `?date=`、家庭总览汇率面板 `?fxCurrency=&fxDate=`、交易日历 `?year=&month=`、账户账本），补齐后浏览器返回即按原日期重算 |
 | `/alerts/rules` | `Alerts/AlertRules` | 提醒规则管理 |
 | `/portfolios` | `Portfolio/List` | 组合卡片列表（新建、显示已归档） |
 | `/portfolios/new` | `Portfolio/PortfolioForm` | 新增组合（含目标配置，内联实现） |
@@ -134,6 +135,7 @@ defaultOptions: { queries: { retry: 1, staleTime: 1000 * 60 } }
 | `usePortfolioOverview(id)` / `usePortfolioMembers(id)` | `['portfolio-overview', id]` / 由 `['source-accounts']` 筛出 | 0 / 60s | 成员与汇总概览（TASK-120）；流水或归属变化后统一调用 `invalidateLedgerReadings` |
 | `usePortfolios({includeArchived})` | `['portfolios-summary', {includeArchived}]` | 60s | 默认 `includeArchived: false` |
 | `useFamilySummary()` | `['family-summary']` | 0 | 总额随流水、归属、账户名与行情变化，进入页面即重读 |
+| `useFamilyDay(date)` | `['family-day', date]` | 0 | 按日期分键且不沿用上一日期数据；页面只呈现 `data.date` 与所选日期一致的响应（#233） |
 | `useFxRates()` | `['fx-rates']` | 60s | — |
 | `useAlertRules(params)` | `['alert-rules', params]` | 60s | 参数对象进 key |
 | `useAlertEvents(params)` | `['alert-events', query]` | **30s** | `enabled` 被单独摘出，不进 key |
@@ -209,7 +211,7 @@ mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `
 |---|---|
 | `layout/AppLayout` | 主框架：Sidebar(232px) + 顶栏(64px，含未读铃铛 + 用户下拉) + 强制改密闸门 + `<Outlet/>` |
 | `layout/UserMenu` | 顶栏头像下拉：身份行（用户名 + 角色同一行、角色弱化）+ 账户设置 + 系统设置（仅 admin）+ 提醒规则 + 退出登录（末位）；点击外部 / `Esc` 关闭；`aria-haspopup/expanded/controls` 齐全；强制改密态除「系统设置」disabled 外均可用（`D11`/`D12`/`D13`） |
-| `layout/Sidebar` | **4 项**顶层导航：Dashboard / 家庭投资〔默认 `/family`；二级：家庭总览 / 组合列表 / 全部交易 / 券商账户〕/ 今日行情 / 运维中心（`/logs`）。激活态紫底紫字，`active` 用**显式判定函数**而非前缀匹配；展开态不持久化；底部只有版本号。**无任何账户入口、无「退出登录」**（`D12`：账户与登出唯一入口在顶栏下拉） |
+| `layout/Sidebar` | **4 项**顶层导航：Dashboard / 家庭投资〔默认 `/family`；二级：家庭总览 / 资产日历 / 组合列表 / 券商账户 / 全部交易〕/ 今日行情 / 运维中心（`/logs`）。激活态紫底紫字，`active` 用**显式判定函数**而非前缀匹配；展开态不持久化；底部只有版本号。**无任何账户入口、无「退出登录」**（`D12`：账户与登出唯一入口在顶栏下拉） |
 
 ### 5.2 通用
 

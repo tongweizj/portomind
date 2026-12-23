@@ -42,11 +42,14 @@ function hasCashEffect(tx) {
   return SETTLED_TRADE_ACTIONS.includes(tx.action) || CASH_ACTIONS.includes(tx.action);
 }
 
-/** 现金日期：有结算日用结算日；成交无结算日则未知（day = null）；现金类流水按活动日。 */
-function cashDateOf(tx) {
+/**
+ * 现金日期：有结算日用结算日；成交无结算日则未知（day = null）；现金类流水按活动日。
+ * activityDayOf 默认取流水自带时区的交易日；按其他口径归日的读数（家庭日）传入自己的归日规则。
+ */
+function cashDateOf(tx, activityDayOf = localTradeDay) {
   if (settlementKnown(tx)) return { day: utcDay(tx.settlementDate), basis: 'settlement' };
   if (SETTLED_TRADE_ACTIONS.includes(tx.action)) return { day: null, basis: null };
-  return { day: tx.date ? localTradeDay(tx) : null, basis: 'activity' };
+  return { day: tx.date ? activityDayOf(tx) : null, basis: 'activity' };
 }
 
 /**

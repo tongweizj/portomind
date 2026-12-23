@@ -1,6 +1,7 @@
 // src/hooks/useFamily.js
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  getFamilyDay,
   getFamilySummary,
   getFxRates,
   upsertFxRate,
@@ -16,6 +17,18 @@ export function useFamilySummary() {
     retry: 1,
   });
   return { data, isLoading, isError, refetch };
+}
+
+// #233：按日期分键，切换日期时不沿用上一日期的数据（迟到的旧响应只会写进旧日期的缓存）
+export function useFamilyDay(date) {
+  const { data = null, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ['family-day', date],
+    queryFn: () => getFamilyDay(date),
+    enabled: Boolean(date),
+    staleTime: 0,
+    retry: false,
+  });
+  return { data, isLoading, isError, error, refetch };
 }
 
 export function useFxRates() {
@@ -35,6 +48,7 @@ export function useUpsertFxRate() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['fx-rates'] });
       queryClient.invalidateQueries({ queryKey: ['family-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['family-day'] });
     }
   });
 }
@@ -46,6 +60,7 @@ export function useSyncFxRates() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['fx-rates'] });
       queryClient.invalidateQueries({ queryKey: ['family-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['family-day'] });
     }
   });
 }
