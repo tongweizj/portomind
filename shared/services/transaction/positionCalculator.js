@@ -423,6 +423,7 @@ function calculatePositionHistory(transactions, prices, interval = 'day', positi
 
 module.exports = {
   EPSILON,
+  addKnown,
   OPENING_ACTION,
   OPENING_CASH_ACTION,
   calculatePositions,

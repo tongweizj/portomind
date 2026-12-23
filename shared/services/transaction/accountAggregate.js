@@ -1,10 +1,8 @@
 // 多账户汇总的唯一实现（TASK-120 / Spec #115）：每个账户分别重放，再按（标的, 币种）相加。
 // 组合与家庭共用；纯函数，不访问数据库，也不跨币种合计。
 
-const { calculatePositionHistory, valuePosition, EPSILON } = require('./positionCalculator');
+const { calculatePositionHistory, valuePosition, addKnown, EPSILON } = require('./positionCalculator');
 const { replayAccount } = require('./accountLedger');
-
-const addKnown = (left, right) => (left === null || right === null ? null : left + right);
 
 const keyOf = item => `${item.symbol}|${item.currency || ''}`;
 
