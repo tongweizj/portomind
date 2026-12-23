@@ -127,13 +127,16 @@ async function planTransfer(parties, request) {
   }, request.cost);
   if (settled.error) throw businessError(400, settled.error.code, settled.error.reason);
 
-  const carry = settled.carryCost === null ? null : {
-    carryCost: settled.carryCost,
+  // 未换算（#224）：成本未知但可以入账；跨币种缺成本与换算依据时仍须补充
+  const carry = settled.carryCost === null && settled.carryCostSource !== 'unconverted' ? null : {
+    costUnconverted: settled.carryCost === null || undefined,
+    carryCost: settled.carryCost ?? undefined,
     carryCostCurrency: inAsset.currency,
     carryCostSource: settled.carryCostSource,
     transferFxRate: settled.fxRate ?? undefined
   };
   // 转入端写入后对方该标的的账本仍须可重放（如补记在拆股之前）；这不是份额核对
+  if (settled.removedCost === null) legs.out.costUnconverted = true;
   if (carry) await assertAccountLedger(receiver._id, { symbol: request.toSymbol, candidate: asProbe(legs.inn, carry) });
 
   let quantityAfter = null;
@@ -156,9 +159,9 @@ async function previewAccountTransfer(accountId, input) {
     const recorded = await replayRequest(requestIdentity(parties, request, input.requestId));
     if (recorded) return { alreadyRecorded: recorded };
   }
-  const { legs, settled, quantityAfter, previewToken } = await planTransfer(parties, request);
+  const { legs, settled, carry, quantityAfter, previewToken } = await planTransfer(parties, request);
   const stagedCount = await stagedLookalikes(parties, legs);
-  const costMissing = settled.carryCost === null;
+  const costMissing = !carry;
   return {
     previewToken,
     sourceAccount: toView(parties.sender),
@@ -241,8 +244,8 @@ async function createAccountTransfer(accountId, input) {
     buildDocuments({ legs, carry, settled }, { importBatchId }) {
       const shared = { pairGroupId: `xfer-${importBatchId}`, source: { kind: 'manual', importBatchId }, status: 'pending' };
       return [
-        { rowKey: 'out', doc: { ...legs.out, ...shared, price: settled.outPrice } },
-        { rowKey: 'in', doc: { ...legs.inn, ...shared, ...carry, price: settled.inPrice } }
+        { rowKey: 'out', doc: { ...legs.out, ...shared, price: settled.outPrice ?? undefined } },
+        { rowKey: 'in', doc: { ...legs.inn, ...shared, ...carry, price: settled.inPrice ?? undefined } }
       ];
     },
     async summarize(plan, { importBatchId }) {

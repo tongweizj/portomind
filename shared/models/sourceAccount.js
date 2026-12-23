@@ -11,7 +11,7 @@ const OpeningPositionSchema = new mongoose.Schema({
   market: { type: String, enum: ASSET_MARKETS },
   currency: { type: String, enum: ASSET_CURRENCIES },
   quantity: { type: Number, default: null, min: 0 },
-  // 剩余成本及其币种：结单只给了某一币种的折算账面成本时按原口径保留（currency 可与资产币种不同，此时不并入重放）
+  // 剩余成本及其币种：结单只给了某一币种的折算账面成本时按原口径保留（currency 可与资产币种不同，此时份额并入重放、成本记为未换算，#224）
   cost: {
     type: new mongoose.Schema({
       amount: { type: Number, default: null, min: 0 },
