@@ -63,6 +63,11 @@ function zonedDayBounds(date, timeZone) {
   return { start: new Date(start), end: new Date(end) };
 }
 
+/** 某时区自然日 date 的当地 time（HH:mm）对应的时刻。 */
+function zonedInstant(date, time, timeZone) {
+  return dayjs.tz(`${date} ${time}`, timeZone).toDate();
+}
+
 function monthBounds(year, month) {
   const value = `${year}-${String(month).padStart(2, '0')}-01`;
   if (!Number.isInteger(year) || year < 1970 || year > 9999 ||
@@ -116,5 +121,6 @@ module.exports = {
   canonicalDayTimestamp,
   householdTimeZone,
   shiftDate,
-  zonedDayBounds
+  zonedDayBounds,
+  zonedInstant
 };
