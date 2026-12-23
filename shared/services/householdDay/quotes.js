@@ -82,7 +82,13 @@ function priceStatusOf({ quote, calendar, config, market, day, now }) {
   if (open.length) return { status: 'awaiting' };
   const unknown = later.filter(item => !item.status && !isWeekend(item.date));
   if (unknown.length > UNCONFIRMED_WEEKDAY_LIMIT) return { status: 'overdue', expectedDate: unknown.at(-1).date };
-  return { status: unknown.length ? 'unconfirmed' : 'carried' };
+  return unknown.length ? { status: 'unconfirmed', unconfirmedDate: unknown.at(-1).date } : { status: 'carried' };
+}
+
+/** 完全没有报价时应补哪一天：不晚于 last 的最后一个开市日；开休市未知的工作日按可能开市。 */
+function fillDateOf(calendar, last) {
+  return calendar.findLast(item => item.date <= last
+    && (item.status === 'OPEN' || (!item.status && !isWeekend(item.date))))?.date ?? last;
 }
 
 const closedOn = (quote, config, day) => marketDate(closeInstant(quote.date, config), day.timeZone);
@@ -92,7 +98,8 @@ const noPrice = status => ({ price: null, priceDate: null, priceSource: null, pr
 /**
  * 各持仓在所选日适用的收盘价。
  * @param {Array<{symbol, market}>} holdings
- * @returns {Promise<Map<string, object>>} symbol → { price, priceDate, priceSource, priceStatus, expectedDate?, lastQuote? }
+ * @returns {Promise<Map<string, object>>} symbol →
+ *   { price, priceDate, priceSource, priceStatus, expectedDate?, lastQuote?, unconfirmedDate?, fillDate? }
  */
 async function loadPriceQuotes(holdings, day, { now = new Date() } = {}) {
   const calendars = new Map();
@@ -109,12 +116,12 @@ async function loadPriceQuotes(holdings, day, { now = new Date() } = {}) {
     if (!config) return [symbol, noPrice('missing')];
     const last = lastClosedDate(config, day);
     const quote = await quoteUpTo(toStorageSymbol(symbol, market), config, last);
-    if (!quote) return [symbol, noPrice('missing')];
     const calendar = await calendarOf(market, last);
-    const { status, expectedDate } = priceStatusOf({ quote, calendar, config, market, day, now });
+    if (!quote) return [symbol, { ...noPrice('missing'), fillDate: fillDateOf(calendar, last) }];
+    const { status, ...dates } = priceStatusOf({ quote, calendar, config, market, day, now });
     return [symbol, status === 'overdue'
-      ? { ...noPrice(status), expectedDate, lastQuote: quote }
-      : { price: quote.price, priceDate: quote.date, priceSource: quote.source, priceStatus: status }];
+      ? { ...noPrice(status), ...dates, lastQuote: quote }
+      : { price: quote.price, priceDate: quote.date, priceSource: quote.source, priceStatus: status, ...dates }];
   }));
   return new Map(quotes);
 }

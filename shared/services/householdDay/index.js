@@ -1,5 +1,5 @@
 // 家庭资产日历的按日查询（#233，Spec #232）：一次返回所选家庭日的日界、当前组合分组与逐户账本读数。
-// 只读；估值（#234）与账本读数同一次生成，缺项定位（#235）在同一响应上追加字段。
+// 只读；估值（#234）与账本读数同一次生成，估值缺项带影响范围与核对入口（#235，见 gaps.js）。
 
 const Portfolio = require('../../models/portfolio');
 const { displayName } = require('../brokerageAccount.service');
@@ -33,7 +33,7 @@ async function getHouseholdDay(date, { now = new Date() } = {}) {
     portfolios: groups,
     accounts,
     gaps: accounts.flatMap(account => account.gaps),
-    valuation: { asOf: now, ...valueDay({ accounts, portfolios: groups, priceQuotes, rateQuotes }) }
+    valuation: { asOf: now, ...valueDay({ day, accounts, portfolios: groups, priceQuotes, rateQuotes }) }
   };
 }
 

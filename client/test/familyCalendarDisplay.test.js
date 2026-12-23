@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adjacentDates, amountText, dayAmountText, priceStatusText, rateStatusText, rateText, readingText } from '../src/utils/familyCalendarDisplay.js';
+import {
+  adjacentDates, amountText, carriedQuotes, dayAmountText, gapImpactText, gapKindText, gapLink, priceStatusText, rateStatusText, rateText, readingText
+} from '../src/utils/familyCalendarDisplay.js';
 
 test('前后一日跨月跨年；读数为今天（未结束）时没有后一日', () => {
   assert.deepEqual(adjacentDates({ date: '2026-03-01', finished: true }), { previous: '2026-02-28', next: '2026-03-02' });
@@ -41,4 +43,44 @@ test('汇率写明折算方向与沿用情况', () => {
   assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'overdue', lastRate: { rate: 5.1, date: '2026-10-06' } }),
     '应到未到；最近 5.1 @ 2026-10-06，未采用');
   assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'current', rateBasis: 'sync', rateDate: '2026-10-12' }), '当日（仅同步日期）');
+});
+
+// ── #235 缺项定位 ──
+
+test('缺项类型区分应到未到、缺价与只是提示', () => {
+  assert.deepEqual(['PRICE_OVERDUE', 'PRICE_MISSING', 'FX_RATE_OVERDUE', 'PRICE_CALENDAR_UNCONFIRMED'].map(gapKindText),
+    ['应到未到', '缺价', '汇率应到未到', '开休市待核对']);
+});
+
+test('缺项影响说明账户与币种范围', () => {
+  assert.equal(gapImpactText({ impact: 'unit', currency: 'CAD' }), '该账户的 CAD 持仓与现金未计入');
+  assert.equal(gapImpactText({ impact: 'account' }), '该账户估值不完整，只计入可核对部分');
+  assert.equal(gapImpactText({ impact: 'none' }), '照常计入');
+});
+
+test('缺项映射到已有核对入口', () => {
+  const link = (fix, isAdmin = true) => gapLink({ accountId: 'a1', fix }, { isAdmin });
+  assert.deepEqual(link({ kind: 'price', symbol: 'XIU.TO', date: '2026-10-14' }),
+    { to: '/prices/XIU.TO/history?date=2026-10-14', label: '补录 2026-10-14 收盘价' });
+  assert.equal(link({ kind: 'price', symbol: 'XIU.TO', date: '2026-10-14' }, false).label, '查看价格历史（补录 2026-10-14 需管理员）');
+  assert.deepEqual(link({ kind: 'fx', currency: 'CAD', date: '2026-10-12' }),
+    { to: '/family?fxCurrency=CAD&fxDate=2026-10-12', label: '录入 2026-10-12 CAD 汇率' });
+  assert.deepEqual(link({ kind: 'calendar', date: '2026-10-14' }),
+    { to: '/prices/calendar?year=2026&month=10', label: '核对 2026-10-14 开休市' });
+  assert.deepEqual(link({ kind: 'ledger' }), { to: '/brokerage-accounts/a1', label: '到账户账本核对' });
+});
+
+test('沿用的报价单独列出（同一标的跨账户只列一次），与缺项区分', () => {
+  const holding = (symbol, priceStatus, priceDate) => ({ symbol, priceStatus, priceDate });
+  const rate = (currency, rateStatus, rateDate) => ({ currency, rateStatus, rateDate });
+  const valuation = {
+    accounts: [
+      { holdings: [holding('XIU.TO', 'carried', '2026-10-09'), holding('VTI.US', 'current', '2026-10-12')], byCurrency: [rate('CAD', 'carried', '2026-10-09'), rate('CNY', 'current', null)] },
+      { holdings: [holding('XIU.TO', 'carried', '2026-10-09'), holding('AAPL.US', 'awaiting', '2026-10-09')], byCurrency: [rate('CAD', 'carried', '2026-10-09')] }
+    ]
+  };
+  assert.deepEqual(carriedQuotes(valuation), {
+    carried: ['XIU.TO 价格 2026-10-09', 'CAD 汇率 2026-10-09'],
+    awaiting: ['AAPL.US 价格 2026-10-09']
+  });
 });

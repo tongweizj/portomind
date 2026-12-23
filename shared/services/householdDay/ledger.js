@@ -1,6 +1,6 @@
 // 某一家庭日的逐户账本读数（#233）：一次读库，之后是纯函数。
 // 先按所选日限定可用流水与结单期初，再沿用账户账本的重放、期初覆盖与现金口径；缺依据的数量 / 金额为 null，绝不记 0。
-// gaps 为账本缺项 { accountId, symbol?, currency?, code, message }；估值缺项（#235）沿用同一形状。
+// gaps 为账本缺项 { accountId, symbol?, currency?, code, message }；估值缺项另带影响与核对入口（gaps.js）。
 
 const SourceAccount = require('../../models/sourceAccount');
 const Transaction = require('../../models/transaction');

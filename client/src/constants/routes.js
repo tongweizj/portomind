@@ -66,6 +66,9 @@ export const ROUTES = Object.freeze({
   FAMILY_OVERVIEW: ROUTE_PATTERNS.FAMILY_OVERVIEW,
   FAMILY_CALENDAR: (date) => (date ? `${ROUTE_PATTERNS.FAMILY_CALENDAR}?date=${encodeURIComponent(date)}` : ROUTE_PATTERNS.FAMILY_CALENDAR),
   TRADING_CALENDAR: ROUTE_PATTERNS.TRADING_CALENDAR,
+  // #235 缺项核对入口：定位到日期所在月；汇率面板预填币种与报价日
+  TRADING_CALENDAR_MONTH: date => `${ROUTE_PATTERNS.TRADING_CALENDAR}?year=${Number(date.slice(0, 4))}&month=${Number(date.slice(5, 7))}`,
+  FAMILY_FX: (currency, date) => `${ROUTE_PATTERNS.FAMILY_OVERVIEW}?${new URLSearchParams({ fxCurrency: currency, fxDate: date })}`,
   // date（YYYY-MM-DD）预填补录业务日（#141）
   PRICE_HISTORY: (symbol, date) => `/prices/${encodeURIComponent(symbol)}/history${date ? `?date=${date}` : ''}`,
   PORTFOLIO_LIST: ROUTE_PATTERNS.PORTFOLIO_LIST,
