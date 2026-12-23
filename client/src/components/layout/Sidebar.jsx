@@ -188,7 +188,7 @@ export default function Sidebar() {
         <div style={{ height: 1, backgroundColor: colors.borderStrong, margin: '0 4px 10px' }} />
         <div className="flex items-center" style={{ gap: 8, color: colors.textMuted, fontSize: 12, padding: '5px 4px 0' }}>
           <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: colors.brand }} />
-          v0.9.2 · 自托管
+          v{__APP_VERSION__} · 自托管
         </div>
       </div>
     </aside>
