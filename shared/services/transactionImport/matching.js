@@ -192,9 +192,13 @@ async function matchRows(rows, { accountId }) {
   }
 
   // 同文件无编号现金流水：与前面同日同类型同币种同金额的行重复 → 人工核对（可能是真实的两笔）
+  // 已入账的行仍是文件内对照（#231）：否则首行入账后，续办 / 重传时后一行失去重复依据而变为可新增
   const cashSeen = [];
-  for (const row of active) {
-    if (row.disposition !== 'pending' || row.candidate.externalId || !isCashAction(row.candidate.action)) continue;
+  for (const row of rows) {
+    const written = row.code === 'ALREADY_IMPORTED';
+    if (!written && row.disposition !== 'pending') continue;
+    if (!row.candidate || row.candidate.externalId || !isCashAction(row.candidate.action)) continue;
+    if (written) { cashSeen.push(row); continue; }
     const first = cashSeen.find(other => sameCashActivity(other.candidate, row.candidate));
     if (!first) { cashSeen.push(row); continue; }
     markReview(row, 'CASH_DUPLICATE_IN_FILE', `无编号现金流水与第 ${first.rowNumber} 行同日、同类型、同币种、同金额：确认为另一笔可新增，否则跳过`, ['skip', 'add']);
@@ -308,13 +312,15 @@ async function matchRows(rows, { accountId }) {
 function applyResolutions(rows, resolutions = {}) {
   const takenTargets = new Map();
   for (const row of rows) {
-    if (row.disposition !== 'review') continue;
     const resolution = resolutions[row.rowKey];
     const action = resolution?.action;
-    if (!action || !(row.options || []).includes(action)) continue;
+    // #231：用户显式要求跳过的行，即使账本变化后本来可新增也不写入
+    const skipsAdd = row.disposition === 'add' && action === 'skip';
+    if (!skipsAdd && (row.disposition !== 'review' || !(row.options || []).includes(action))) continue;
     if (action === 'skip') {
       row.disposition = 'skip';
       row.resolved = true;
+      if (skipsAdd) row.reason = '按你的决议跳过';
       continue;
     }
     if (action === 'add') {
