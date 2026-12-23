@@ -4,6 +4,10 @@ import { api } from './api.client';
 export const getFamilySummary = async () =>
   (await api.get('/family/summary')).data;
 
+// ── 资产日历按日查账（#233） ──
+export const getFamilyDay = async (date) =>
+  (await api.get('/family/day', { params: { date } })).data;
+
 // ── 汇率管理 ──
 export const getFxRates = async () =>
   (await api.get('/family/fx/rates')).data;

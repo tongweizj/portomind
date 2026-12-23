@@ -1,0 +1,30 @@
+// 家庭资产日历的按日查询（#233，Spec #232）：一次返回所选家庭日的日界、当前组合分组与逐户账本读数。
+// 只读；估值（#234）与缺项定位（#235）在同一响应上追加字段。
+
+const Portfolio = require('../../models/portfolio');
+const { displayName } = require('../brokerageAccount.service');
+const { groupAccounts } = require('../familySummary.service');
+const { resolveHouseholdDay } = require('./day');
+const { readHouseholdLedgers, readAccountDay } = require('./ledger');
+
+async function getHouseholdDay(date, { now = new Date() } = {}) {
+  const day = resolveHouseholdDay(date, { now });
+  const [portfolios, ledgers] = await Promise.all([
+    Portfolio.find({}).sort({ createdAt: -1 }).lean(),
+    readHouseholdLedgers()
+  ]);
+  const accounts = ledgers.map(({ account, transactions }) => ({
+    ...readAccountDay(account, transactions, day),
+    accountName: displayName(account),
+    broker: account.broker ?? null,
+    portfolioId: account.portfolioId ? String(account.portfolioId) : null
+  }));
+  return {
+    ...day,
+    portfolios: groupAccounts(portfolios, accounts),
+    accounts,
+    gaps: accounts.flatMap(account => account.gaps)
+  };
+}
+
+module.exports = { getHouseholdDay };

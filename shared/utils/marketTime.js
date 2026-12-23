@@ -41,12 +41,25 @@ function isDateString(value) {
 
 function dateBounds(date) {
   if (!isDateString(date)) throw new Error('Invalid date format. Use YYYY-MM-DD.');
-  const [start, end] = dateBoundsCache(`${MARKET_TIMEZONE}|${date}`, () => {
-    const startOfDay = dayjs.tz(date, MARKET_TIMEZONE).startOf('day');
-    const nextDate = dayjs.utc(`${date}T00:00:00Z`).add(1, 'day').format('YYYY-MM-DD');
-    const endOfDay = dayjs.tz(nextDate, MARKET_TIMEZONE).startOf('day');
-    return [startOfDay.valueOf(), endOfDay.valueOf()];
-  });
+  return zonedDayBounds(date, MARKET_TIMEZONE);
+}
+
+/** 家庭时区：调度时区优先，其次 MARKET_TIMEZONE，最后 America/Toronto（与 marketDate 默认值同一规则）。 */
+function householdTimeZone() {
+  return process.env.SCHEDULER_TIMEZONE || process.env.MARKET_TIMEZONE || 'America/Toronto';
+}
+
+/** 日历日期加减（与时区无关）。 */
+function shiftDate(date, days) {
+  return dayjs.utc(`${date}T00:00:00Z`).add(days, 'day').format('YYYY-MM-DD');
+}
+
+/** 某时区自然日 date 的 [start, end)：当地零点到次日当地零点（夏令时下为 23 / 25 小时）。 */
+function zonedDayBounds(date, timeZone) {
+  const [start, end] = dateBoundsCache(`${timeZone}|${date}`, () => [
+    dayjs.tz(date, timeZone).startOf('day').valueOf(),
+    dayjs.tz(shiftDate(date, 1), timeZone).startOf('day').valueOf()
+  ]);
   return { start: new Date(start), end: new Date(end) };
 }
 
@@ -78,7 +91,7 @@ function dateFormatter(timeZone) {
   return formatter;
 }
 
-function marketDate(date = new Date(), timeZone = process.env.SCHEDULER_TIMEZONE || process.env.MARKET_TIMEZONE || 'America/Toronto') {
+function marketDate(date = new Date(), timeZone = householdTimeZone()) {
   return dateFormatter(timeZone).format(date);
 }
 
@@ -100,5 +113,8 @@ module.exports = {
   monthBounds,
   marketDate,
   todayString,
-  canonicalDayTimestamp
+  canonicalDayTimestamp,
+  householdTimeZone,
+  shiftDate,
+  zonedDayBounds
 };

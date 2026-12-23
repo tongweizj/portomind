@@ -40,6 +40,7 @@ const navItems = [
     toggleOnClick: true,
     children: [
       { to: ROUTES.FAMILY_OVERVIEW, label: '家庭总览', active: (p) => p === ROUTES.FAMILY_OVERVIEW },
+      { to: ROUTES.FAMILY_CALENDAR(), label: '资产日历', active: (p) => p === ROUTES.FAMILY_CALENDAR() },
       { to: ROUTES.PORTFOLIO_LIST, label: '组合列表', active: isPortfolioListPath },
       { to: ROUTES.BROKERAGE_ACCOUNT_LIST, label: '券商账户', active: (p) => p.startsWith(ROUTES.BROKERAGE_ACCOUNT_LIST) },
       { to: ROUTES.PORTFOLIO_TX_ALL, label: '全部交易', active: (p) => p === ROUTES.PORTFOLIO_TX_ALL },
