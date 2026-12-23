@@ -48,6 +48,7 @@ export function useUpsertFxRate() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['fx-rates'] });
       queryClient.invalidateQueries({ queryKey: ['family-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['family-day'] });
     }
   });
 }
@@ -59,6 +60,7 @@ export function useSyncFxRates() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['fx-rates'] });
       queryClient.invalidateQueries({ queryKey: ['family-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['family-day'] });
     }
   });
 }

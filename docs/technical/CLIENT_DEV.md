@@ -66,7 +66,7 @@ client/src/
 | `/account/users` | `AccountUsers` | **独立页面**「系统设置」（`D13`，不是 `/account` 的页内 Tab）；仅 admin 渲染入口，member 直访显示 403 屏 |
 | `/` | `Dashboard` | Dashboard：组合健康表 + 提醒中心（事件流 / 筛选 / 立即评估 / 规则入口） |
 | `/family` | `FamilyOverview` | **家庭总览**（「家庭投资」默认页，TASK-122）：总资产 / 缺项说明 / 币种分桶 / 组合占比 / 最近交易 / 最近再平衡 / 汇率面板〔默认收起〕 |
-| `/family/calendar?date=` | `FamilyCalendar` | **家庭资产日历**（#233）：按家庭日期核对当日流水、逐户持仓与原币现金，查看当日人民币估值与逐户「估值依据」（#234，复用 `ValuationBasisDialog`）；无 `date` 时停在「请选择日期」（默认日期待产品确认）；入口在家庭总览与侧栏「资产日历」 |
+| `/family/calendar?date=` | `FamilyCalendar` | **家庭资产日历**（#233）：按家庭日期核对当日流水、逐户持仓与原币现金，查看当日人民币估值与逐户「估值依据」（#234，复用 `ValuationBasisDialog`）；无 `date` 时停在「请选择日期」（默认日期待产品确认）；入口在家庭总览与侧栏「资产日历」；缺项逐条给出类型、影响与核对入口（#235：价格历史 `?date=`、家庭总览汇率面板 `?fxCurrency=&fxDate=`、交易日历 `?year=&month=`、账户账本），补齐后浏览器返回即按原日期重算 |
 | `/alerts/rules` | `Alerts/AlertRules` | 提醒规则管理 |
 | `/portfolios` | `Portfolio/List` | 组合卡片列表（新建、显示已归档） |
 | `/portfolios/new` | `Portfolio/PortfolioForm` | 新增组合（含目标配置，内联实现） |
