@@ -18,6 +18,8 @@ export const ROUTE_PATTERNS = Object.freeze({
   ASSET_DETAIL: '/instruments/:id',
   // TASK-122：「家庭投资」默认页。/family 是 TASK-050 前的旧书签地址，恢复为同一用途
   FAMILY_OVERVIEW: '/family',
+  // #233 家庭资产日历；所选日期在查询参数 date 里，刷新保留
+  FAMILY_CALENDAR: '/family/calendar',
   ALERT_RULES: '/alerts/rules',
   LOGS: '/logs',
   // 行情数据：今日行情 / 单标的价格历史
@@ -62,6 +64,7 @@ export const ROUTES = Object.freeze({
   ACCOUNT: ROUTE_PATTERNS.ACCOUNT,
   ACCOUNT_USERS: ROUTE_PATTERNS.ACCOUNT_USERS,
   FAMILY_OVERVIEW: ROUTE_PATTERNS.FAMILY_OVERVIEW,
+  FAMILY_CALENDAR: (date) => (date ? `${ROUTE_PATTERNS.FAMILY_CALENDAR}?date=${encodeURIComponent(date)}` : ROUTE_PATTERNS.FAMILY_CALENDAR),
   TRADING_CALENDAR: ROUTE_PATTERNS.TRADING_CALENDAR,
   // date（YYYY-MM-DD）预填补录业务日（#141）
   PRICE_HISTORY: (symbol, date) => `/prices/${encodeURIComponent(symbol)}/history${date ? `?date=${date}` : ''}`,
