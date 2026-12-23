@@ -3,6 +3,7 @@
 // 已知金额照常保留；账本本身无法核对的账户整户标为估值不完整。绝不把未知按 0 计。
 
 const { buildCurrencyBuckets, buildFamilySummary } = require('../familySummary.service');
+const { priceGapLocation, rateGapLocation, ledgerGapLocation } = require('./gaps');
 
 // 这些账本缺项意味着账户里还有看不见的资产
 const LEDGER_INCOMPLETE_CODES = new Set([
@@ -34,36 +35,39 @@ function holdingsOf(reading, priceQuotes) {
 }
 
 /** 一个账户的估值缺项。 */
-function accountGaps(reading, holdings, rateQuotes, currencies) {
+function accountGaps(reading, holdings, rateQuotes, currencies, day) {
   const { accountId } = reading;
   const gaps = [];
   const gap = (code, message, extra = {}) => gaps.push({ accountId, code, message, ...extra });
   const ledger = reading.gaps.filter(item => LEDGER_INCOMPLETE_CODES.has(item.code));
-  if (ledger.length) gap('LEDGER_UNVERIFIED', ledger.map(item => item.message).join('；'));
+  if (ledger.length) {
+    gap('LEDGER_UNVERIFIED', ledger.map(item => item.message).join('；'), ledgerGapLocation('account'));
+  }
   for (const holding of holdings) {
     const { symbol, currency } = holding;
-    if (holding.quantity === null) gap('HOLDING_UNVERIFIED', `${symbol} 份额待核对`, { symbol, currency });
+    if (holding.quantity === null) gap('HOLDING_UNVERIFIED', `${symbol} 份额待核对`, { symbol, currency, ...ledgerGapLocation('unit') });
     const [code, message] = PRICE_GAPS[holding.priceStatus] || [];
-    if (code) gap(code, message(symbol, holding), { symbol, currency });
+    if (code) gap(code, message(symbol, holding), { symbol, currency, ...priceGapLocation(holding, day) });
   }
   for (const row of reading.cash) {
-    if (row.balance === null && !ledger.length) gap('CASH_UNKNOWN', `${row.currency} 现金金额待核对`, { currency: row.currency });
+    if (row.balance === null && !ledger.length) gap('CASH_UNKNOWN', `${row.currency} 现金金额待核对`, { currency: row.currency, ...ledgerGapLocation('unit') });
   }
   for (const currency of currencies) {
     const [code, message] = RATE_GAPS[rateQuotes.get(currency).rateStatus] || [];
-    if (code) gap(code, message(currency, rateQuotes.get(currency)), { currency });
+    if (code) gap(code, message(currency, rateQuotes.get(currency)), { currency, ...rateGapLocation(currency, day) });
   }
   return { gaps, ledgerIncomplete: ledger.length > 0 };
 }
 
 /**
  * @param {Object} options
+ * @param {Object} options.day resolveHouseholdDay 结果
  * @param {Array} options.accounts 账本读数（readAccountDay 结果加 portfolioId）
  * @param {Array} options.portfolios 当前组合分组（groupAccounts 结果）
  * @param {Map} options.priceQuotes loadPriceQuotes 结果
  * @param {Map} options.rateQuotes loadRateQuotes 结果（含账本出现的全部币种）
  */
-function valueDay({ accounts, portfolios, priceQuotes, rateQuotes }) {
+function valueDay({ day, accounts, portfolios, priceQuotes, rateQuotes }) {
   const prepared = accounts.map((reading) => {
     const holdings = holdingsOf(reading, priceQuotes);
     const buckets = buildCurrencyBuckets(holdings, reading.cash);
@@ -71,7 +75,7 @@ function valueDay({ accounts, portfolios, priceQuotes, rateQuotes }) {
     return {
       reading, holdings, buckets, currencies,
       accountId: reading.accountId, portfolioId: reading.portfolioId,
-      ...accountGaps(reading, holdings, rateQuotes, currencies)
+      ...accountGaps(reading, holdings, rateQuotes, currencies, day)
     };
   });
   const rates = Object.fromEntries([...rateQuotes].filter(([, quote]) => quote.rate !== null)

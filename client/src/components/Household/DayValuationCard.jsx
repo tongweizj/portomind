@@ -1,12 +1,15 @@
 // 所选日期的家庭人民币估值（#234）：总额、组合小计与缺项。金额与分组全部来自服务端同一次响应。
 import { Link } from 'react-router';
 import { ROUTES } from '../../constants/routes';
-import { dayAmountText } from '../../utils/familyCalendarDisplay';
+import { carriedQuotes, dayAmountText, gapImpactText, gapKindText, gapLink } from '../../utils/familyCalendarDisplay';
 import { groupTitle } from '../../utils/householdDisplay';
-import { Banner, Card } from '../ui';
+import { useAuth } from '../auth/authContext';
+import { Banner, Card, Chip } from '../ui';
 
 export default function DayValuationCard({ reading }) {
   const { valuation } = reading;
+  const { isAdmin } = useAuth();
+  const { carried, awaiting } = carriedQuotes(valuation);
   const names = new Map(reading.accounts.map(account => [account.accountId, account.accountName]));
   const groups = new Map(reading.portfolios.map(group => [group.portfolioId, group]));
   return (
@@ -19,15 +22,26 @@ export default function DayValuationCard({ reading }) {
           </li>
         ))}
       </ul>
+      {carried.length > 0 && (
+        <p className="text-sm mt-2" data-testid="day-carried">有效沿用（此后无新报价，照常计入）：{carried.join('、')}</p>
+      )}
+      {awaiting.length > 0 && (
+        <p className="text-sm mt-2" data-testid="day-awaiting">暂沿用（新收盘价未到采集时点，照常计入）：{awaiting.join('、')}</p>
+      )}
       {valuation.gaps.length > 0 && (
         <Banner tone="warning" title="估值缺项与待核对事项">
           <ul className="list-disc pl-5">
-            {valuation.gaps.map(gap => (
-              <li key={`${gap.accountId}:${gap.code}:${gap.symbol || ''}:${gap.currency || ''}`}>
-                <Link to={ROUTES.BROKERAGE_ACCOUNT_DETAIL(gap.accountId)} className="underline">{names.get(gap.accountId)}</Link>
-                {' · '}{gap.message}
-              </li>
-            ))}
+            {valuation.gaps.map((gap) => {
+              const link = gapLink(gap, { isAdmin });
+              return (
+                <li key={`${gap.accountId}:${gap.code}:${gap.symbol || ''}:${gap.currency || ''}`} data-testid="day-gap">
+                  <Chip tone={gap.impact === 'none' ? 'neutral' : 'warning'}>{gapKindText(gap.code)}</Chip>{' '}
+                  <Link to={ROUTES.BROKERAGE_ACCOUNT_DETAIL(gap.accountId)} className="underline">{names.get(gap.accountId)}</Link>
+                  {' · '}{gap.message}（{gapImpactText(gap)}）{' '}
+                  <Link to={link.to} className="underline">{link.label}</Link>
+                </li>
+              );
+            })}
           </ul>
         </Banner>
       )}
