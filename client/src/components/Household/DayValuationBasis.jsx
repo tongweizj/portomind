@@ -1,7 +1,7 @@
 // 家庭资产日历里某账户的估值依据（#234）：份额、采用单价、现金、参考汇率全部取自同一次按日查询的响应，
 // 页面只做文案与布局，复用账户详情的「估值依据」面板。
 import ValuationBasisDialog from '../brokerageAccount/ValuationBasisDialog';
-import { priceSourceText, priceStatusText, rateStatusText, rateText, readingText, numberText, amountText } from '../../utils/familyCalendarDisplay';
+import { priceSourceText, priceStatusText, rateStatusText, rateText, readingText, numberText, amountText, gapImpactText, gapKey } from '../../utils/familyCalendarDisplay';
 import { formatCnyFixed, rateSourceText } from '../../utils/householdDisplay';
 import { fmtPriceExact } from '../../utils/priceDisplay';
 import { formatMoney } from '../../utils/ledgerDisplay';
@@ -39,7 +39,7 @@ export default function DayValuationBasis({ accountName, reading, valuation, gap
       onClose={onClose}
       note={`${reading.finished ? '' : '盘中参考。'}${readingText(reading)}；份额与现金为该日账本读数，与页面金额来自同一次计算。原币合计 =（份额 × 采用单价之和）+ 现金，再乘参考汇率。`}
       missingTitle="估值缺项与待核对事项"
-      missingLines={gaps.map(gap => ({ key: `${gap.code}:${gap.symbol || ''}:${gap.currency || ''}`, text: gap.message }))}
+      missingLines={gaps.map(gap => ({ key: gapKey(gap), text: `${gap.message}（${gapImpactText(gap)}）` }))}
       holdingColumns={HOLDING_COLUMNS}
       currencyColumns={CURRENCY_COLUMNS}
     />

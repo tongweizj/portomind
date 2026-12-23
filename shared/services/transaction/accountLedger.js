@@ -136,15 +136,15 @@ function positionTotals({ positions, closed, issues }) {
 /**
  * 单个账户按原币种的现金余额。缺金额的流水不按 0 计：该币种余额为 null 并列出缺项。
  * @param {object[]} transactions 已入账流水
- * @param {object} [options] { pending: 未完成提交的流水, today: 'YYYY-MM-DD' }
+ * @param {object} [options] { pending: 未完成提交的流水, today: 'YYYY-MM-DD', activityDayOf: 现金类流水的归日规则（见 cashDateOf） }
  */
-function summarizeCash(transactions, { pending = [], today = todayString() } = {}) {
+function summarizeCash(transactions, { pending = [], today = todayString(), activityDayOf } = {}) {
   const buckets = new Map();
   const bucketOf = (tx) => {
     const currency = cashCurrencyOf(tx);
     if (!buckets.has(currency)) {
       buckets.set(currency, {
-        balance: 0, settled: 0, derivedCount: 0,
+        balance: 0, settled: 0, receivable: 0, payable: 0, derivedCount: 0,
         counts: { CASH_AMOUNT_MISSING: 0, SETTLEMENT_UNKNOWN: 0, IMPORT_PENDING: 0, OPENING_CASH_MISSING: 0 }
       });
     }
@@ -162,7 +162,7 @@ function summarizeCash(transactions, { pending = [], today = todayString() } = {
   for (const tx of transactions.filter(item => hasCashEffect(item) && !item.openingCashCovered)) {
     const bucket = bucketOf(tx);
     const amount = hasCashAmount(tx) ? tx.cashAmount : deriveCashAmount(tx);
-    const { day } = cashDateOf(tx);
+    const { day } = cashDateOf(tx, activityDayOf);
     if (!day) bucket.counts.SETTLEMENT_UNKNOWN += 1;
     if (amount === null) {
       bucket.counts.CASH_AMOUNT_MISSING += 1;
@@ -171,16 +171,22 @@ function summarizeCash(transactions, { pending = [], today = todayString() } = {
     if (!hasCashAmount(tx)) bucket.derivedCount += 1;
     bucket.balance += amount;
     if (day && day <= today) bucket.settled += amount;
+    else if (amount > 0) bucket.receivable += amount;
+    else bucket.payable -= amount;
   }
   for (const tx of pending.filter(hasCashEffect)) bucketOf(tx).counts.IMPORT_PENDING += 1;
 
   return [...buckets.keys()].sort().map(currency => {
-    const { balance, settled, derivedCount, counts } = buckets.get(currency);
+    const { balance, settled, receivable, payable, derivedCount, counts } = buckets.get(currency);
     const incomplete = counts.CASH_AMOUNT_MISSING > 0 || counts.OPENING_CASH_MISSING > 0;
+    // 结算日未知的成交无法分辨是否已结算：应收应付不给数
+    const unsplit = incomplete || counts.SETTLEMENT_UNKNOWN > 0;
     return {
       currency,
       balance: incomplete ? null : roundMoney(balance),
       settledBalance: incomplete ? null : roundMoney(settled),
+      receivable: unsplit ? null : roundMoney(receivable),
+      payable: unsplit ? null : roundMoney(payable),
       derivedCount,
       missing: Object.keys(counts).filter(code => counts[code])
         .map(code => ({ code, count: counts[code], reason: CASH_MISSING_REASONS[code] }))

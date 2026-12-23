@@ -3,7 +3,7 @@
 // 已知金额照常保留；账本本身无法核对的账户整户标为估值不完整。绝不把未知按 0 计。
 
 const { buildCurrencyBuckets, buildFamilySummary } = require('../familySummary.service');
-const { priceGapLocation, rateGapLocation, ledgerGapLocation } = require('./gaps');
+const { priceGap, rateGap, ledgerNotices, ledgerFix } = require('./gaps');
 
 // 这些账本缺项意味着账户里还有看不见的资产
 const LEDGER_INCOMPLETE_CODES = new Set([
@@ -12,16 +12,6 @@ const LEDGER_INCOMPLETE_CODES = new Set([
 
 const money = value => (value === null ? null : Number(value.toFixed(2)));
 const currencyOf = row => row.currency || 'UNKNOWN';
-
-const PRICE_GAPS = {
-  missing: ['PRICE_MISSING', symbol => `${symbol} 没有可用的收盘价`],
-  overdue: ['PRICE_OVERDUE', (symbol, quote) => `${symbol} 应有 ${quote.expectedDate} 的收盘价，尚未取得`],
-  unconfirmed: ['PRICE_CALENDAR_UNCONFIRMED', (symbol, quote) => `${symbol} 沿用 ${quote.priceDate} 报价，其后开休市状态待核对`]
-};
-const RATE_GAPS = {
-  missing: ['FX_RATE_MISSING', currency => `缺少 ${currency} 对人民币参考汇率`],
-  overdue: ['FX_RATE_OVERDUE', (currency, quote) => `${currency} 参考汇率停留在 ${quote.lastRate.date}，应有更新的报价`]
-};
 
 function holdingsOf(reading, priceQuotes) {
   return reading.positions.map((position) => {
@@ -41,20 +31,21 @@ function accountGaps(reading, holdings, rateQuotes, currencies, day) {
   const gap = (code, message, extra = {}) => gaps.push({ accountId, code, message, ...extra });
   const ledger = reading.gaps.filter(item => LEDGER_INCOMPLETE_CODES.has(item.code));
   if (ledger.length) {
-    gap('LEDGER_UNVERIFIED', ledger.map(item => item.message).join('；'), ledgerGapLocation('account'));
+    gap('LEDGER_UNVERIFIED', ledger.map(item => item.message).join('；'), { impact: 'account', fix: ledgerFix });
   }
   for (const holding of holdings) {
     const { symbol, currency } = holding;
-    if (holding.quantity === null) gap('HOLDING_UNVERIFIED', `${symbol} 份额待核对`, { symbol, currency, ...ledgerGapLocation('unit') });
-    const [code, message] = PRICE_GAPS[holding.priceStatus] || [];
-    if (code) gap(code, message(symbol, holding), { symbol, currency, ...priceGapLocation(holding, day) });
+    if (holding.quantity === null) gap('HOLDING_UNVERIFIED', `${symbol} 份额待核对`, { symbol, currency, impact: 'unit', fix: ledgerFix });
+    const quoted = priceGap(holding, day);
+    if (quoted) gaps.push({ accountId, symbol, currency, ...quoted });
   }
   for (const row of reading.cash) {
-    if (row.balance === null && !ledger.length) gap('CASH_UNKNOWN', `${row.currency} 现金金额待核对`, { currency: row.currency, ...ledgerGapLocation('unit') });
+    if (row.balance === null && !ledger.length) gap('CASH_UNKNOWN', `${row.currency} 现金金额待核对`, { currency: row.currency, impact: 'unit', fix: ledgerFix });
   }
+  for (const notice of ledgerNotices(reading)) gaps.push({ accountId, ...notice });
   for (const currency of currencies) {
-    const [code, message] = RATE_GAPS[rateQuotes.get(currency).rateStatus] || [];
-    if (code) gap(code, message(currency, rateQuotes.get(currency)), { currency, ...rateGapLocation(currency, day) });
+    const quoted = rateGap(currency, rateQuotes.get(currency), day);
+    if (quoted) gaps.push({ accountId, currency, ...quoted });
   }
   return { gaps, ledgerIncomplete: ledger.length > 0 };
 }
@@ -98,7 +89,8 @@ function valueDay({ day, accounts, portfolios, priceQuotes, rateQuotes }) {
         currency,
         holdingsValue: held.some(item => item.marketValue === null)
           ? null : money(held.reduce((sum, item) => sum + item.marketValue, 0)),
-        cash: cash ? cash.balance : 0,
+        // 有持仓或现金的币种在账本读数里都有现金行（没有依据时余额为 null）
+        cash: cash?.balance ?? null,
         amount: money(amount),
         ...quote,
         cnyValue: amount === null || quote.rate === null ? null : money(amount * quote.rate)
@@ -112,13 +104,7 @@ function valueDay({ day, accounts, portfolios, priceQuotes, rateQuotes }) {
       cnyValue: incomplete ? null : total.cnyValue,
       valuedCnyValue: incomplete && !hasKnown ? null : total.valuedCnyValue,
       byCurrency,
-      holdings,
-      missing: summary.missing.filter(item => item.accountId === accountId).map(({ currency, code }) => ({
-        currency, code,
-        symbols: holdings.filter(item => item.currency === currency && item.marketValue === null)
-          .map(({ symbol, quantity }) => ({ symbol, reason: quantity === null ? 'LEDGER_INVALID' : 'PRICE_MISSING' })),
-        cashMissing: reading.cash.some(row => row.currency === currency && row.balance === null)
-      }))
+      holdings
     };
   });
 

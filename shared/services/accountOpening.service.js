@@ -465,6 +465,27 @@ function reconcileView(account, transactions) {
 }
 
 /**
+ * 期初日之前的读数能否用账本历史（#232）：期初日及之前的流水与结单逐项对得上的标的与币种可以接续。
+ * @returns {{ complete: boolean, symbolMatches: (symbol) => boolean, cashMatches: (currency) => boolean }}
+ *   complete：结单列全了持仓与现金且每一项都对得上。
+ */
+function historyContinuity(account, transactions) {
+  const { opening } = account;
+  const report = reconcileView(account, transactions);
+  // cost_unverifiable：份额一致，只是结单与流水的成本无法互相核对
+  const positionMatches = item => item.status === 'match' || item.status === 'cost_unverifiable';
+  const positions = new Map(report.positions.map(item => [item.symbol, item]));
+  const cash = new Map(report.cash.map(item => [item.currency, item]));
+  return {
+    complete: opening.positionsComplete && opening.cashComplete &&
+      report.positions.every(positionMatches) && report.cash.every(item => item.status === 'match'),
+    // 报告里没有的标的 / 币种：结单列全了即为零，且历史里也没有
+    symbolMatches: symbol => (positions.has(symbol) ? positionMatches(positions.get(symbol)) : opening.positionsComplete),
+    cashMatches: currency => (cash.has(currency) ? cash.get(currency).status === 'match' : opening.cashComplete)
+  };
+}
+
+/**
  * 核对补齐的早期流水与期初的重叠。apply=true 且全部一致时，期初的影响被流水取代（状态位 superseded，
  * 账本改为只按流水重放）；已取代的重复提交幂等返回，期初不会与流水叠加。不一致时 409 并保持期初生效。
  */
@@ -488,5 +509,5 @@ async function reconcileOpening(accountId, { apply = false } = {}) {
 }
 
 module.exports = {
-  getOpening, createOpening, correctOpening, reconcileOpening, summaryOf, viewOf, coverageOf, MISSING_REASONS
+  getOpening, createOpening, correctOpening, reconcileOpening, historyContinuity, summaryOf, viewOf, coverageOf, MISSING_REASONS
 };

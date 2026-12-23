@@ -310,3 +310,59 @@ test('结单未列全：未列标的与币种保持待核对；期初附近结�
     assert.ok(codes.includes(code), code);
   }
 });
+
+// ── 现金依据 ──
+
+test('没有现金依据的币种按未知显示、不计为 0；结单列全了现金时的零仍是 0', async (t) => {
+  clock(t);
+  const held = [{ symbol: 'VTI.US', assetType: 'etf', market: 'US', currency: 'USD', quantity: 5, cost: { amount: 500, currency: 'USD' } }];
+  await seedAccounts([
+    { _id: TFSA, alias: 'TFSA', portfolioId: PORTFOLIO, opening: opening({ cashComplete: false, positions: held }) },
+    { _id: RRSP, alias: 'RRSP', portfolioId: PORTFOLIO, opening: opening({ positions: held }) },
+    { _id: LOOSE, alias: '只有划入', portfolioId: null }
+  ]);
+  await insert(tx(LOOSE, { action: 'transfer_in', symbol: 'VTI.US', currency: 'USD', quantity: 2, price: 100, date: '2026-07-01' }));
+  const data = await day('2026-07-02');
+  const usd = id => data.valuation.accounts.find(item => item.accountId === id).byCurrency.find(item => item.currency === 'USD');
+
+  for (const id of [TFSA, LOOSE]) {
+    assert.deepEqual([cashOf(data, id, 'USD').balance, cashOf(data, id, 'USD').settledBalance, usd(id).cash, usd(id).amount], [null, null, null, null], id);
+    assert.ok(data.valuation.gaps.some(gap => gap.accountId === id), id);
+  }
+  assert.deepEqual([cashOf(data, RRSP, 'USD').balance, cashOf(data, RRSP, 'USD').settledBalance, usd(RRSP).cash], [0, 0, 0]);
+});
+
+test('带时刻的现金流水按家庭日判断是否结算：他时区的划入不显示为未结算应收', async (t) => {
+  clock(t);
+  await seedAccounts();
+  // 北京 03-03 09:00，家庭日为 03-02
+  await insert(at(TFSA, '2026-03-03T01:00:00Z', 100, { timeZone: 'Asia/Shanghai' }));
+  const cash = cashOf(await day('2026-03-02'), TFSA);
+  assert.deepEqual([cash.balance, cash.settledBalance, cash.receivable, cash.payable], [100, 100, 0, 0]);
+});
+
+test('覆盖日之前：与结单期初接得上的账本历史给出读数，接不上的部分仍待核对', async (t) => {
+  clock(t);
+  const statement = () => opening({
+    positions: [{ symbol: 'XIU.TO', assetType: 'etf', market: 'CA', currency: 'CAD', quantity: 100, cost: { amount: 3000, currency: 'CAD' } }]
+  });
+  await seedAccounts([
+    { _id: TFSA, alias: 'TFSA', portfolioId: PORTFOLIO, opening: statement() },
+    { _id: RRSP, alias: 'RRSP', portfolioId: PORTFOLIO, opening: statement() }
+  ]);
+  const bought = accountId => tx(accountId, { action: 'buy', symbol: 'XIU.TO', quantity: 100, price: 30, date: '2026-06-02', dateKind: 'date', settlementDate: '2026-06-04' });
+  await insert(
+    cashIn(TFSA, '2026-06-01', 3500), bought(TFSA),
+    cashIn(RRSP, '2026-06-01', 9000), bought(RRSP) // 历史现金 6000 与结单 500 对不上
+  );
+  const data = await day('2026-06-03');
+
+  const held = positionOf(data, TFSA, 'XIU.TO');
+  assert.deepEqual([held.quantity, held.remainingCost, held.status], [100, 3000, 'ok']);
+  const cash = cashOf(data, TFSA);
+  assert.deepEqual([cash.balance, cash.settledBalance, cash.payable], [500, 3500, 3000]);
+  assert.deepEqual([accountOf(data, TFSA).status, accountOf(data, TFSA).gaps], ['ok', []]);
+
+  assert.deepEqual([positionOf(data, RRSP, 'XIU.TO').quantity, cashOf(data, RRSP).balance, cashOf(data, RRSP).ledgerBalance], [100, null, 6000]);
+  assert.deepEqual(accountOf(data, RRSP).gaps.map(gap => gap.code), ['BEFORE_OPENING']);
+});
