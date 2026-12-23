@@ -3,7 +3,7 @@ import { ASSET_TYPES, TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { ROUTES } from '../../constants/routes';
 import { portfolioText } from '../../utils/brokerageAccountDisplay';
 import { fmtPrice } from '../../utils/priceDisplay';
-import { formatMoney, isEditableTransaction, takesFundingReason } from '../../utils/ledgerDisplay';
+import { formatMoney, isEditableTransaction, selectAllFundingIds, takesFundingReason } from '../../utils/ledgerDisplay';
 import { formatShareChange, formatSplitRatio } from '../../utils/splitDisplay';
 import { DataTable } from '../DataTable';
 import { Button, Chip } from '../ui';
@@ -168,12 +168,12 @@ export function TransactionTable({
       if (!next.delete(id)) next.add(id);
       selection.onChange(next);
     };
-    const eligible = transactions.filter(takesFundingReason).map(tx => tx._id);
+    const eligible = selectAllFundingIds(transactions);
     const all = eligible.length > 0 && eligible.every(id => selection.ids.has(id));
     tableColumns.unshift({
       key: 'select',
       title: (
-        <input type="checkbox" aria-label="全选本页可补录的流水" checked={all} disabled={!eligible.length}
+        <input type="checkbox" aria-label="全选本页待补充的流水" checked={all} disabled={!eligible.length}
           onChange={() => selection.onChange(new Set(all ? [] : eligible))} />
       ),
       render: tx => (takesFundingReason(tx) ? (
