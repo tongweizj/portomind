@@ -29,6 +29,8 @@ export function useFamilyDay(date) {
     queryFn: () => getFamilyDay(date),
     enabled: Boolean(date),
     staleTime: 0,
+    // 「最近已结束日」随日期推移而变：不留缓存，免得页面先拿到昨天解析出的旧日期并写回地址栏
+    gcTime: date === LATEST_FINISHED ? 0 : undefined,
     retry: false,
   });
   return { data, isLoading, isError, error, refetch };
