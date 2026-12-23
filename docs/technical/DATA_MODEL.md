@@ -164,7 +164,8 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `grossAmount` | 数量 × 单价（无编号成交匹配字段，不含佣金与净额） |
 | `pairGroupId` / `sequence` | 成对流水组号（TASK-101 换汇两端：报表 `pair_group` 原值，或建议 / 用户指定配对生成的 `fx-<hash>`；两端共同入账，单端不入账）；同一报表内原行顺序（时间正序），同一时刻同批次按此重放 |
 | `orderRank` | Number，可选（TASK-096）：用户确认的同日先后，仅在同一当地交易日内生效（默认 0；确认「之前」为负、「之后」为正）。编辑改动成交日时清除 |
-| `carryCost` / `carryCostCurrency` / `carryCostSource` / `transferFxRate` | TASK-099，仅 `transfer_in`：承接成本（转入资产原币种，重放时代替 `qty×price`）；来源 `report`（报表划转成本）/`carried`（同币种承接转出端移动平均成本）/`fx`（转出成本 × 换算依据）/`user`（用户补填）；换算依据 = 1 单位转出资产币种折合的转入资产币种 |
+| `carryCost` / `carryCostCurrency` / `carryCostSource` / `transferFxRate` | TASK-099，仅 `transfer_in`：承接成本（转入资产原币种，重放时代替 `qty×price`）；来源 `report`（报表划转成本）/`carried`（同币种承接转出端移动平均成本）/`fx`（转出成本 × 换算依据）/`user`（用户补填）/`unconverted`（成本未知，#224）；换算依据 = 1 单位转出资产币种折合的转入资产币种 |
+| `costUnconverted` | #224：划转端成本未知时为 `true`（来自非资产币种成本的结单期初，未换算）。两端都没有单价快照 `price`；`transfer_in` 另无 `carryCost`，`carryCostSource:'unconverted'` |
 | `transfer` | TASK-099：`{direction:'out'\|'in', counterpartSourceAccountId, stagedLegId?}`（`counterpartPortfolioId` 仅见于 TASK-119 之前的流水）。两端以同一 `pairGroupId` 关联、同一 `source.importBatchId` 共同入账；`price` 为每单位成本快照（转出 = 转出前均价，转入 = 承接成本 / 份额），不参与重放 |
 | `status` | `pending`/`committed`，仅导入写入。`pending` 行对全部读取方不可见（统一经 `shared/services/transaction/visibility.js`），手动录入与旧数据无此字段 |
 | `createdAt` / `updatedAt` | 由 `timestamps: true` 自动维护 |
@@ -402,7 +403,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `portfolioId` | 当前归属组合，单值，`null` / 缺失 = 未分配。**归属的唯一事实**：加入、转入、移出都是对本字段的一次条件更新（`shared/services/portfolio/members.js`），账户因此至多属于一个组合；组合与家庭读数由它实时推导，没有副本 |
 | `portfolioIds` | 旧导入流程留下的历史组合，不推断归属、不参与汇总 |
 | `ledgerEpoch` | 「清空全部流水」（#190）写入的纪元，由请求键派生（重试幂等）；计入导入预览的账本指纹，清空前生成的预览一律作废 |
-| `opening` | #185 结单期初（可空）：账户在结单日终的持仓与分币种现金，账本从结单日次日起重放。**不是流水**：不进 `Transaction`，没有已实现盈亏，也不是家庭外部出入金。字段：`state: 'active'\|'superseded'`、`revision`（更正递增）、`contentHash`（内容摘要，幂等判定）、`statementDate`（YYYY-MM-DD，期初日）、`evidence:{accountLast4, accountVerified, documentLabel, note}`（只存末 4 位；完整标识与本账户核对一致才 `accountVerified`）、`positions:[{symbol, assetType, market, currency, quantity\|null, cost:{amount\|null, currency\|null}}]`、`positionsComplete`（结单持仓清单已确认列全）、`cash:[{currency, amount\|null}]`、`cashComplete`、`corrections:[旧版本快照 + reason]`、`supersededAt`、`reconciliation`。**缺失一律 `null`，永不按 0 补齐**；覆盖范围（positions / cash 为 complete 或 partial、`fullyVerified`、缺项）由内容推导，不单独存。重放口径：成交日不晚于期初日的份额 / 成本已含在期初持仓；现金按现金日期（成交结算日，其余活动日）不晚于期初日的已含在期初现金；只有份额与以资产币种计的剩余成本都已给出的持仓才并入重放（折算币种成本按原口径保留、不并入）。`superseded` 表示补齐的早期流水与期初一致后期初影响被流水取代（状态位，非加减，重试不累加）。`ledgerEpoch` 之外，`opening` 的 `revision:state:contentHash` 同样计入导入预览账本指纹 |
+| `opening` | #185 结单期初（可空）：账户在结单日终的持仓与分币种现金，账本从结单日次日起重放。**不是流水**：不进 `Transaction`，没有已实现盈亏，也不是家庭外部出入金。字段：`state: 'active'\|'superseded'`、`revision`（更正递增）、`contentHash`（内容摘要，幂等判定）、`statementDate`（YYYY-MM-DD，期初日）、`evidence:{accountLast4, accountVerified, documentLabel, note}`（只存末 4 位；完整标识与本账户核对一致才 `accountVerified`）、`positions:[{symbol, assetType, market, currency, quantity\|null, cost:{amount\|null, currency\|null}}]`、`positionsComplete`（结单持仓清单已确认列全）、`cash:[{currency, amount\|null}]`、`cashComplete`、`corrections:[旧版本快照 + reason]`、`supersededAt`、`reconciliation`。**缺失一律 `null`，永不按 0 补齐**；覆盖范围（positions / cash 为 complete 或 partial、`fullyVerified`、缺项）由内容推导，不单独存。重放口径：成交日不晚于期初日的份额 / 成本已含在期初持仓；现金按现金日期（成交结算日，其余活动日）不晚于期初日的已含在期初现金；份额与带币种的剩余成本都已给出的持仓并入重放；成本币种与资产币种不同时按原口径保留、不换算，重放中的成本记为 `null`（见「跨币种持有与未换算成本」）。`superseded` 表示补齐的早期流水与期初一致后期初影响被流水取代（状态位，非加减，重试不累加）。`ledgerEpoch` 之外，`opening` 的 `revision:state:contentHash` 同样计入导入预览账本指纹 |
 
 - 唯一索引：`{broker, accountKeyHash}`（`partialFilterExpression: accountKeyHash 为字符串`）。同账号跨批、跨组合识别为同一来源；新建、编辑、补齐资料都由它保证唯一。另有查询索引 `{portfolioId: 1}`。
 - **资料待补**：缺 `broker`、`accountKeyHash` 或 `alias` 任一项即为待补，由 `isProfilePending` 推导，不落库。待补账户可读、可汇总、可编辑，补齐后才能导入（`409 SOURCE_ACCOUNT_PROFILE_PENDING`）。
@@ -462,6 +463,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `quantity` / `date` / `dateKind` / `timeZone` / `timeZoneSource` / `settlementDate` / `settlementStatus` / `sequence` | 与导入流水同口径 |
 | `pairGroup` | 报表配对组号（可选） |
 | `transferCost` / `transferCostCurrency` / `transferFxRate` | 报表给出的转入成本与换算依据（转入端） |
+| `crossCurrency` | #224：经跨币种声明的代码映射而来；与资产币种不同的 `transferCost` 不作为承接成本 |
 | `source` | `{format, fileName, rowNumber, rowNumberKind, externalId, rawHash}`（重复导入识别用 `rawHash`） |
 | `status` | `pending`（随批次写入中）→ `staged`（待核对）→ `consuming`（被某次确认占用）→ `committed`；或 `discarded`（用户放弃，需重新提供该端） |
 | `stagedBatchId` / `consumedBatchId` / `transactionId` | 暂存批次 / 占用批次 / 共同入账后写入的账本流水 |
@@ -619,3 +621,12 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 - [CLIENT_DEV.md](./CLIENT_DEV.md) — 前端如何消费这些字段
 - [DEPLOYMENT.md](../ops/DEPLOYMENT.md) — 连接、备份与迁移
 - [PL-1](../product/lines/PL-1-ledger.md) / [PL-2](../product/lines/PL-2-market-data.md) / [PL-3](../product/lines/PL-3-portfolio.md) / [PL-4](../product/lines/PL-4-rebalancing.md) / [PL-5](../product/lines/PL-5-alerting.md) / [PL-6](../product/lines/PL-6-household.md) — 各模型对应的业务口径
+
+## 跨币种持有与未换算成本（#224）
+
+以 CAD 记账的账户持有 USD 标的时（如 Questrade RESP），口径如下：
+
+- **映射声明**：`BrokerSymbolMapping.crossCurrency` 只能声明在币种与资产币种不同的键（`代码@CAD` → USD 资产）上。声明后，该标的的现金行（股息、税、利息）与划转行不再比较报表币种；没有报表汇率的买卖 / 拆股行仍按币种冲突留待核对。未声明的映射行为不变。本批显式 `symbolMap` 指向同一标的时声明同样有效。
+- **期初**：结单成本带币种但不是资产币种时，份额照常并入重放，剩余成本为 `null`（未换算，不引用任何汇率）。之后该持仓的卖出 / 转出减记与已实现盈亏同为 `null`，界面显示「—」；清仓后剩余成本回到 0，已实现盈亏保持 `null`。成本缺失或没有币种的期初持仓仍不并入重放。
+- **划转**：转出成本未知时两端照常成对写入，成本标记为未换算（`costUnconverted`）；用户补填的承接成本仍优先。经跨币种声明的 `TF6`，其记账币种的 `BOOK VALUE` 不作为资产币种成本使用：转出账本成本已知则直接承接，未知则未换算。缺一端、份额不一致仍不成对。
+- **划转成本是写入时的快照**（与有数值的承接成本一致）：之后更正期初不会回写已入账的划转；要按新成本计算须删除这一对后重新导入。

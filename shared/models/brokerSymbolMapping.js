@@ -15,6 +15,8 @@ const BrokerSymbolMappingSchema = new mongoose.Schema({
     reference: { type: String, default: '' },
     note: { type: String, default: '' }
   },
+  // #224：跨币种声明——报表按另一币种记账持有该资产（如 CAD 记账的 RESP 持有 USD ETF）。只对带币种的键生效
+  crossCurrency: { type: Boolean, default: false },
   verifiedAt: { type: Date, default: Date.now }
 }, { timestamps: true, versionKey: false });
 

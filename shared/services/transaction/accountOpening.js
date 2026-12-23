@@ -7,7 +7,8 @@
 //   因此跨截止日的成交（成交在前、结算在后）份额算期初、现金算期初之后，各只计一次。
 // - 持仓以合成 opening 条目（份额 + 剩余成本）并入重放（positionCalculator.replayLedger 自带「已含在期初」的跳过规则，
 //   预览探针行也走同一规则）；现金以合成 opening_cash 条目并入汇总，已含在期初的流水打 openingCashCovered 标记。
-// - 缺项永不按 0 补齐：份额 / 成本缺失或成本币种与资产币种不同的持仓不构成期初（该标的仍按全部流水重放）；
+// - 缺项永不按 0 补齐：份额 / 成本缺失的持仓不构成期初（该标的仍按全部流水重放）；
+//   成本币种与资产币种不同（#224，如 CAD 记账的 USD ETF）时份额照常并入，成本为 null（未换算）；
 //   缺金额的币种现金为 null 条目，现金余额随之为 null 并列出缺项。
 // - 合成条目不是流水：不进流水列表、没有已实现盈亏、不是家庭外部出入金。
 
@@ -20,11 +21,15 @@ const isActive = opening => Boolean(opening && opening.state === 'active');
 const dayStart = day => new Date(`${day}T00:00:00.000Z`);
 const idOf = (account, suffix) => `opening:${account._id}:${suffix}`;
 
-/** 可并入重放的持仓：份额与以资产币种计的剩余成本都已核实（份额为 0 表示结单已无持仓，不需要成本）。 */
+/** 结单给出了带币种的剩余成本，但不是资产币种：保留原口径，不换算。 */
+const isUnconvertedCost = position => typeof position.cost?.amount === 'number' &&
+  Boolean(position.cost.currency) && position.cost.currency !== position.currency;
+
+/** 可并入重放的持仓：份额已核实且结单给出了带币种的剩余成本（份额为 0 表示结单已无持仓，不需要成本）。 */
 function isReplayablePosition(position) {
   if (typeof position.quantity !== 'number') return false;
   if (position.quantity === 0) return true;
-  return typeof position.cost?.amount === 'number' && position.cost.currency === position.currency;
+  return typeof position.cost?.amount === 'number' && Boolean(position.cost.currency);
 }
 
 /** 期初覆盖的现金币种：结单列全了币种（cashComplete）时，本账户出现过的其他币种按「结单上没有」为 0 覆盖。 */
@@ -64,7 +69,8 @@ function positionEntriesOf(account, transactions, symbol) {
     entries.push({
       _id: idOf(account, `position:${name}`), openingEntry: true, sourceAccountId: account._id,
       action: OPENING_ACTION, symbol: name, assetType: source.assetType, market: source.market, currency: source.currency,
-      quantity: source.quantity, carryCost: source.quantity === 0 ? 0 : source.cost.amount,
+      quantity: source.quantity,
+      carryCost: source.quantity === 0 ? 0 : (isUnconvertedCost(source) ? null : source.cost.amount),
       date: dayStart(opening.statementDate), orderRank: OPENING_ORDER_RANK, coverDay: opening.statementDate
     });
   }
@@ -111,5 +117,5 @@ function openingStampOf(account) {
 }
 
 module.exports = {
-  isActive, isReplayablePosition, openingPositionEntries, withOpening, openingStampOf, coveredByOpeningCash, OPENING_ORDER_RANK
+  isActive, isReplayablePosition, isUnconvertedCost, openingPositionEntries, withOpening, openingStampOf, coveredByOpeningCash, OPENING_ORDER_RANK
 };

@@ -1,7 +1,7 @@
 // 多账户汇总的唯一实现（TASK-120 / Spec #115）：每个账户分别重放，再按（标的, 币种）相加。
 // 组合与家庭共用；纯函数，不访问数据库，也不跨币种合计。
 
-const { calculatePositionHistory, valuePosition, EPSILON } = require('./positionCalculator');
+const { calculatePositionHistory, valuePosition, addKnown, EPSILON } = require('./positionCalculator');
 const { replayAccount } = require('./accountLedger');
 
 const keyOf = item => `${item.symbol}|${item.currency || ''}`;
@@ -32,8 +32,8 @@ function aggregateAccounts(ledgers, latestPrices = {}) {
         ? {
           ...held,
           quantity: held.quantity + quantity,
-          remainingCost: held.remainingCost + remainingCost,
-          realizedPnl: held.realizedPnl + realizedPnl
+          remainingCost: addKnown(held.remainingCost, remainingCost),
+          realizedPnl: addKnown(held.realizedPnl, realizedPnl)
         }
         : { symbol, assetType, market, currency, quantity, remainingCost, realizedPnl });
     }

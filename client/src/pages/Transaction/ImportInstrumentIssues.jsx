@@ -8,7 +8,7 @@ import { Search } from 'lucide-react';
 import { MARKET_LABELS } from '../../constants/enums';
 import { useAssetSearch } from '../../hooks/useAssets';
 import { Button, Input, Select } from '../../components/ui';
-import { EVIDENCE_SOURCE_LABELS } from '../../utils/importSession';
+import { canDeclareCrossCurrency, EVIDENCE_SOURCE_LABELS } from '../../utils/importSession';
 
 function describeAsset(asset) {
   if (!asset) return '';
@@ -69,14 +69,16 @@ function AssetSearch({ onPick, disabled }) {
 }
 
 // #195：把本批选择保存为已核实映射——依据（来源 + 凭据说明）必填，保存后同券商同格式的后续批次自动复用
-function SaveMappingForm({ group, assetSymbol, onSave, saved, disabled }) {
+function SaveMappingForm({ group, assetSymbol, assetCurrency, onSave, saved, disabled }) {
   const [source, setSource] = useState('statement');
   const [reference, setReference] = useState('');
   const [note, setNote] = useState('');
+  const [crossCurrency, setCrossCurrency] = useState(false);
+  const declarable = canDeclareCrossCurrency(group.key, assetCurrency);
   const [state, setState] = useState({ busy: false, error: null });
   const submit = async () => {
     setState({ busy: true, error: null });
-    try { await onSave(group, { assetSymbol, source, reference, note }); setState({ busy: false, error: null }); }
+    try { await onSave(group, { assetSymbol, source, reference, note, crossCurrency: declarable && crossCurrency }); setState({ busy: false, error: null }); }
     catch (err) { setState({ busy: false, error: err.message || '保存失败' }); }
   };
   return (
@@ -98,6 +100,13 @@ function SaveMappingForm({ group, assetSymbol, onSave, saved, disabled }) {
             {state.busy ? '保存中…' : '保存映射'}
           </Button>
         </div>
+        {declarable && (
+          <label className="flex items-start gap-2 text-xs text-gray-700">
+            <input type="checkbox" className="mt-0.5" checked={crossCurrency} disabled={disabled || state.busy}
+              onChange={e => setCrossCurrency(e.target.checked)} />
+            <span>跨币种持有：报表按另一币种记账持有这只 {assetCurrency} 标的。勾选后股息与划转行按此映射入账；没有汇率的买卖行仍待核对。请在依据中写明。</span>
+          </label>
+        )}
         {state.error && <div className="text-xs text-red-700" role="alert">{state.error}</div>}
         {saved && <div className="text-xs text-emerald-700">已保存为已核实映射：{saved}</div>}
       </div>
@@ -131,7 +140,7 @@ function MatchGroup({ group, resolved, selected, applied, selectedAsset, onSelec
         <AssetSearch disabled={disabled} onPick={asset => onSelect(group.key, asset)} />
       </div>
       {selected && onSaveMapping && (
-        <SaveMappingForm key={`${group.key}-${selected}`} group={group} assetSymbol={selected} onSave={onSaveMapping} saved={savedMapping?.assetSymbol === selected ? savedMapping.text : null} disabled={disabled} />
+        <SaveMappingForm key={`${group.key}-${selected}`} group={group} assetSymbol={selected} assetCurrency={selectedAsset?.currency ?? group.candidates.find(item => item.symbol === selected)?.currency} onSave={onSaveMapping} saved={savedMapping?.assetSymbol === selected ? savedMapping.text : null} disabled={disabled} />
       )}
     </li>
   );

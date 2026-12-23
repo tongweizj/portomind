@@ -21,6 +21,7 @@ export default function VerifiedSymbolMappings({ accountId, format, formatLabel,
           <li key={mapping.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <div>
               <strong>{mapping.key}</strong> → <strong>{mapping.assetSymbol}</strong>
+              {mapping.crossCurrency && <span className="ml-2 text-xs text-gray-600">跨币种持有</span>}
               <div className="text-xs text-gray-600">依据：{evidenceText(mapping.evidence)}
                 {mapping.verifiedAt ? ` · 核实于 ${new Date(mapping.verifiedAt).toLocaleDateString('zh-CN')}` : ''}</div>
             </div>

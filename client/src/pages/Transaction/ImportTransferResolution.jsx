@@ -23,6 +23,9 @@ export default function ImportTransferResolution({ row, resolution, onChange }) 
   if (!transfer) return null;
   const needsCost = row.options.includes('transferCost');
   const needsPair = row.options.includes('pairWith');
+  // #224：转出成本未知时可选补填转入成本（不补也能入账）
+  const optionalCost = !needsCost && transfer.direction === 'in' && !transfer.cash && transfer.removedCost === null &&
+    ['unconverted', 'user'].includes(transfer.carryCostSource);
   const recorded = transfer.recorded || [];
   // 「确为另一笔」的确认须随后续的配对、成本决议一起带上，否则下次预览会重新询问
   const resolve = value => onChange(value && resolution.action === 'add' ? { action: 'add', ...value } : value);
@@ -32,7 +35,7 @@ export default function ImportTransferResolution({ row, resolution, onChange }) 
       {transfer.partner ? (
         <div className="text-gray-700">对端：{describeLeg(transfer.partner)}</div>
       ) : (!needsPair && !recorded.length && !transfer.stagedLegId && <div className="text-gray-500">尚无对端：确认后暂存，两边账本均不变</div>)}
-      {transfer.removedCost !== undefined && transfer.removedCost !== null && (
+      {transfer.removedCost !== undefined && (
         <div className="text-gray-600">
           转出成本 {formatAmount(transfer.removedCost)} {transfer.removedCostCurrency}
           {transfer.carryCost !== null && transfer.carryCost !== undefined && (
@@ -42,6 +45,9 @@ export default function ImportTransferResolution({ row, resolution, onChange }) 
           )}
           ；划转本身不产生买卖盈亏
         </div>
+      )}
+      {transfer.carryCostSource === 'unconverted' && (
+        <div className="text-amber-700">承接成本未换算：转出账户成本未知，转入后成本与相关已实现盈亏显示「—」</div>
       )}
       {recorded.length > 0 && (
         <div className="space-y-1">
@@ -71,6 +77,11 @@ export default function ImportTransferResolution({ row, resolution, onChange }) 
             </label>
           ))}
         </div>
+      )}
+      {optionalCost && (
+        <Input size="sm" type="number" min="0" step="any" placeholder={`转入成本（${transfer.carryCostCurrency}，可选）`}
+          aria-label="补填转入成本（可选）" value={resolution.transferCost ?? ''} className="w-48"
+          onChange={e => resolve(e.target.value === '' ? null : { transferCost: Number(e.target.value) })} />
       )}
       {needsCost && (
         <div className="flex flex-wrap items-center gap-2">

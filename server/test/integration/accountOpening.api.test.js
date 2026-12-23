@@ -161,14 +161,15 @@ test('缺失的份额、成本、现金不按 0 补齐，也不标为全量已�
     'POSITIONS_LIST_INCOMPLETE', 'CASH_LIST_INCOMPLETE', 'ACCOUNT_UNVERIFIED', 'DOCUMENT_REFERENCE_MISSING']) {
     assert.ok(codes.includes(code), `缺 ${code}`);
   }
-  // 折算口径的成本按原口径保留，不并入重放
+  // 折算口径的成本按原口径保留、不换算；份额照常并入重放（#224）
   const vti = opening.positions.find(item => item.symbol === 'VTI.US');
   assert.deepEqual(vti.cost, { amount: 1300, currency: 'CAD' });
   assert.equal(vti.costBasis, 'other_currency');
-  assert.equal(vti.replayable, false);
+  assert.equal(vti.replayable, true);
 
   const positions = await read('positions');
-  assert.equal(positions.positions.length, 0, '不成立的期初持仓不产生持仓');
+  assert.deepEqual(positions.positions.map(item => [item.symbol, item.quantity, item.remainingCost]), [['VTI.US', 10, null]],
+    '缺份额的期初持仓不产生持仓；非资产币种成本记为 null，不按 0');
   const cash = await read('cash');
   assert.equal(cashOf(cash, 'USD').balance, null, '缺金额的币种现金为 null，不按 0');
   assert.ok(cashOf(cash, 'USD').missing.some(item => item.code === 'OPENING_CASH_MISSING'));
