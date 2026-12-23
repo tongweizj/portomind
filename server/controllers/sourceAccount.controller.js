@@ -60,7 +60,8 @@ exports.listTransactions = async (req, res, next) => {
   if (!validPagination(req, res)) return;
   try {
     const { page, pageSize } = parsePagination(req.query);
-    const result = await transactions.getAccountTransactions(req.params.id, { page, pageSize, symbol: req.query.symbol });
+    const { symbol, fundingReason } = req.query;
+    const result = await transactions.getAccountTransactions(req.params.id, { page, pageSize, symbol, fundingReason });
     return success(res, result.data, { pagination: pagination(page, pageSize, result.total) });
   } catch (error) {
     return respondServiceError(req, res, next, error);
@@ -71,6 +72,9 @@ exports.createTransaction = handle(
   async req => withWarnings(await transactions.createAccountTransaction(req.params.id, req.body)),
   { status: 201 }
 );
+// #175：批量补录资金原因
+exports.recordFundingReason = handle(req => transactions.recordFundingReason(req.params.id, req.body,
+  { operator: req.user.username || req.user.id }));
 exports.updateTransaction = handle(
   async req => withWarnings(await transactions.updateAccountTransaction(req.params.id, req.params.txId, req.body))
 );

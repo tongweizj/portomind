@@ -22,6 +22,7 @@ router.post('/:id/opening/reconcile', controller.reconcileOpening);
 // TASK-118：账户账本（流水、持仓、现金）
 router.get('/:id/transactions', controller.listTransactions);
 router.post('/:id/transactions', controller.createTransaction);
+router.post('/:id/transactions/funding-reason', controller.recordFundingReason);
 router.get('/:id/transactions/:txId', controller.getTransaction);
 router.put('/:id/transactions/:txId', controller.updateTransaction);
 router.delete('/:id/transactions/:txId', controller.deleteTransaction);
