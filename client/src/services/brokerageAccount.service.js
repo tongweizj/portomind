@@ -22,8 +22,8 @@ export const clearAccountLedger = async (id, payload) => (await api.post(`/sourc
 // ── 账户账本（TASK-118）──
 const ledgerPath = (accountId, txId) => `/source-accounts/${accountId}/transactions${txId ? `/${txId}` : ''}`;
 
-export async function listAccountTransactions(accountId, { page, pageSize }) {
-  const { data, pagination } = await api.get(ledgerPath(accountId), { params: { page, pageSize } });
+export async function listAccountTransactions(accountId, { page, pageSize, fundingReason }) {
+  const { data, pagination } = await api.get(ledgerPath(accountId), { params: { page, pageSize, fundingReason } });
   return { data, pagination };
 }
 
@@ -32,6 +32,9 @@ export const getAccountTransaction = async (accountId, txId) => (await api.get(l
 export const createAccountTransaction = async (accountId, payload) => (await api.post(ledgerPath(accountId), payload)).data;
 
 export const updateAccountTransaction = async (accountId, txId, patch) => (await api.put(ledgerPath(accountId, txId), patch)).data;
+
+export const recordFundingReason = async (accountId, payload) =>
+  (await api.post(`${ledgerPath(accountId)}/funding-reason`, payload)).data;
 
 export const deleteAccountTransaction = async (accountId, txId) => (await api.delete(ledgerPath(accountId, txId))).data;
 
