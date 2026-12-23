@@ -81,6 +81,14 @@ const idsOf = (data, id) => accountOf(data, id).transactions.map(item => item.id
 
 // ── 日期参数 ──
 
+test('date=latest-finished 解析为家庭时区「今天」的前一天（最近一个已结束的家庭日），读数为日终', async (t) => {
+  clock(t, '2026-12-15T03:00:00Z'); // 多伦多仍是 12-14 22:00 → 最近已结束日为 12-13
+  await seedAccounts();
+  const data = await day('latest-finished');
+  assert.deepEqual([data.date, data.today, data.finished], ['2026-12-13', '2026-12-14', true]);
+  assert.deepEqual((await day('2026-12-13')).cutoff, data.cutoff);
+});
+
 test('缺失、非法、未来日期返回明确的参数错误；未登录 401', async (t) => {
   clock(t);
   const cases = [
