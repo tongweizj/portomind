@@ -2,11 +2,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { DataTable } from '../DataTable';
-import { Chip } from '../ui';
+import { Button, Chip } from '../ui';
+import DayValuationBasis from './DayValuationBasis';
 import { TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { colors } from '../../constants/design-tokens';
 import { ROUTES } from '../../constants/routes';
-import { amountText, clockText, numberText } from '../../utils/familyCalendarDisplay';
+import { amountText, clockText, dayAmountText, numberText } from '../../utils/familyCalendarDisplay';
 import { isEditableTransaction } from '../../utils/ledgerDisplay';
 
 const muted = { color: colors.textMuted, fontSize: 12 };
@@ -69,8 +70,10 @@ function Section({ title, children }) {
   );
 }
 
-export default function DayAccount({ account, timeZone }) {
+export default function DayAccount({ account, reading, value }) {
   const [open, setOpen] = useState(false);
+  const [basisOpen, setBasisOpen] = useState(false);
+  const { timeZone } = reading;
   const unverified = account.status === 'unverified';
   return (
     <div data-testid={`day-account-${account.accountId}`} className="border-t first:border-t-0 py-2">
@@ -81,7 +84,18 @@ export default function DayAccount({ account, timeZone }) {
         <span style={muted}>
           {account.transactions.length ? `当日流水 ${account.transactions.length} 笔` : '当日无流水'}
         </span>
+        <span className="ml-auto font-semibold tabular-nums" data-testid="day-value">{dayAmountText(value)}</span>
       </button>
+      <Button variant="link" onClick={() => setBasisOpen(true)}>估值依据</Button>
+      {basisOpen && (
+        <DayValuationBasis
+          accountName={account.accountName}
+          reading={reading}
+          valuation={value}
+          gaps={reading.valuation.gaps.filter(gap => gap.accountId === account.accountId)}
+          onClose={() => setBasisOpen(false)}
+        />
+      )}
       {open && (
         <div className="mt-2 space-y-4">
           {account.gaps.length > 0 && (
