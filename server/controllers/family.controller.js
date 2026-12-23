@@ -3,7 +3,14 @@
 const FxRate = require('@portomind/shared/models/fxRate');
 const fxRateService = require('@portomind/shared/services/fxRate.service');
 const familySummaryService = require('@portomind/shared/services/familySummary.service');
+const householdDay = require('@portomind/shared/services/householdDay');
+const handleServiceError = require('../utils/handleServiceError');
 const { success, failure } = require('../utils/apiResponse');
+
+// ─────────────────────── 家庭资产日历（#233） ───────────────────────
+
+exports.getFamilyDay = handleServiceError(async (req, res) =>
+  success(res, await householdDay.getHouseholdDay(req.query.date)));
 
 // ─────────────────────── 家庭汇总（FAM-01/02/04） ───────────────────────
 

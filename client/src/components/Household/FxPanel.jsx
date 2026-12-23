@@ -1,6 +1,7 @@
 // 家庭汇率折叠面板（TASK-050 R12 / AC13）—— 唯一自取数据的家庭组件。
 // 数据用独立的 `useFxRates`，与 family-summary 无耦合，故失败只影响本面板。
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { ChevronDown, ChevronRight, RefreshCw, Scale } from 'lucide-react';
 import { ErrorState, LoadingState } from '../DataState';
 import { useFxRates, useSyncFxRates, useUpsertFxRate } from '../../hooks/useFamily';
@@ -12,11 +13,14 @@ import { Button, Card, Input, Select } from '../ui';
 const MANUAL_CURRENCIES = ['USD', 'CAD', 'HKD'];
 
 // 汇率列表/表单只在展开后挂载 —— 这样 `useFxRates` 也不会在默认收起时发请求。
-function FxPanelBody() {
+// prefill 来自缺项核对入口（#235）：?fxCurrency=CAD&fxDate=YYYY-MM-DD
+function FxPanelBody({ prefill }) {
   const { data: rates = [], isLoading, isError } = useFxRates();
   const sync = useSyncFxRates();
   const upsert = useUpsertFxRate();
-  const [currency, setCurrency] = useState('USD');
+  const [currency, setCurrency] = useState(MANUAL_CURRENCIES.includes(prefill.currency) ? prefill.currency : 'USD');
+  const [date, setDate] = useState(prefill.date);
+  const [saved, setSaved] = useState('');
   const [rate, setRate] = useState('');
   const [error, setError] = useState('');
   const [syncError, setSyncError] = useState('');
@@ -40,9 +44,13 @@ function FxPanelBody() {
       return;
     }
     setError('');
+    setSaved('');
     try {
-      await upsert.mutateAsync({ currency, data: { rateToCny: value, note: 'manual entry' } });
+      const data = { rateToCny: value, note: 'manual entry', ...(date && { date }) };
+      const result = await upsert.mutateAsync({ currency, data });
       setRate('');
+      const shadowed = result.shadowedBy?.length ? '；同日已有更高优先级来源，估值不采用手工值' : '';
+      setSaved(`已录入 ${currency} ${date || '当日'} 汇率${shadowed}`);
     } catch (err) {
       setError(getApiErrorMessage(err, '保存失败'));
     }
@@ -114,12 +122,17 @@ function FxPanelBody() {
             className="w-36"
           />
         </div>
+        <div>
+          <label className="mb-1 block text-xs text-gray-500" htmlFor="fx-date">报价日（留空为现在）</label>
+          <Input id="fx-date" type="date" value={date} onChange={event => setDate(event.target.value)} />
+        </div>
         <Button variant="primary"
           type="submit"
           disabled={upsert.isPending}
         >
           {upsert.isPending ? '保存中…' : '录入'}
         </Button>
+        {saved && <p className="text-sm w-full" role="status">{saved}</p>}
         {error && <p className="text-sm text-red-700 w-full">{error}</p>}
       </form>
     </div>
@@ -128,7 +141,9 @@ function FxPanelBody() {
 
 export default function FxPanel() {
   // AC13：默认收起；展开态不持久化（FS P1-1 未批准）。
-  const [expanded, setExpanded] = useState(false);
+  const [params] = useSearchParams();
+  const prefill = { currency: params.get('fxCurrency'), date: params.get('fxDate') || '' };
+  const [expanded, setExpanded] = useState(Boolean(prefill.currency));
 
   return (
     <Card bodyClassName="space-y-4">
@@ -149,7 +164,7 @@ export default function FxPanel() {
         )}
       </button>
 
-      {expanded && <FxPanelBody />}
+      {expanded && <FxPanelBody prefill={prefill} />}
     </Card>
   );
 }

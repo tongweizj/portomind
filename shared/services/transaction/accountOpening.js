@@ -50,7 +50,7 @@ function cashEntriesOf(account, transactions) {
   });
 }
 
-function positionEntriesOf(account, transactions, symbol) {
+function positionEntriesOf(account, transactions, symbol, { keepUnknownCost = false } = {}) {
   const { opening } = account;
   const listed = new Map(opening.positions.map(item => [item.symbol, item]));
   const symbols = new Set([...listed.keys(), ...transactions.map(tx => tx.symbol).filter(Boolean)]);
@@ -59,7 +59,8 @@ function positionEntriesOf(account, transactions, symbol) {
     if (symbol && name !== symbol) continue;
     const item = listed.get(name);
     let source = item;
-    if (item && !isReplayablePosition(item)) continue;
+    const costUnknown = Boolean(item) && !isReplayablePosition(item);
+    if (costUnknown && !(keepUnknownCost && typeof item.quantity === 'number')) continue;
     if (!item) {
       if (!opening.positionsComplete) continue;
       // 结单列全了持仓而没有该标的：期初日终无持仓
@@ -70,7 +71,7 @@ function positionEntriesOf(account, transactions, symbol) {
       _id: idOf(account, `position:${name}`), openingEntry: true, sourceAccountId: account._id,
       action: OPENING_ACTION, symbol: name, assetType: source.assetType, market: source.market, currency: source.currency,
       quantity: source.quantity,
-      carryCost: source.quantity === 0 ? 0 : (isUnconvertedCost(source) ? null : source.cost.amount),
+      carryCost: source.quantity === 0 ? 0 : (costUnknown || isUnconvertedCost(source) ? null : source.cost.amount),
       date: dayStart(opening.statementDate), orderRank: OPENING_ORDER_RANK, coverDay: opening.statementDate
     });
   }
@@ -95,12 +96,12 @@ function openingPositionEntries(account, transactions, symbol) {
 
 /**
  * 账户的有效账本：已入账流水（现金已含在期初的打标记）+ 合成期初条目。账户没有生效期初时原样返回。
- * @param {object} [options] { symbol: 只取该标的（不含现金条目） }
+ * @param {object} [options] { symbol: 只取该标的（不含现金条目）; keepUnknownCost: 结单只给了份额的持仓也按期初并入，成本为 null（#233 按日查账） }
  */
-function withOpening(account, transactions, { symbol } = {}) {
+function withOpening(account, transactions, { symbol, keepUnknownCost } = {}) {
   if (!isActive(account?.opening)) return transactions;
   const { opening } = account;
-  const entries = positionEntriesOf(account, transactions, symbol);
+  const entries = positionEntriesOf(account, transactions, symbol, { keepUnknownCost });
   if (symbol) return [...transactions, ...entries];
   const cashEntries = cashEntriesOf(account, transactions);
   const covered = new Set(cashEntries.filter(entry => entry.cashAmount !== null).map(entry => entry.currency));

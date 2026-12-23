@@ -1,6 +1,7 @@
 // 交易日历（行情数据 → 交易日历）：一天一行，四市场开休市 + 美元/加元/港币兑人民币同日汇率。
 // 只做呈现：状态合并、同日取值、今天与可选年月边界全部来自 /api/trading-calendar，页面不自算。
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useTradingCalendar } from '../../hooks/useTradingCalendar';
 import { getApiErrorMessage } from '../../services/api.client';
 import { DataTable } from '../../components/DataTable';
@@ -43,8 +44,10 @@ function ColumnTitle({ label, sub }) {
 }
 
 export default function TradingCalendar() {
-  const [year, setYear] = useState('');
-  const [month, setMonth] = useState('');
+  // ?year=&month= 只作进入时的初值（资产日历缺项入口，#235）
+  const [params] = useSearchParams();
+  const [year, setYear] = useState(params.get('year') || '');
+  const [month, setMonth] = useState(params.get('month') || '');
   const filtered = Boolean(year && month);
   const { data, isLoading, isError, error, refetch } = useTradingCalendar({ year, month });
 
