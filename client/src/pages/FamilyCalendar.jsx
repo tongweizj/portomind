@@ -1,9 +1,10 @@
-// 家庭资产日历（#233，Spec #232）：选一个家庭日期，核对当日流水、逐户持仓与原币现金。
+// 家庭资产日历（#233 / #234，Spec #232）：选一个家庭日期，核对当日流水、逐户持仓与原币现金及人民币估值。
 // 日期在地址栏 ?date= 中（刷新保留）；没有日期时停在「请选择日期」——默认打开哪一天待产品负责人确认（US-007/OQ-02）。
-// 页面上的读数只取自与所选日期一致的同一次响应。
+// 页面上的读数与人民币估值（#234）只取自与所选日期一致的同一次响应。
 import { useSearchParams } from 'react-router';
 import { EmptyState, ErrorState, LoadingState } from '../components/DataState';
 import DayAccount from '../components/Household/DayAccount';
+import DayValuationCard from '../components/Household/DayValuationCard';
 import { Banner, Button, Card, Input } from '../components/ui';
 import { ROUTES } from '../constants/routes';
 import { useFamilyDay } from '../hooks/useFamily';
@@ -19,6 +20,7 @@ export default function FamilyCalendar() {
   const adjacent = reading && adjacentDates(reading);
   const select = value => setParams(value ? { date: value } : {});
   const accounts = new Map(reading?.accounts.map(account => [account.accountId, account]));
+  const values = new Map(reading?.valuation.accounts.map(value => [value.accountId, value]));
 
   return (
     <div className="space-y-6">
@@ -42,6 +44,7 @@ export default function FamilyCalendar() {
           </ErrorState>
         ) : isLoading || !reading ? <LoadingState /> : (
           <>
+            <DayValuationCard reading={reading} />
             {reading.gaps.length > 0 && (
               <Banner tone="warning" title="账本待核对">
                 {new Set(reading.gaps.map(gap => gap.accountId)).size} 个账户有待核对事项，展开账户查看。
@@ -54,7 +57,14 @@ export default function FamilyCalendar() {
               <Card key={group.portfolioId || 'unassigned'} title={groupTitle(group)}>
                 {group.accountIds.length
                   // 键含日期：换日期后账户回到收起状态
-                  ? group.accountIds.map(id => <DayAccount key={`${reading.date}:${id}`} account={accounts.get(id)} timeZone={reading.timeZone} />)
+                  ? group.accountIds.map(id => (
+                    <DayAccount
+                      key={`${reading.date}:${id}`}
+                      account={accounts.get(id)}
+                      reading={reading}
+                      value={values.get(id)}
+                    />
+                  ))
                   : <p className="text-sm">该组合没有券商账户。</p>}
               </Card>
             ))}
