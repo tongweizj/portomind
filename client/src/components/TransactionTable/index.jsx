@@ -3,10 +3,10 @@ import { ASSET_TYPES, TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { ROUTES } from '../../constants/routes';
 import { portfolioText } from '../../utils/brokerageAccountDisplay';
 import { fmtPrice } from '../../utils/priceDisplay';
-import { formatMoney, isEditableTransaction } from '../../utils/ledgerDisplay';
+import { formatMoney, isEditableTransaction, selectAllFundingIds, takesFundingReason } from '../../utils/ledgerDisplay';
 import { formatShareChange, formatSplitRatio } from '../../utils/splitDisplay';
 import { DataTable } from '../DataTable';
-import { Button } from '../ui';
+import { Button, Chip } from '../ui';
 import './TransactionTable.css';
 
 // TASK-044 R6：交易表格**唯一实现**，使用点：
@@ -33,6 +33,7 @@ const COLUMN_LABELS = {
   portfolio: '组合',
   account: '券商账户',
   source: '来源',
+  fundingReason: '资金原因',
   operations: '操作',
 };
 
@@ -44,6 +45,8 @@ const COLUMN_LABELS = {
  * @param {Array} [props.sourceAccounts]          columns 含 account / source 时按 sourceAccountId 查券商账户名称；组合列取该账户的当前归属
  * @param {(tx:Object)=>void} [props.onEdit]      提供则渲染「编辑」（账户内）
  * @param {(tx:Object)=>void} [props.onDelete]    提供则渲染「删除」（账户内）
+ * @param {{ ids: Set<string>, onChange: (ids: Set<string>) => void }} [props.selection]
+ *   提供则首列渲染勾选框（仅可补录资金原因的行，#175）
  * @param {string} [props.className]              额外 className
  * @param {import('react').ReactNode} [props.footer] 表格底栏（通常是 TablePager）
  */
@@ -54,6 +57,7 @@ export function TransactionTable({
   sourceAccounts = [],
   onEdit,
   onDelete,
+  selection,
   className = '',
   footer,
 }) {
@@ -130,6 +134,9 @@ export function TransactionTable({
         if (tx.source.externalId) parts.push(`#${tx.source.externalId}`);
         return <span title={tx.source.fileName || ''}>{parts.join(' · ')}</span>;
       }
+      case 'fundingReason':
+        if (tx.fundingReason) return tx.fundingReason;
+        return tx.fundingReasonStatus === 'unconfirmed' ? <Chip tone="warning">待补充</Chip> : '—';
       case 'operations':
         return (
           <span className="transaction-table__actions">
@@ -155,6 +162,26 @@ export function TransactionTable({
     nowrap: col === 'date' || col === 'operations',
     render: tx => renderCell(tx, col),
   }));
+  if (selection) {
+    const toggle = (id) => {
+      const next = new Set(selection.ids);
+      if (!next.delete(id)) next.add(id);
+      selection.onChange(next);
+    };
+    const eligible = selectAllFundingIds(transactions);
+    const all = eligible.length > 0 && eligible.every(id => selection.ids.has(id));
+    tableColumns.unshift({
+      key: 'select',
+      title: (
+        <input type="checkbox" aria-label="全选本页待补充的流水" checked={all} disabled={!eligible.length}
+          onChange={() => selection.onChange(new Set(all ? [] : eligible))} />
+      ),
+      render: tx => (takesFundingReason(tx) ? (
+        <input type="checkbox" aria-label={`选择 ${String(tx.date).slice(0, 10)} 的流水`}
+          checked={selection.ids.has(tx._id)} onChange={() => toggle(tx._id)} />
+      ) : null),
+    });
+  }
 
   return (
     <DataTable

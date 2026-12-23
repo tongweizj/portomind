@@ -115,8 +115,14 @@ async function assetSnapshot(symbol) {
  * 已入账流水，倒序分页；各筛选条件取交集。
  * portfolioId 按当前归属筛选（成员账户的全部流水），不看流水上的历史组合字段。
  */
-async function getTransactions({ page = 1, pageSize = 20, portfolioId, sourceAccountId, symbol } = {}) {
+async function getTransactions({ page = 1, pageSize = 20, portfolioId, sourceAccountId, symbol, fundingReason } = {}) {
   const query = visibleQuery();
+  if (fundingReason !== undefined) {
+    if (fundingReason !== 'unconfirmed') {
+      throw businessError(400, 'INVALID_FUNDING_REASON_FILTER', 'fundingReason 只支持 unconfirmed');
+    }
+    query.fundingReasonStatus = fundingReason;
+  }
   if (sourceAccountId) query.sourceAccountId = sourceAccountId;
   if (portfolioId) {
     const members = await memberAccountIds(portfolioId);
@@ -166,9 +172,45 @@ async function requireAccountTransaction(accountId, id) {
   return transaction;
 }
 
-async function getAccountTransactions(accountId, { page, pageSize, symbol } = {}) {
+async function getAccountTransactions(accountId, { page, pageSize, symbol, fundingReason } = {}) {
   const account = await requireAccount(accountId);
-  return getTransactions({ page, pageSize, symbol, sourceAccountId: account._id });
+  return getTransactions({ page, pageSize, symbol, fundingReason, sourceAccountId: account._id });
+}
+
+const FUNDING_REASON_LIMIT = 200;
+const FUNDING_REASON_BATCH_LIMIT = 200;
+
+/**
+ * #175：给一批流水补录资金原因（自由文本）。只接受待补充或已补录过的流水；任一笔不符整批不写。
+ * 只改原因字段：现金金额、币种与持仓不变。
+ */
+async function recordFundingReason(accountId, input, { operator } = {}) {
+  const reason = typeof input?.reason === 'string' ? input.reason.trim() : '';
+  if (!reason || reason.length > FUNDING_REASON_LIMIT) {
+    throw businessError(400, 'INVALID_FUNDING_REASON', `资金原因须为 1～${FUNDING_REASON_LIMIT} 字`);
+  }
+  const ids = Array.isArray(input?.transactionIds) ? [...new Set(input.transactionIds)] : [];
+  if (!ids.length || ids.length > FUNDING_REASON_BATCH_LIMIT || !ids.every(id => typeof id === 'string' && mongoose.Types.ObjectId.isValid(id))) {
+    throw businessError(400, 'INVALID_TRANSACTION_ID', `须选择 1～${FUNDING_REASON_BATCH_LIMIT} 笔有效的流水`);
+  }
+  const account = await requireAccount(accountId);
+  return withAccountLock([account._id], async (lock) => {
+    const found = (await Transaction.find(visibleQuery({ sourceAccountId: account._id, _id: { $in: ids } })).lean());
+    if (found.length !== ids.length) throw transactionNotFound();
+    if (!found.every(tx => tx.fundingReasonStatus === 'unconfirmed' || tx.fundingReason)) {
+      throw businessError(400, 'FUNDING_REASON_NOT_APPLICABLE', '所选流水中有不需要补充资金原因的记录，没有写入');
+    }
+    await lock.confirm();
+    const outcome = await Transaction.updateMany(
+      { _id: { $in: ids }, sourceAccountId: account._id },
+      {
+        $set: { fundingReason: reason, fundingReasonRecordedAt: new Date(), fundingReasonRecordedBy: operator },
+        $unset: { fundingReasonStatus: '' }
+      },
+      { runValidators: true }
+    );
+    return { updated: outcome.matchedCount };
+  });
 }
 
 async function getAccountTransaction(accountId, id) {
@@ -417,6 +459,7 @@ module.exports = {
   getTransactionById,
   getAccountTransactions,
   getAccountTransaction,
+  recordFundingReason,
   createAccountTransaction,
   updateAccountTransaction,
   deleteAccountTransaction,

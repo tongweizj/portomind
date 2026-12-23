@@ -132,7 +132,12 @@ async function commitImport(accountId, input, options = {}) {
       const batch = new Set(preview.batches[0].rowKeys);
       return preview.rows
         .filter(row => batch.has(row.rowKey) && row.disposition === 'update')
-        .map(row => ({ rowKey: row.rowKey, transactionId: row.target._id, set: importedFields(preview, row, ctx) }));
+        .map((row) => {
+          const set = importedFields(preview, row, ctx);
+          // #175：旧流水已补录资金原因时，报表更新不把它改回待补充
+          if (row.target.fundingReason) delete set.fundingReasonStatus;
+          return { rowKey: row.rowKey, transactionId: row.target._id, set };
+        });
     },
     summarize(preview, { importBatchId, sourceAccountId, written }) {
       const batch = new Set(preview.batches[0].rowKeys);

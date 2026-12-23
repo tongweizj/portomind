@@ -12,6 +12,7 @@ import {
   getAccountOpening,
   reconcileAccountOpening,
   deleteAccountTransaction,
+  recordFundingReason,
   deleteBrokerageAccount,
   getAccountCash,
   getAccountValuation,
@@ -99,10 +100,10 @@ const ledgerQuery = (accountId, scope, queryFn, options) => ({
   ...options,
 });
 
-export function useAccountTransactions(accountId, { page, pageSize }) {
+export function useAccountTransactions(accountId, { page, pageSize, fundingReason }) {
   return useQuery(ledgerQuery(
-    accountId, ['transactions', { page, pageSize }],
-    () => listAccountTransactions(accountId, { page, pageSize }),
+    accountId, ['transactions', { page, pageSize, fundingReason }],
+    () => listAccountTransactions(accountId, { page, pageSize, fundingReason }),
     // 只在同一账户内翻页时保留上一页，切换账户不显示前一个账户的流水
     { placeholderData: (previous, query) => (query?.queryKey[1] === accountId ? keepPreviousData(previous) : undefined) }
   ));
@@ -150,6 +151,11 @@ export function useSaveAccountTransaction(accountId, txId) {
   return useLedgerMutation(payload => (txId
     ? updateAccountTransaction(accountId, txId, payload)
     : createAccountTransaction(accountId, payload)));
+}
+
+/** #175：批量补录资金原因 */
+export function useRecordFundingReason(accountId) {
+  return useLedgerMutation(payload => recordFundingReason(accountId, payload));
 }
 
 /** 删除；成对流水由服务端两端一起删除（Human 决定 10） */
