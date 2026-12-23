@@ -1,6 +1,8 @@
 // 家庭总览（TASK-122 / Spec #115 R4）：「家庭投资」默认页，家庭级汇总的唯一展示处。
 // 覆盖全部券商账户、每户一次（含未分配账户与归档组合的成员）；汇率面板自取数据，汇总失败不影响它。
 import { ErrorState, LoadingState } from '../components/DataState';
+import { Button } from '../components/ui';
+import { ROUTES } from '../constants/routes';
 import AccountSummary from '../components/Household/AccountSummary';
 import ContributionBar from '../components/Household/ContributionBar';
 import CurrencyBuckets from '../components/Household/CurrencyBuckets';
@@ -18,6 +20,9 @@ export default function FamilyOverview() {
 
   return (
     <div className="space-y-6">
+      <div className="flex justify-end">
+        <Button to={ROUTES.FAMILY_CALENDAR()}>资产日历（按日查账）</Button>
+      </div>
       {isLoading ? <LoadingState /> : isError || !summary ? <ErrorState /> : (
         <>
           <TotalAssetsCard summary={summary} />

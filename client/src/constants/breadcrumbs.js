@@ -26,7 +26,7 @@ export function resolveBreadcrumb(pathname, entityLabel) {
 
   if (!section) return crumb('Dashboard');
 
-  if (section === 'family') return crumb('家庭总览', [FAMILY_CHANNEL]);
+  if (section === 'family') return crumb(second === 'calendar' ? '家庭资产日历' : '家庭总览', [FAMILY_CHANNEL]);
 
   if (section === 'alerts') return crumb('提醒规则', [HOME]);
 
