@@ -10,6 +10,14 @@ export function isEditableTransaction(tx) {
 /** #175：可补录资金原因的流水——待补充，或已补录过（可改）。 */
 export const takesFundingReason = tx => tx.fundingReasonStatus === 'unconfirmed' || Boolean(tx.fundingReason);
 
+/** 表头全选只选待补充的行：已补录的须逐笔勾选，避免一次覆盖掉各不相同的原因。 */
+export const selectAllFundingIds = rows => rows.filter(tx => tx.fundingReasonStatus === 'unconfirmed').map(tx => tx._id);
+
+/** 补录弹窗的初值与提示：单笔改写时预填旧值；overwritten 是将被覆盖的已有原因笔数。 */
+export function fundingDraftOf(rows) {
+  return { initial: rows.length === 1 ? rows[0].fundingReason || '' : '', overwritten: rows.filter(tx => tx.fundingReason).length };
+}
+
 export function formatMoney(value) {
   return value === null || value === undefined
     ? '—'

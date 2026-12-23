@@ -75,7 +75,9 @@ export default function AccountTransactions({ account }) {
   const rows = result?.data || [];
   const totalPages = Math.max(1, Math.ceil((result?.pagination?.total || 0) / pageSize));
   // 只提交当前页仍可见的勾选：翻页、切换筛选或删除后不带上看不见的流水
-  const selectedIds = rows.filter(row => selected.has(row._id)).map(row => row._id);
+  const selectedRows = rows.filter(row => selected.has(row._id));
+  // 翻页即清空勾选
+  const changePage = (next) => { setPage(next); setSelected(NONE); };
 
   // 删除末页最后一条后回退一页，避免停留在空页
   useEffect(() => {
@@ -93,8 +95,8 @@ export default function AccountTransactions({ account }) {
                 onChange={e => { setPendingOnly(e.target.checked); setPage(1); setSelected(NONE); }} />
               只看资金原因待补充
             </label>
-            {selectedIds.length > 0 && (
-              <Button onClick={() => setRecording(true)}>补录资金原因（{selectedIds.length}）</Button>
+            {selectedRows.length > 0 && (
+              <Button onClick={() => setRecording(true)}>补录资金原因（{selectedRows.length}）</Button>
             )}
             <Button
               to={ROUTES.BROKERAGE_ACCOUNT_TX_IMPORT(account.id)}
@@ -119,11 +121,11 @@ export default function AccountTransactions({ account }) {
             onEdit={tx => navigate(ROUTES.BROKERAGE_ACCOUNT_TX_EDIT(account.id, tx._id))}
             onDelete={setDeleting}
             selection={{ ids: selected, onChange: setSelected }}
-            footer={totalPages > 1 ? <TablePager page={page} totalPages={totalPages} onPageChange={setPage} /> : null}
+            footer={totalPages > 1 ? <TablePager page={page} totalPages={totalPages} onPageChange={changePage} /> : null}
           />
         )}
         {recording && (
-          <FundingReasonModal account={account} transactionIds={selectedIds} onClose={() => setRecording(false)}
+          <FundingReasonModal account={account} transactions={selectedRows} onClose={() => setRecording(false)}
             onSaved={() => { setRecording(false); setSelected(NONE); }} />
         )}
         {deleting && <DeleteTransactionModal account={account} transaction={deleting} onClose={() => setDeleting(null)} />}
