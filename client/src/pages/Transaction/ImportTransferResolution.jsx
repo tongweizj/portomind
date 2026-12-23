@@ -43,6 +43,9 @@ export default function ImportTransferResolution({ row, resolution, onChange }) 
           ；划转本身不产生买卖盈亏
         </div>
       )}
+      {transfer.carryCostSource === 'unconverted' && (
+        <div className="text-amber-700">承接成本未换算：转出账户成本未知，转入后成本与相关已实现盈亏显示「—」</div>
+      )}
       {recorded.length > 0 && (
         <div className="space-y-1">
           {recorded.map(item => (

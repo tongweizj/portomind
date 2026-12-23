@@ -52,7 +52,7 @@ test('describeCommit：中断时提示已写入不重复并给出续办入口', 
 });
 
 // #195 映射依据与失效原因的展示
-import { evidenceText, invalidationReasonText, mappingPayloadOf, mappingSourceText } from '../src/utils/importSession.js';
+import { canDeclareCrossCurrency, evidenceText, invalidationReasonText, mappingPayloadOf, mappingSourceText } from '../src/utils/importSession.js';
 
 test('evidenceText / mappingSourceText：来源与凭据可回查，缺依据如实显示', () => {
   assert.equal(evidenceText({ source: 'statement', reference: '2021-11 月结单', note: '代码与币种一致' }), '月结单 · 2021-11 月结单（代码与币种一致）');
@@ -84,4 +84,13 @@ test('effectiveBatchFormat：已有批次用服务端格式，视图未取得或
   assert.equal(effectiveBatchFormat({ sessionId: 's1', sessionView: { sessionId: 's1' }, selectedFormat: 'standard' }), null);
   // 开始新批次（无批次号）才使用页面所选的受支持格式
   assert.equal(effectiveBatchFormat({ sessionId: null, sessionView: null, selectedFormat: 'standard' }), 'standard');
+});
+
+test('跨币种声明（#224）：只在键币种与资产币种不同时可声明，勾选才随请求提交', () => {
+  assert.equal(canDeclareCrossCurrency('G000001@CAD', 'USD'), true);
+  assert.equal(canDeclareCrossCurrency('G000001@USD', 'USD'), false);
+  assert.equal(canDeclareCrossCurrency('G000001', 'USD'), false);
+  const form = { format: 'questrade', key: 'G000001@CAD', assetSymbol: 'SYNU.US', source: 'statement', reference: '结单' };
+  assert.equal(mappingPayloadOf({ ...form, crossCurrency: true }).crossCurrency, true);
+  assert.equal('crossCurrency' in mappingPayloadOf({ ...form, crossCurrency: false }), false);
 });

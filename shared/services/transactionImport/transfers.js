@@ -58,6 +58,7 @@ function legOfRow(row, ctx) {
     // 现金划转：数量即原币金额绝对值
     quantity: cash ? Math.abs(c.cashAmount) : c.quantity,
     costCrossCheck: Boolean(c.costCrossCheck),
+    crossCurrency: Boolean(c.crossCurrency),
     date: c.date,
     pairGroup: c.pairGroup,
     transferCost: c.transferCost,
@@ -75,6 +76,7 @@ function legOfStaged(leg) {
     leg,
     cash: leg.kind === 'cash',
     costCrossCheck: Boolean(leg.costCrossCheck),
+    crossCurrency: Boolean(leg.crossCurrency),
     direction: leg.direction,
     accountId: leg.sourceAccountId ? String(leg.sourceAccountId) : null,
     symbol: leg.symbol,
@@ -171,7 +173,8 @@ function probeOfLeg(leg, extra = {}) {
 
 /** 转出端在其账户账本中的转出前移动平均成本 × 份额；持仓不足返回 error。 */
 function removedCostOf(ledger, probe) {
-  let removedCost = null;
+  // undefined：探针未被重放（如早于期初日）；null：转出成本未知（未换算的期初）
+  let removedCost;
   try {
     replayLedger([...ledger, probe], {
       onApply(tx, effect) { if (tx === probe) removedCost = effect.removedCost; }
@@ -327,12 +330,15 @@ function carryCostOf(resolution, inn, outCurrency, inCurrency, removedCost) {
     return { error: { code: 'TRANSFER_COST_INVALID', reason: '补填的承接成本或换算依据必须大于 0' } };
   }
   if (userCost !== null) return { carryCost: userCost, carryCostSource: 'user', fxRate: null };
-  if (inn.transferCost !== null && inn.transferCost !== undefined) {
-    if (inn.transferCostCurrency && inn.transferCostCurrency !== inCurrency) {
+  const otherCurrencyCost = Boolean(inn.transferCostCurrency) && inn.transferCostCurrency !== inCurrency;
+  // 跨币种声明（#224）：记账币种的报表账面成本不是资产币种成本，不使用；其余情形币种不符仍报错
+  if (inn.transferCost !== null && inn.transferCost !== undefined && !(otherCurrencyCost && inn.crossCurrency)) {
+    if (otherCurrencyCost) {
       return { error: { code: 'TRANSFER_COST_CURRENCY', reason: `划转成本币种 ${inn.transferCostCurrency} 须与转入资产币种 ${inCurrency} 一致` } };
     }
     return { carryCost: inn.transferCost, carryCostSource: 'report', fxRate: null };
   }
+  if (removedCost === null) return { carryCost: null, carryCostSource: 'unconverted', fxRate: null };
   if (outCurrency === inCurrency) return { carryCost: removedCost, carryCostSource: 'carried', fxRate: null };
   if (userFx !== null || positiveNumber(inn.transferFxRate)) {
     const fxRate = userFx !== null ? userFx : Number(inn.transferFxRate);
@@ -355,13 +361,14 @@ function settleTransfer({ ledger, outProbe, outName, inn, outCurrency, inCurrenc
   }
   const carry = carryCostOf(resolution, inn, outCurrency, inCurrency, removedCost);
   if (carry.error) return carry;
-  if (carry.carryCost !== null && !(carry.carryCost > 0 && removedCost > 0)) {
+  if (removedCost === undefined ||
+      (carry.carryCost !== null && !(carry.carryCost > 0 && (removedCost === null || removedCost > 0)))) {
     return { error: { code: 'TRANSFER_COST_INVALID', reason: '承接成本必须大于 0' } };
   }
   return {
     ...carry,
     removedCost,
-    outPrice: removedCost / outProbe.quantity,
+    outPrice: removedCost === null ? null : removedCost / outProbe.quantity,
     inPrice: carry.carryCost === null ? null : carry.carryCost / outProbe.quantity
   };
 }
@@ -391,7 +398,7 @@ const COST_CROSS_CHECK_ABSOLUTE = 0.02;
 /** 同币种、转入端标记须互核（RESP TF6）的报表账面成本与转出账本成本不一致 → 冲突说明；否则 null。 */
 function sameCurrencyCostConflict({ inn, carryCost, carryCostSource, removedCost, outCurrency, inCurrency }) {
   if (!inn.costCrossCheck || carryCostSource !== 'report' || outCurrency !== inCurrency) return null;
-  if (!(removedCost >= 0) || !(carryCost >= 0)) return null;
+  if (removedCost === null || !(removedCost >= 0) || !(carryCost >= 0)) return null;
   const tolerance = Math.max(COST_CROSS_CHECK_ABSOLUTE, COST_EVIDENCE_TOLERANCE * removedCost * 0.1);
   if (Math.abs(carryCost - removedCost) <= tolerance) return null;
   return `转入端报表账面成本 ${carryCost} ${inCurrency} 与转出账户账本成本 ${removedCost} ${outCurrency} 不一致：请核对转出账户的期初与历史成本，或补填承接成本`;
@@ -592,7 +599,7 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
       continue;
     }
 
-    if (carryCost === null) {
+    if (carryCost === null && carryCostSource !== 'unconverted') {
       pairRows.forEach(item => {
         markReview(item, 'TRANSFER_COST_REQUIRED', costRequiredReason(outCurrency, inCurrency), ['transferCost', 'fxRate', 'skip']);
         item.transfer = transferInfo(item);
@@ -609,8 +616,10 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
       item.code = item.code || null;
       item.pairKey = pairKey;
       item.candidate.price = leg.direction === 'out' ? outPrice : inPrice;
+      // 成本未知的一端没有单价快照，按未换算记（#224）
+      item.candidate.costUnconverted = (leg.direction === 'out' ? removedCost : carryCost) === null || undefined;
       if (leg.direction === 'in') {
-        item.candidate.carryCost = carryCost;
+        item.candidate.carryCost = carryCost ?? undefined;
         item.candidate.carryCostCurrency = inCurrency;
         item.candidate.carryCostSource = carryCostSource;
         item.candidate.carryCostVerification = verification.status;
@@ -630,7 +639,10 @@ async function resolveTransfers(rows, { account, resolutions = {}, probeOf }) {
         leg: partner.leg,
         pairKey,
         price: isIn ? inPrice : outPrice,
-        carry: isIn ? { carryCost, carryCostCurrency: inCurrency, carryCostSource, carryCostVerification: verification.status, transferFxRate: fxRate ?? undefined } : {}
+        carry: {
+          costUnconverted: (isIn ? carryCost : removedCost) === null || undefined,
+          ...(isIn ? { carryCost: carryCost ?? undefined, carryCostCurrency: inCurrency, carryCostSource, carryCostVerification: verification.status, transferFxRate: fxRate ?? undefined } : {})
+        }
       };
       result.partnerWrites.push(write);
       const probe = probeOfLeg(partner, { price: write.price, ...write.carry });
@@ -665,6 +677,7 @@ function transferFieldsOfRow(row) {
   const write = row.transferWrite;
   return {
     pairGroupId: row.pairKey,
+    costUnconverted: row.candidate.costUnconverted,
     carryCost: row.candidate.carryCost ?? undefined,
     carryCostCurrency: row.candidate.carryCostCurrency ?? undefined,
     carryCostSource: row.candidate.carryCostSource ?? undefined,
@@ -689,7 +702,7 @@ function partnerDocument(write, ctx) {
     currency: leg.currency,
     action: leg.direction === 'out' ? 'transfer_out' : 'transfer_in',
     quantity: leg.quantity,
-    price: write.price,
+    price: write.price ?? undefined,
     fee: 0,
     date: leg.date,
     notes: leg.notes || undefined,
@@ -810,6 +823,7 @@ function stagedLegDocument(row, preview, ctx) {
     transferCostCurrency: c.transferCostCurrency || undefined,
     transferFxRate: c.transferFxRate ?? undefined,
     costCrossCheck: c.costCrossCheck || undefined,
+    crossCurrency: c.crossCurrency || undefined,
     sequence: row.sequence,
     notes: c.notes || undefined,
     source: {

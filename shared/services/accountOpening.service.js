@@ -4,7 +4,7 @@
 // 写入（录入 / 更正 / 与历史对账后取代）都在账户锁内「读 → 校验重放 → 写」，重放不成立则回滚（不写入、返回 409）；
 // 写入成功后账户 / 组合 / 家庭读数本就是按账本实时重放，无需另行回写。
 // 幂等：同一期初内容重试返回现有记录（replayed），不产生新版本；取代历史重叠的影响用状态位，不做加减，重试不会累加。
-// 缺项永不按 0 补齐；结单币种与资产币种不同的成本按原口径保留，不并入重放。
+// 缺项永不按 0 补齐；结单币种与资产币种不同的成本按原口径保留、不换算，份额照常并入重放（#224）。
 
 const dayjs = require('dayjs');
 const utc = require('dayjs/plugin/utc');
@@ -15,7 +15,7 @@ const { todayString } = require('../utils/marketTime');
 const { normalizeSymbol } = require('../utils/symbol');
 const { visibleQuery } = require('./transaction/visibility');
 const { requireAccount, replayAccount, summarizeCash } = require('./transaction/accountLedger');
-const { withOpening, isReplayablePosition, coveredByOpeningCash } = require('./transaction/accountOpening');
+const { withOpening, isReplayablePosition, isUnconvertedCost, coveredByOpeningCash } = require('./transaction/accountOpening');
 const { replayLedger, localTradeDay } = require('./transaction/positionCalculator');
 const { SETTLED_TRADE_ACTIONS, cashCurrencyOf, hasCashAmount, hasCashEffect, deriveCashAmount, settlementKnown } = require('./transaction/cashFlow');
 const { withAccountLock } = require('./transaction/accountLock');
@@ -35,7 +35,7 @@ const MISSING_REASONS = Object.freeze({
   QUANTITY_MISSING: '结单未给出持有份额',
   COST_MISSING: '结单未给出剩余成本',
   COST_CURRENCY_MISSING: '结单给出了成本金额但没有币种',
-  COST_NOT_IN_ASSET_CURRENCY: '结单成本不是以资产原币种计价，按原口径保留，未并入重放',
+  COST_NOT_IN_ASSET_CURRENCY: '结单成本不是以资产原币种计价，按原口径保留：份额已并入重放，成本未换算',
   CASH_AMOUNT_MISSING: '结单未给出该币种的现金金额',
   POSITIONS_LIST_INCOMPLETE: '结单持仓清单未确认完整，未列出的标的仍按全部流水重放',
   CASH_LIST_INCOMPLETE: '结单现金币种未确认齐全，未列出的币种现金无法给出余额',
@@ -252,7 +252,7 @@ function summaryOf(account) {
 
 // ── 读数（更正前后对照） ──
 
-const round = value => Math.round(value * 1e6) / 1e6;
+const round = value => (value === null ? null : Math.round(value * 1e6) / 1e6);
 
 async function visibleTransactions(accountId) {
   return Transaction.find(visibleQuery({ sourceAccountId: accountId })).lean();
@@ -416,7 +416,8 @@ function comparePosition(position, history, positionsKnown) {
     return position.quantity === 0 && positionsKnown ? { ...base, status: 'match' } : { ...base, status: 'history_absent', reason: '没有期初日及之前的流水可核对' };
   }
   const quantityDiff = round(history.quantity - position.quantity);
-  const costComparable = position.quantity === 0 || isReplayablePosition(position);
+  const costComparable = position.quantity === 0 ||
+    (isReplayablePosition(position) && !isUnconvertedCost(position) && history.remainingCost !== null);
   const costDiff = costComparable ? round(history.remainingCost - (position.quantity === 0 ? 0 : position.cost.amount)) : null;
   const detail = { ...base, historyQuantity: round(history.quantity), historyCost: round(history.remainingCost), quantityDifference: quantityDiff, costDifference: costDiff };
   if (!near(history.quantity, position.quantity, QUANTITY_TOLERANCE)) return { ...detail, status: 'mismatch' };

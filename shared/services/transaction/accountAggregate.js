@@ -4,6 +4,8 @@
 const { calculatePositionHistory, valuePosition, EPSILON } = require('./positionCalculator');
 const { replayAccount } = require('./accountLedger');
 
+const addKnown = (left, right) => (left === null || right === null ? null : left + right);
+
 const keyOf = item => `${item.symbol}|${item.currency || ''}`;
 
 const UNKNOWN_VALUES = Object.freeze({
@@ -32,8 +34,8 @@ function aggregateAccounts(ledgers, latestPrices = {}) {
         ? {
           ...held,
           quantity: held.quantity + quantity,
-          remainingCost: held.remainingCost + remainingCost,
-          realizedPnl: held.realizedPnl + realizedPnl
+          remainingCost: addKnown(held.remainingCost, remainingCost),
+          realizedPnl: addKnown(held.realizedPnl, realizedPnl)
         }
         : { symbol, assetType, market, currency, quantity, remainingCost, realizedPnl });
     }

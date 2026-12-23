@@ -3,7 +3,7 @@
 
 export const COST_BASIS_TEXT = Object.freeze({
   asset_currency: '资产币种成本',
-  other_currency: '折算账面成本（非资产币种）',
+  other_currency: '非资产币种成本（未换算）',
 });
 export const costBasisText = basis => COST_BASIS_TEXT[basis] || '成本缺失';
 

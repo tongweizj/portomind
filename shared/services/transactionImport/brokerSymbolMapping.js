@@ -13,6 +13,7 @@ const EVIDENCE_SOURCES = ['report_description', 'statement', 'instrument', 'manu
 const publicMapping = doc => ({
   id: String(doc._id), format: doc.format, key: doc.key, assetSymbol: doc.assetSymbol,
   evidence: { source: doc.evidence?.source, reference: doc.evidence?.reference || '', note: doc.evidence?.note || '' },
+  crossCurrency: Boolean(doc.crossCurrency),
   verifiedAt: doc.verifiedAt
 });
 
@@ -40,8 +41,14 @@ async function saveVerifiedMapping(account, input = {}) {
   if (!EVIDENCE_SOURCES.includes(evidence.source) || !String(evidence.reference || '').trim()) {
     throw businessError(400, 'EVIDENCE_REQUIRED', `已核实映射需要核实依据：evidence.source（${EVIDENCE_SOURCES.join(' / ')}）与 evidence.reference（如 2021-11 月结单）`);
   }
+  const crossCurrency = input.crossCurrency ?? false;
+  if (typeof crossCurrency !== 'boolean') throw businessError(400, 'INVALID_SYMBOL_MAPPING', 'crossCurrency 须为布尔值');
+  const keyCurrency = key.includes('@') ? key.split('@').at(-1) : null;
+  if (crossCurrency && (!keyCurrency || keyCurrency === asset.currency)) {
+    throw businessError(400, 'INVALID_SYMBOL_MAPPING', `跨币种声明只用于键币种（代码@币种）与资产币种 ${asset.currency} 不同的映射`);
+  }
   const doc = {
-    broker: account.broker, format, key, assetSymbol,
+    broker: account.broker, format, key, assetSymbol, crossCurrency,
     evidence: { source: evidence.source, reference: String(evidence.reference).trim().slice(0, 200), note: String(evidence.note || '').slice(0, 500) },
     verifiedAt: new Date()
   };
@@ -58,6 +65,22 @@ async function removeVerifiedMapping(account, id) {
 }
 
 /**
+ * #224：本批显式 symbolMap 优先于已核实映射；两者指向同一标的时，映射上的跨币种声明仍然有效
+ * （页面先在本批选择标的、再保存映射，选择会一直随批次提交）。
+ */
+async function inheritDeclarations(rows, { broker, format }) {
+  const explicit = rows.filter(row => row.candidate?.mappedFrom && row.symbolMapKey);
+  if (!explicit.length) return;
+  const declared = await BrokerSymbolMapping.find({ broker, format, crossCurrency: true }).lean();
+  for (const row of explicit) {
+    const keys = [row.symbolMapKey, row.symbolMapKey.split('@')[0]];
+    if (declared.some(item => keys.includes(item.key) && item.assetSymbol === row.candidate.rawSymbol)) {
+      row.candidate.crossCurrency = true;
+    }
+  }
+}
+
+/**
  * 对仍未映射的行应用已核实映射。默认（unresolved=false）须在 applySymbolMap 之后、resolveAssets 之前调用，
  * 处理需要映射（内部代码 / 跨币种划转转入端）的行；unresolved=true（#215）须在 resolveAssets 之后调用，
  * 处理按报表代码解析不到资产（ASSET_NOT_FOUND）的行，且只接受键完全匹配（含币种）的映射——本来能解析的行不会被改写。
@@ -69,6 +92,7 @@ async function applyVerifiedMappings(rows, { broker, format, unresolved = false 
     : rows.filter(row => row.candidate?.rawSymbol && row.candidate.symbolMapRequired &&
       (row.disposition === 'pending' || row.code === 'SYMBOL_UNMAPPED'));
   const applied = [];
+  if (broker && !unresolved) await inheritDeclarations(rows, { broker, format });
   if (!targets.length || !broker) return applied;
   const keys = [...new Set(targets.flatMap(row => {
     const key = symbolMapKeyOf(row.candidate);
@@ -101,7 +125,9 @@ async function applyVerifiedMappings(rows, { broker, format, unresolved = false 
     if (unresolved && !currencyOf.has(mapping.assetSymbol)) continue;
     const assetCurrency = currencyOf.get(mapping.assetSymbol);
     const listingCurrency = candidate.pricesInAssetCurrency ? null : candidate.listingCurrency;
-    if (assetCurrency && listingCurrency && assetCurrency !== listingCurrency) {
+    // #224：声明了跨币种时，现金行与划转行的报表币种是记账币种而不是证券币种，不做比较；成交行仍按原口径核对
+    const declared = Boolean(mapping.crossCurrency) && (candidate.kind === 'cash' || Boolean(candidate.isTransfer));
+    if (!declared && assetCurrency && listingCurrency && assetCurrency !== listingCurrency) {
       dropStaleOptions();
       candidate.verifiedMappingOptions = [mapping.assetSymbol];
       row.verifiedMappingIssue = true;
@@ -112,6 +138,7 @@ async function applyVerifiedMappings(rows, { broker, format, unresolved = false 
     // applySymbolMap 已把未映射行标为 SYMBOL_UNMAPPED：采用已核实映射后恢复为待处理，由后续资产解析继续校验
     row.disposition = 'pending'; row.code = undefined; row.reason = undefined; row.options = undefined;
     candidate.mappedFrom = candidate.rawSymbol;
+    candidate.crossCurrency = Boolean(mapping.crossCurrency);
     candidate.reportMarket = candidate.market || null;
     candidate.rawSymbol = mapping.assetSymbol;
     candidate.market = null;

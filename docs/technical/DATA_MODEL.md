@@ -165,6 +165,7 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `pairGroupId` / `sequence` | 成对流水组号（TASK-101 换汇两端：报表 `pair_group` 原值，或建议 / 用户指定配对生成的 `fx-<hash>`；两端共同入账，单端不入账）；同一报表内原行顺序（时间正序），同一时刻同批次按此重放 |
 | `orderRank` | Number，可选（TASK-096）：用户确认的同日先后，仅在同一当地交易日内生效（默认 0；确认「之前」为负、「之后」为正）。编辑改动成交日时清除 |
 | `carryCost` / `carryCostCurrency` / `carryCostSource` / `transferFxRate` | TASK-099，仅 `transfer_in`：承接成本（转入资产原币种，重放时代替 `qty×price`）；来源 `report`（报表划转成本）/`carried`（同币种承接转出端移动平均成本）/`fx`（转出成本 × 换算依据）/`user`（用户补填）；换算依据 = 1 单位转出资产币种折合的转入资产币种 |
+| `costUnconverted` | #224：划转端成本未知时为 `true`（来自非资产币种成本的结单期初，未换算）。两端都没有单价快照 `price`；`transfer_in` 另无 `carryCost`，`carryCostSource:'unconverted'` |
 | `transfer` | TASK-099：`{direction:'out'\|'in', counterpartSourceAccountId, stagedLegId?}`（`counterpartPortfolioId` 仅见于 TASK-119 之前的流水）。两端以同一 `pairGroupId` 关联、同一 `source.importBatchId` 共同入账；`price` 为每单位成本快照（转出 = 转出前均价，转入 = 承接成本 / 份额），不参与重放 |
 | `status` | `pending`/`committed`，仅导入写入。`pending` 行对全部读取方不可见（统一经 `shared/services/transaction/visibility.js`），手动录入与旧数据无此字段 |
 | `createdAt` / `updatedAt` | 由 `timestamps: true` 自动维护 |
@@ -619,3 +620,11 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 - [CLIENT_DEV.md](./CLIENT_DEV.md) — 前端如何消费这些字段
 - [DEPLOYMENT.md](../ops/DEPLOYMENT.md) — 连接、备份与迁移
 - [PL-1](../product/lines/PL-1-ledger.md) / [PL-2](../product/lines/PL-2-market-data.md) / [PL-3](../product/lines/PL-3-portfolio.md) / [PL-4](../product/lines/PL-4-rebalancing.md) / [PL-5](../product/lines/PL-5-alerting.md) / [PL-6](../product/lines/PL-6-household.md) — 各模型对应的业务口径
+
+## 跨币种持有与未换算成本（#224）
+
+以 CAD 记账的账户持有 USD 标的时（如 Questrade RESP），口径如下：
+
+- **映射声明**：`BrokerSymbolMapping.crossCurrency` 只能声明在币种与资产币种不同的键（`代码@CAD` → USD 资产）上。声明后，该标的的现金行（股息、税、利息）与划转行不再比较报表币种；没有报表汇率的买卖 / 拆股行仍按币种冲突留待核对。未声明的映射行为不变。本批显式 `symbolMap` 指向同一标的时声明同样有效。
+- **期初**：结单成本带币种但不是资产币种时，份额照常并入重放，剩余成本为 `null`（未换算，不引用任何汇率）。之后该持仓的卖出 / 转出减记与已实现盈亏同为 `null`，界面显示「—」；清仓后剩余成本回到 0，已实现盈亏保持 `null`。成本缺失或没有币种的期初持仓仍不并入重放。
+- **划转**：转出成本未知时两端照常成对写入，成本标记为未换算（`costUnconverted`）；用户补填的承接成本仍优先。经跨币种声明的 `TF6`，其记账币种的 `BOOK VALUE` 不作为资产币种成本使用：转出账本成本已知则直接承接，未知则未换算。缺一端、份额不一致仍不成对。
