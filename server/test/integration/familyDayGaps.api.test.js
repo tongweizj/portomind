@@ -67,7 +67,8 @@ const price = (symbol, date) => ({ kind: 'price', symbol, date });
 test('缺价日：已知金额保留，缺项带影响范围与核对入口', async () => {
   const data = await day('2026-10-14');
   assert.deepEqual([data.valuation.totalCny, data.valuation.incomplete], [69484, true]);
-  assert.deepEqual(fixesOf(data), [
+  // 汇率的提示见下一条
+  assert.deepEqual(fixesOf(data).filter(([code]) => !code.startsWith('FX_')), [
     ['PRICE_OVERDUE', IDS.tfsa, 'unit', price('VTI.US', '2026-10-14')],
     // 只是提示：沿用价照常计入
     ['PRICE_CALENDAR_UNCONFIRMED', IDS.tfsa, 'none', { kind: 'calendar', date: '2026-10-14' }],
@@ -109,6 +110,37 @@ test('完全没有报价：补录日期指向所选日之前最后一个应有�
   const filled = await day('2026-10-11');
   assert.equal(holdingOf(filled, IDS.usd, 'AAPL.US').price, 240);
   assert.equal(filled.valuation.gaps.some(gap => gap.accountId === IDS.usd), false);
+});
+
+test('沿用但未能确认的报价逐户列出账户、标的 / 币种与核对入口', async () => {
+  const data = await day(SAMPLE_DATE);
+  assert.deepEqual(fixesOf(data), [IDS.tfsa, IDS.rrsp].map(id =>
+    ['FX_RATE_UNCONFIRMED', id, 'none', { kind: 'fx', currency: 'CAD', date: SAMPLE_DATE }]));
+});
+
+test('结算待核对与成本待核对进入估值缺项：说明影响并指向账本', async () => {
+  const Transaction = require('@portomind/shared/models/transaction');
+  const SourceAccount = require('@portomind/shared/models/sourceAccount');
+  await Transaction.updateOne({ sourceAccountId: IDS.usd, action: 'buy' }, { $unset: { settlementDate: 1 } });
+  await SourceAccount.updateOne({ _id: IDS.rrsp }, {
+    $set: {
+      opening: {
+        state: 'active', revision: 1, statementDate: '2026-09-30', positionsComplete: true, cashComplete: true,
+        positions: [{ symbol: 'VTI.US', assetType: 'etf', market: 'US', currency: 'USD', quantity: 1, cost: { amount: null, currency: null } }],
+        cash: [{ currency: 'CAD', amount: 1000 }]
+      }
+    }
+  });
+  await Transaction.create({
+    sourceAccountId: IDS.rrsp, action: 'buy', symbol: 'XIU.TO', assetType: 'etf', market: 'CA', currency: 'CAD',
+    quantity: 1, price: 40, fee: 0, date: new Date('2026-09-29T00:00:00Z'), dateKind: 'date', sequence: 99
+  });
+  const data = await day(SAMPLE_DATE);
+  const found = code => data.valuation.gaps.filter(gap => gap.code === code)
+    .map(gap => [gap.accountId, gap.symbol ?? gap.currency, gap.impact, gap.fix.kind]);
+  assert.deepEqual(found('SETTLEMENT_UNKNOWN'), [[IDS.usd, 'USD', 'none', 'ledger']]);
+  assert.deepEqual(found('OPENING_SETTLEMENT_UNCONFIRMED'), [[IDS.rrsp, 'CAD', 'none', 'ledger']]);
+  assert.deepEqual(found('COST_UNKNOWN'), [[IDS.rrsp, 'VTI.US', 'none', 'ledger']]);
 });
 
 test('账本缺项指向账户账本', async () => {

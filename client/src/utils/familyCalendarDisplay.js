@@ -56,7 +56,8 @@ export function rateStatusText({ currency, rateStatus, rateDate, rateBasis, last
   if (currency === 'CNY') return '—';
   if (rateStatus === 'overdue') return `应到未到；最近 ${lastRate.rate} @ ${lastRate.date}，未采用`;
   if (rateStatus === 'missing') return '缺汇率';
-  const text = rateStatus === 'current' ? '当日' : `沿用 ${rateDate} 报价`;
+  let text = rateStatus === 'current' ? '当日' : `沿用 ${rateDate} 报价`;
+  if (rateStatus === 'unconfirmed') text += '（是否停发待核实）';
   return rateBasis === 'sync' ? `${text}（仅同步日期）` : text;
 }
 
@@ -73,9 +74,26 @@ const GAP_KINDS = {
   FX_RATE_OVERDUE: '汇率应到未到',
   HOLDING_UNVERIFIED: '份额待核对',
   CASH_UNKNOWN: '现金待核对',
-  LEDGER_UNVERIFIED: '账本待核对'
+  LEDGER_UNVERIFIED: '账本待核对',
+  PRICE_AWAITING: '新收盘价未到',
+  FX_RATE_UNCONFIRMED: '汇率沿用待核实',
+  SETTLEMENT_UNKNOWN: '结算待核对',
+  OPENING_SETTLEMENT_UNCONFIRMED: '期初结算待核对',
+  COST_UNKNOWN: '成本待核对'
 };
 export const gapKindText = code => GAP_KINDS[code] || '待核对';
+
+export const gapKey = ({ accountId = '', code, symbol = '', currency = '' }) => `${accountId}:${code}:${symbol}:${currency}`;
+
+/** 缺项（金额受影响）与提示（照常计入）分开展示。 */
+export const splitGaps = gaps => ({
+  missing: gaps.filter(gap => gap.impact !== 'none'),
+  notices: gaps.filter(gap => gap.impact === 'none')
+});
+
+const UNVERIFIED_QUOTE_CODES = new Set(['PRICE_CALENDAR_UNCONFIRMED', 'PRICE_AWAITING', 'FX_RATE_UNCONFIRMED']);
+/** 金额里是否含未能确认的沿用报价：与确定的休市沿用区分。 */
+export const hasUnverifiedQuotes = gaps => gaps.some(gap => UNVERIFIED_QUOTE_CODES.has(gap.code));
 
 /** 缺项对金额的影响：范围由服务端给出，这里只做文案。 */
 export function gapImpactText({ impact, currency }) {
@@ -97,20 +115,16 @@ export function gapLink({ accountId, fix }, { isAdmin } = {}) {
   return { to: ROUTES.BROKERAGE_ACCOUNT_DETAIL(accountId), label: '到账户账本核对' };
 }
 
-/** 本次估值里沿用旧报价的项目（不是缺项，金额照常计入）。 */
+/** 本次估值里确定沿用旧报价的项目（休市等，不是缺项，金额照常计入）。 */
 export function carriedQuotes({ accounts }) {
   const carried = new Set();
-  const awaiting = new Set();
-  for (const { holdings } of accounts) {
+  for (const { holdings, byCurrency } of accounts) {
     for (const { symbol, priceStatus, priceDate } of holdings) {
       if (priceStatus === 'carried') carried.add(`${symbol} 价格 ${priceDate}`);
-      if (priceStatus === 'awaiting') awaiting.add(`${symbol} 价格 ${priceDate}`);
     }
-  }
-  for (const { byCurrency } of accounts) {
     for (const { currency, rateStatus, rateDate } of byCurrency) {
       if (currency !== 'CNY' && rateStatus === 'carried') carried.add(`${currency} 汇率 ${rateDate}`);
     }
   }
-  return { carried: [...carried], awaiting: [...awaiting] };
+  return [...carried];
 }

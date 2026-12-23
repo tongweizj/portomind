@@ -7,7 +7,7 @@ import DayValuationBasis from './DayValuationBasis';
 import { TRANSACTION_ACTION_LABELS } from '../../constants/enums';
 import { colors } from '../../constants/design-tokens';
 import { ROUTES } from '../../constants/routes';
-import { amountText, clockText, dayAmountText, numberText } from '../../utils/familyCalendarDisplay';
+import { amountText, clockText, dayAmountText, gapKey, hasUnverifiedQuotes, numberText } from '../../utils/familyCalendarDisplay';
 import { isEditableTransaction } from '../../utils/ledgerDisplay';
 
 const muted = { color: colors.textMuted, fontSize: 12 };
@@ -75,12 +75,14 @@ export default function DayAccount({ account, reading, value }) {
   const [basisOpen, setBasisOpen] = useState(false);
   const { timeZone } = reading;
   const unverified = account.status === 'unverified';
+  const valuationGaps = reading.valuation.gaps.filter(gap => gap.accountId === account.accountId);
   return (
     <div data-testid={`day-account-${account.accountId}`} className="border-t first:border-t-0 py-2">
       <button type="button" className="flex w-full flex-wrap items-center gap-2 text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span aria-hidden="true">{open ? '▾' : '▸'}</span>
         <strong>{account.accountName}</strong>
         {unverified && <Chip tone="warning">账本待核对</Chip>}
+        {hasUnverifiedQuotes(valuationGaps) && <Chip tone="neutral">含未确认报价</Chip>}
         <span style={muted}>
           {account.transactions.length ? `当日流水 ${account.transactions.length} 笔` : '当日无流水'}
         </span>
@@ -92,7 +94,7 @@ export default function DayAccount({ account, reading, value }) {
           accountName={account.accountName}
           reading={reading}
           valuation={value}
-          gaps={reading.valuation.gaps.filter(gap => gap.accountId === account.accountId)}
+          gaps={valuationGaps}
           onClose={() => setBasisOpen(false)}
         />
       )}
@@ -102,7 +104,7 @@ export default function DayAccount({ account, reading, value }) {
             <Section title="待核对事项">
               <ul className="text-sm list-disc pl-5">
                 {account.gaps.map(gap => (
-                  <li key={`${gap.code}:${gap.symbol || ''}:${gap.currency || ''}`}>
+                  <li key={gapKey(gap)}>
                     {[gap.symbol, gap.currency].filter(Boolean).join(' · ')}{gap.symbol || gap.currency ? '：' : ''}{gap.message}
                   </li>
                 ))}

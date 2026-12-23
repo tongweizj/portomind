@@ -63,7 +63,12 @@ test('美股开市、加股休市：逐户与家庭人民币金额按当日适�
   clock(t);
   const data = await day(SAMPLE_DATE);
 
-  assert.deepEqual([data.valuation.totalCny, data.valuation.incomplete, data.valuation.gaps], [115834.4, false, []]);
+  assert.deepEqual([data.valuation.totalCny, data.valuation.incomplete], [115834.4, false]);
+  // 加元汇率停在 10-09，其间有工作日而无发布日历可查：金额照常计入，但逐户提示未能确认
+  assert.deepEqual(gapsOf(data), [
+    ['FX_RATE_UNCONFIRMED', IDS.tfsa, null, 'CAD'], ['FX_RATE_UNCONFIRMED', IDS.rrsp, null, 'CAD']
+  ]);
+  assert.equal(currencyOf(data, IDS.tfsa, 'CAD').rateStatus, 'unconfirmed');
   assert.deepEqual([IDS.tfsa, IDS.rrsp, IDS.usd].map(id => accountOf(data, id).cnyValue), [91054.4, 5200, 19580]);
   assert.deepEqual(data.valuation.portfolios.map(item => [item.portfolioId, item.cnyValue]),
     [[IDS.portfolio, 96254.4], [null, 19580]]);
@@ -72,7 +77,7 @@ test('美股开市、加股休市：逐户与家庭人民币金额按当日适�
   assert.deepEqual(quoteOf(holdingOf(data, IDS.tfsa, 'XIU.TO')), [40, '2026-10-09', 'carried']);
   assert.deepEqual(quoteOf(holdingOf(data, IDS.tfsa, 'VTI.US')), [312, '2026-10-12', 'current']);
   assert.deepEqual(rateOf(currencyOf(data, IDS.tfsa, 'USD')), [7.12, '2026-10-12', 'er-api', 'current']);
-  assert.deepEqual(rateOf(currencyOf(data, IDS.tfsa, 'CAD')), [5.2, '2026-10-09', 'valet', 'carried']);
+  assert.deepEqual(rateOf(currencyOf(data, IDS.tfsa, 'CAD')), [5.2, '2026-10-09', 'valet', 'unconfirmed']);
 
   // 依据可复算：份额 × 单价 + 现金，再乘汇率
   const usd = currencyOf(data, IDS.tfsa, 'USD');
@@ -139,10 +144,12 @@ test('开休市状态未确认（加股无日状态记录）：沿用最近报�
   const holiday = await day(SAMPLE_DATE);
   assert.deepEqual(quoteOf(holdingOf(holiday, IDS.tfsa, 'XIU.TO')), [40, '2026-10-09', 'unconfirmed']);
   assert.deepEqual([holiday.valuation.totalCny, holiday.valuation.incomplete], [115834.4, false]);
-  assert.deepEqual(gapsOf(holiday), [['PRICE_CALENDAR_UNCONFIRMED', IDS.tfsa, 'XIU.TO', 'CAD']]);
+  assert.deepEqual(gapsOf(holiday).filter(([code]) => code.startsWith('PRICE')), [['PRICE_CALENDAR_UNCONFIRMED', IDS.tfsa, 'XIU.TO', 'CAD']]);
   // 10-11 为周日：不需要日状态记录也能确认是沿用
   const sunday = await day('2026-10-11');
   assert.equal(holdingOf(sunday, IDS.tfsa, 'XIU.TO').priceStatus, 'carried');
+  // 只跨过周末的汇率沿用是确定的，不提示
+  assert.deepEqual([currencyOf(sunday, IDS.rrsp, 'CAD').rateStatus, gapsOf(sunday).filter(([code]) => code.startsWith('FX_'))], ['carried', []]);
 
   // 连续多个工作日无法确认且无新报价时，不再沿用
   const later = await day('2026-10-30');
@@ -160,6 +167,7 @@ test('尚未结束的家庭日：盘中只用已收盘的价格；收盘后未�
   const evening = await day(SAMPLE_DATE);
   assert.deepEqual(quoteOf(holdingOf(evening, IDS.tfsa, 'VTI.US')), [310, '2026-10-09', 'awaiting']);
   assert.equal(evening.valuation.incomplete, false);
+  assert.deepEqual(gapsOf(evening).filter(([code]) => code === 'PRICE_AWAITING'), [['PRICE_AWAITING', IDS.tfsa, 'VTI.US', 'USD']]);
   assert.deepEqual(quoteOf(holdingOf(evening, IDS.usd, 'AAPL.US')), [250, '2026-10-12', 'current']);
 });
 
@@ -179,7 +187,7 @@ test('账本没有依据的账户不按 0 计：保留其他账户金额；全�
   const data = await day(SAMPLE_DATE);
   assert.deepEqual([accountOf(data, EMPTY).cnyValue, accountOf(data, EMPTY).incomplete], [null, true]);
   assert.deepEqual([data.valuation.totalCny, data.valuation.incomplete], [115834.4, true]);
-  assert.deepEqual(gapsOf(data), [['LEDGER_UNVERIFIED', EMPTY, null, null]]);
+  assert.deepEqual(gapsOf(data).filter(([, id]) => id === EMPTY), [['LEDGER_UNVERIFIED', EMPTY, null, null]]);
   assert.equal(data.valuation.portfolios.find(item => item.portfolioId === null).cnyValue, null);
 
   const before = await day('2026-08-01'); // 所有账户都还没有流水
