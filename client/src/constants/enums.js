@@ -61,7 +61,7 @@ export const PAIRED_LEG_ACTIONS = Object.freeze(['fx', 'transfer_out', 'transfer
 
 /** 划转承接成本的来源（取值见服务端 Transaction.carryCostSource）；导入配对与账户内划转共用。 */
 export const TRANSFER_COST_SOURCE_LABELS = Object.freeze({
-  carried: '承接转出成本', report: '报表给出', fx: '按换算依据折算', user: '用户补填',
+  carried: '承接转出成本', report: '报表给出', fx: '按换算依据折算', user: '用户补填', unconverted: '未换算',
 });
 
 /**

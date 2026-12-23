@@ -46,7 +46,7 @@ function TransferSummary({ preview }) {
     ['转出账户份额', `${formatQuantity(preview.quantityBefore)} → ${formatQuantity(preview.quantityAfter)}（划转日）`],
     ['转出成本', `${formatMoney(preview.removedCost)} ${preview.removedCostCurrency}`],
     ['承接成本', preview.carryCost === null
-      ? '待补充'
+      ? (preview.carryCostSource === 'unconverted' ? '未换算（转出账户成本未知）' : '待补充')
       : `${formatMoney(preview.carryCost)} ${preview.carryCostCurrency}（${TRANSFER_COST_SOURCE_LABELS[preview.carryCostSource]}）`],
   ];
   return (

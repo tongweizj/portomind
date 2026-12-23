@@ -62,7 +62,9 @@ function sameOutcome(left, right) {
   if (left.full !== right.full) return false;
   if (left.day.error || right.day.error) return left.day.error === right.day.error;
   return ['quantity', 'remainingCost', 'realizedPnl']
-    .every(key => Math.abs(left.day[key] - right.day[key]) < STATE_EPSILON);
+    .every(key => (left.day[key] === null || right.day[key] === null
+      ? left.day[key] === right.day[key]
+      : Math.abs(left.day[key] - right.day[key]) < STATE_EPSILON));
 }
 
 /**
@@ -219,8 +221,8 @@ function splitEffectOf(accepted, probe, symbol) {
     quantityBefore: before.quantity,
     quantityAfter: after.quantity,
     remainingCost: after.remainingCost,
-    avgCostBefore: before.remainingCost / before.quantity,
-    avgCostAfter: after.remainingCost / after.quantity
+    avgCostBefore: before.remainingCost === null ? null : before.remainingCost / before.quantity,
+    avgCostAfter: after.remainingCost === null ? null : after.remainingCost / after.quantity
   };
 }
 
@@ -249,7 +251,7 @@ function positionsAfterOf(ledger, rows, symbols) {
       currency: position.currency,
       quantity: position.quantity,
       remainingCost: position.remainingCost,
-      avgCost: position.quantity > STATE_EPSILON ? position.remainingCost / position.quantity : null,
+      avgCost: position.quantity > STATE_EPSILON && position.remainingCost !== null ? position.remainingCost / position.quantity : null,
       realizedPnl: position.realizedPnl
     };
   });

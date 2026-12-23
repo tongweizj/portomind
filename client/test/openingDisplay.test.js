@@ -31,7 +31,7 @@ test('openingToForm 往返；成本口径与覆盖文案', () => {
   const form = openingToForm(opening);
   assert.deepEqual(form.positions, [{ symbol: 'A', quantity: '3', costAmount: '', costCurrency: 'CAD' }]);
   assert.deepEqual(openingFormToPayload(form).positions, [{ symbol: 'A', quantity: 3, cost: { currency: 'CAD' } }]);
-  assert.equal(costBasisText('other_currency'), '折算账面成本（非资产币种）');
+  assert.equal(costBasisText('other_currency'), '非资产币种成本（未换算）');
   assert.equal(costBasisText(null), '成本缺失');
   assert.equal(coverageSummary(opening), '持仓完整 · 现金部分 · 缺项 2 条');
 });

@@ -110,10 +110,16 @@ export function invalidationReasonText(reason) {
   return '账本或设置已变化';
 }
 
+/** 报表键（代码@币种）的币种与资产币种不同时，才需要（也才允许）声明跨币种（#224）。 */
+export function canDeclareCrossCurrency(key, assetCurrency) {
+  const keyCurrency = String(key || '').includes('@') ? String(key).split('@').at(-1) : null;
+  return Boolean(keyCurrency && assetCurrency && keyCurrency !== assetCurrency);
+}
+
 /** 保存映射表单 → PUT symbol-mappings 请求体；依据凭据说明必填。 */
-export function mappingPayloadOf({ format, key, assetSymbol, source, reference, note }) {
+export function mappingPayloadOf({ format, key, assetSymbol, source, reference, note, crossCurrency }) {
   const evidence = { source, reference: String(reference || '').trim(), ...(String(note || '').trim() && { note: String(note).trim() }) };
-  return { format, key, assetSymbol, evidence };
+  return { format, key, assetSymbol, evidence, ...(crossCurrency && { crossCurrency: true }) };
 }
 
 /**

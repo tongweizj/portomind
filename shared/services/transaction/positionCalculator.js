@@ -9,6 +9,9 @@ dayjs.extend(timezone);
 
 const EPSILON = 1e-10;
 
+// 成本 / 已实现盈亏未知（null）时保持 null：缺价不猜，绝不按 0 累加（#224）
+const addKnown = (left, right) => (left === null || right === null ? null : left + right);
+
 // 账户期初（#185）：结单日终的持仓以合成条目并入重放，不是真实流水（见 transaction/accountOpening.js）。
 // opening 条目 = 某标的在期初日终的份额与剩余成本（carryCost），coverDay 之前（含当日）成交的份额 / 成本影响已含在其中；
 // opening_cash 条目只服务现金汇总，不进持仓重放。
@@ -148,6 +151,8 @@ function latestPriceFor(latestPrices, symbol) {
  *   总成本不变、单位成本按新份额重算、已实现盈亏不变。拆股前须有持仓（SPLIT_NO_POSITION）；
  *   splitRatio（新份额 / 旧份额）已知时须满足 旧份额 ×(ratio-1) = 份额变动，且拆后份额须为正（SPLIT_RATIO_CONFLICT）；
  * - fee 只影响发生之后的持仓，不回溯漂移（重放天然满足）。
+ * - 成本未换算（#224）：期初 carryCost 为 null，或 transfer_in 带 costUnconverted 时，剩余成本为 null，
+ *   之后的卖出 / 转出减记与已实现盈亏同为 null（份额照常重放）；清仓后剩余成本重新为 0，已实现盈亏保持 null。
  *
  * options.onApply(transaction, effect)：每条流水应用后回调（effect.removedCost 为转出 / 卖出减记的成本），
  * 供导入预览取得转出端的承接成本。
@@ -176,7 +181,7 @@ function replayLedger(transactions, options = {}) {
         market: transaction.market,
         currency: transaction.currency,
         quantity: Number(transaction.quantity),
-        remainingCost: Number(transaction.carryCost),
+        remainingCost: transaction.carryCost === null ? null : Number(transaction.carryCost),
         realizedPnl: 0
       };
       positions.set(symbol, opened);
@@ -198,7 +203,8 @@ function replayLedger(transactions, options = {}) {
       throw calculationError('INVALID_QUANTITY', `${symbol} 的流水数量无效`);
     }
     const carryCost = Number(transaction.carryCost);
-    if (action === 'transfer_in' && (transaction.carryCost === null || transaction.carryCost === undefined ||
+    const unconverted = action === 'transfer_in' && transaction.costUnconverted === true;
+    if (action === 'transfer_in' && !unconverted && (transaction.carryCost === null || transaction.carryCost === undefined ||
         transaction.carryCost === '' || !Number.isFinite(carryCost) || carryCost < 0)) {
       throw calculationError('INVALID_CARRY_COST', `${symbol} 的转入记录缺少承接成本`);
     }
@@ -229,10 +235,10 @@ function replayLedger(transactions, options = {}) {
     } else if (action === 'buy' || action === 'div_reinvest') {
       // div_reinvest 等价买入（分红再投转增持仓）
       position.quantity += quantity;
-      position.remainingCost += quantity * tradePrice + fee;
+      position.remainingCost = addKnown(position.remainingCost, quantity * tradePrice + fee);
     } else if (action === 'transfer_in') {
       position.quantity += quantity;
-      position.remainingCost += carryCost;
+      position.remainingCost = unconverted ? null : addKnown(position.remainingCost, carryCost);
     } else {
       if (quantity > position.quantity + EPSILON) {
         throw calculationError(
@@ -240,14 +246,17 @@ function replayLedger(transactions, options = {}) {
           `可用持仓不足：${localTradeDay(transaction)} ${action === 'sell' ? '卖出' : '转出'} ${symbol} ${shares(quantity)} 份，当时可用 ${shares(position.quantity)} 份`
         );
       }
-      const averageCost = position.quantity > EPSILON
-        ? position.remainingCost / position.quantity
-        : 0;
-      removedCost = averageCost * quantity;
+      let averageCost = 0;
+      if (position.remainingCost === null) averageCost = null;
+      else if (position.quantity > EPSILON) averageCost = position.remainingCost / position.quantity;
+      removedCost = averageCost === null ? null : averageCost * quantity;
       position.quantity -= quantity;
-      position.remainingCost -= removedCost;
+      position.remainingCost = removedCost === null ? null : position.remainingCost - removedCost;
       // 划转只移动份额与成本，不产生买卖盈亏
-      if (action === 'sell') position.realizedPnl += (tradePrice - averageCost) * quantity - fee;
+      if (action === 'sell') {
+        position.realizedPnl = addKnown(position.realizedPnl,
+          averageCost === null ? null : (tradePrice - averageCost) * quantity - fee);
+      }
       if (Math.abs(position.quantity) < EPSILON) {
         position.quantity = 0;
         position.remainingCost = 0;
@@ -290,10 +299,10 @@ function stalePricesOf(positions) {
 
 /** 为一条持仓（数量 > 0）补上均价、市值与未实现盈亏；缺价时为 null。 */
 function valuePosition(position, latestPrices = {}) {
-  const avgCost = position.remainingCost / position.quantity;
+  const avgCost = position.remainingCost === null ? null : position.remainingCost / position.quantity;
   const latestPrice = latestPriceFor(latestPrices, position.symbol);
   const marketValue = latestPrice == null ? null : position.quantity * latestPrice;
-  const unrealizedPnl = marketValue == null ? null : marketValue - position.remainingCost;
+  const unrealizedPnl = marketValue == null || position.remainingCost === null ? null : marketValue - position.remainingCost;
   const pnlPct = unrealizedPnl == null || position.remainingCost <= EPSILON
     ? null
     : unrealizedPnl / position.remainingCost * 100;
