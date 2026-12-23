@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  adjacentDates, amountText, carriedQuotes, dayAmountText, gapImpactText, gapKindText, gapLink, priceStatusText, rateStatusText, rateText, readingText
+  adjacentDates, amountText, carriedQuotes, dayAmountText, gapImpactText, gapKindText, gapLink, priceStatusText, rateStatusText, rateText, readingText, gapKey, hasUnverifiedQuotes, splitGaps
 } from '../src/utils/familyCalendarDisplay.js';
 
 test('前后一日跨月跨年；读数为今天（未结束）时没有后一日', () => {
@@ -70,17 +70,34 @@ test('缺项映射到已有核对入口', () => {
   assert.deepEqual(link({ kind: 'ledger' }), { to: '/brokerage-accounts/a1', label: '到账户账本核对' });
 });
 
-test('沿用的报价单独列出（同一标的跨账户只列一次），与缺项区分', () => {
+test('确定的沿用单独列出（同一标的跨账户只列一次）；未能确认的沿用不混在其中', () => {
   const holding = (symbol, priceStatus, priceDate) => ({ symbol, priceStatus, priceDate });
   const rate = (currency, rateStatus, rateDate) => ({ currency, rateStatus, rateDate });
   const valuation = {
     accounts: [
       { holdings: [holding('XIU.TO', 'carried', '2026-10-09'), holding('VTI.US', 'current', '2026-10-12')], byCurrency: [rate('CAD', 'carried', '2026-10-09'), rate('CNY', 'current', null)] },
-      { holdings: [holding('XIU.TO', 'carried', '2026-10-09'), holding('AAPL.US', 'awaiting', '2026-10-09')], byCurrency: [rate('CAD', 'carried', '2026-10-09')] }
+      { holdings: [holding('XIU.TO', 'carried', '2026-10-09'), holding('AAPL.US', 'awaiting', '2026-10-09')], byCurrency: [rate('USD', 'unconfirmed', '2026-10-09')] }
     ]
   };
-  assert.deepEqual(carriedQuotes(valuation), {
-    carried: ['XIU.TO 价格 2026-10-09', 'CAD 汇率 2026-10-09'],
-    awaiting: ['AAPL.US 价格 2026-10-09']
-  });
+  assert.deepEqual(carriedQuotes(valuation), ['XIU.TO 价格 2026-10-09', 'CAD 汇率 2026-10-09']);
+});
+
+test('提示与缺项分开：照常计入的归提示，并指出是否含未能确认的报价', () => {
+  const gaps = [
+    { code: 'PRICE_MISSING', impact: 'unit' }, { code: 'PRICE_AWAITING', impact: 'none' },
+    { code: 'COST_UNKNOWN', impact: 'none' }, { code: 'LEDGER_UNVERIFIED', impact: 'account' }
+  ];
+  const { missing, notices } = splitGaps(gaps);
+  assert.deepEqual([missing.map(gap => gap.code), notices.map(gap => gap.code)],
+    [['PRICE_MISSING', 'LEDGER_UNVERIFIED'], ['PRICE_AWAITING', 'COST_UNKNOWN']]);
+  assert.equal(hasUnverifiedQuotes(gaps), true);
+  assert.equal(hasUnverifiedQuotes([{ code: 'COST_UNKNOWN', impact: 'none' }]), false);
+  assert.deepEqual(['PRICE_AWAITING', 'FX_RATE_UNCONFIRMED', 'SETTLEMENT_UNKNOWN', 'OPENING_SETTLEMENT_UNCONFIRMED', 'COST_UNKNOWN'].map(gapKindText),
+    ['新收盘价未到', '汇率沿用待核实', '结算待核对', '期初结算待核对', '成本待核对']);
+  assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'unconfirmed', rateDate: '2026-10-09' }), '沿用 2026-10-09 报价（是否停发待核实）');
+});
+
+test('缺项键区分账户、代码、标的与币种', () => {
+  assert.notEqual(gapKey({ accountId: 'a', code: 'X', currency: 'CAD' }), gapKey({ accountId: 'b', code: 'X', currency: 'CAD' }));
+  assert.equal(gapKey({ code: 'X', symbol: 'XIU.TO' }), ':X:XIU.TO:');
 });

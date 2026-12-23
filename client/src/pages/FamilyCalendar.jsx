@@ -45,9 +45,9 @@ export default function FamilyCalendar() {
         ) : isLoading || !reading ? <LoadingState /> : (
           <>
             <DayValuationCard reading={reading} />
-            {reading.gaps.length > 0 && (
+            {reading.ledgerGaps.length > 0 && (
               <Banner tone="warning" title="账本待核对">
-                {new Set(reading.gaps.map(gap => gap.accountId)).size} 个账户有待核对事项，展开账户查看。
+                {new Set(reading.ledgerGaps.map(gap => gap.accountId)).size} 个账户有待核对事项，展开账户查看。
               </Banner>
             )}
             {reading.accounts.every(account => !account.transactions.length) && (

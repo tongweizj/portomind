@@ -7,8 +7,8 @@
 //   unconfirmed  之后的工作日开休市状态无法确认（日历待核对且无记录），沿用并提示；超过上限按应到未到
 //   overdue      之后已有应到的收盘价但缺失
 //   missing      没有任何可用报价
-// 参考汇率：与交易日历同一取值（getRateAsOf，日期不晚于所选日）。没有发布日历可查，
-// 超过 FX_OVERDUE_WEEKDAYS 个工作日没有新报价即视为应到未到。
+// 参考汇率：与交易日历同一取值（getRateAsOf，日期不晚于所选日）。没有发布日历可查：只跨过周末的沿用是 carried，
+// 跨过工作日的沿用是 unconfirmed（照常计入并提示），超过 FX_OVERDUE_WEEKDAYS 个工作日没有新报价即视为应到未到。
 
 const Price = require('../../models/price');
 const { MARKETS } = require('../../config/markets');
@@ -16,6 +16,7 @@ const { PRICE_SYNC_GROUPS, priceSyncGroupOf } = require('../../config/priceSync'
 const { toStorageSymbol, marketFromSuffix } = require('../../utils/symbol');
 const { MARKET_TIMEZONE, dateBounds, marketDate, shiftDate, zonedInstant } = require('../../utils/marketTime');
 const marketCalendar = require('../marketCalendar.service');
+const { isWeekendDate } = require('../marketCalendarRules');
 const fxRate = require('../fxRate.service');
 
 // 开休市状态无法确认的工作日超过此数仍无新报价，不再沿用（最长的连续节假日不超过 5 个工作日）
@@ -24,12 +25,10 @@ const UNCONFIRMED_WEEKDAY_LIMIT = 5;
 const FX_OVERDUE_WEEKDAYS = 2;
 const CALENDAR_LOOKBACK_DAYS = 31;
 
-const isWeekend = date => [0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
-
 /** (from, to] 内的工作日数。 */
 function weekdaysBetween(from, to) {
   let count = 0;
-  for (let date = shiftDate(from, 1); date <= to && count <= 60; date = shiftDate(date, 1)) if (!isWeekend(date)) count += 1;
+  for (let date = shiftDate(from, 1); date <= to && count <= 60; date = shiftDate(date, 1)) if (!isWeekendDate(date)) count += 1;
   return count;
 }
 
@@ -79,8 +78,8 @@ function priceStatusOf({ quote, calendar, config, market, day, now }) {
   const open = later.filter(item => item.status === 'OPEN');
   const due = open.filter(item => dueInstant(item.date, market, day.timeZone) <= now);
   if (due.length) return { status: 'overdue', expectedDate: due.at(-1).date };
-  if (open.length) return { status: 'awaiting' };
-  const unknown = later.filter(item => !item.status && !isWeekend(item.date));
+  if (open.length) return { status: 'awaiting', pendingDate: open.at(-1).date };
+  const unknown = later.filter(item => !item.status && !isWeekendDate(item.date));
   if (unknown.length > UNCONFIRMED_WEEKDAY_LIMIT) return { status: 'overdue', expectedDate: unknown.at(-1).date };
   return unknown.length ? { status: 'unconfirmed', unconfirmedDate: unknown.at(-1).date } : { status: 'carried' };
 }
@@ -88,7 +87,7 @@ function priceStatusOf({ quote, calendar, config, market, day, now }) {
 /** 完全没有报价时应补哪一天：不晚于 last 的最后一个开市日；开休市未知的工作日按可能开市。 */
 function fillDateOf(calendar, last) {
   return calendar.findLast(item => item.date <= last
-    && (item.status === 'OPEN' || (!item.status && !isWeekend(item.date))))?.date ?? last;
+    && (item.status === 'OPEN' || (!item.status && !isWeekendDate(item.date))))?.date ?? last;
 }
 
 const closedOn = (quote, config, day) => marketDate(closeInstant(quote.date, config), day.timeZone);
@@ -99,7 +98,7 @@ const noPrice = status => ({ price: null, priceDate: null, priceSource: null, pr
  * 各持仓在所选日适用的收盘价。
  * @param {Array<{symbol, market}>} holdings
  * @returns {Promise<Map<string, object>>} symbol →
- *   { price, priceDate, priceSource, priceStatus, expectedDate?, lastQuote?, unconfirmedDate?, fillDate? }
+ *   { price, priceDate, priceSource, priceStatus, expectedDate?, lastQuote?, unconfirmedDate?, pendingDate?, fillDate? }
  */
 async function loadPriceQuotes(holdings, day, { now = new Date() } = {}) {
   const calendars = new Map();
@@ -146,7 +145,8 @@ async function loadRateQuotes(currencies, day) {
     }
     return [currency, {
       rate: quote.rateToCny, rateDate: quote.date, rateSource: quote.source, rateBasis: quote.dateBasis,
-      rateStatus: quote.date === day.date ? 'current' : 'carried'
+      // 没有发布日历：跨过工作日的沿用分不清停发还是漏取
+      rateStatus: quote.date === day.date ? 'current' : missed ? 'unconfirmed' : 'carried'
     }];
   }));
   return new Map(rates);
