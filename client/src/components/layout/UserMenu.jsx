@@ -1,5 +1,5 @@
 // src/components/layout/UserMenu.jsx
-// TASK-058 U2：顶栏头像下拉（FS §4.5 / §13.2 / D11·D12·D13 / v1.5）。
+// TASK-058 U2：账户下拉（FS §4.5 / §13.2 / D11·D12·D13 / v1.5）；#247 迁至侧栏底部并向上展开。
 // 账户与登出的唯一入口：
 //   身份行（用户名 + 角色同一行，角色弱化）+ 分隔线 + 账户设置 + 系统设置（仅 admin）
 //   + 提醒规则 + 退出登录（末位）。member 恰 3 个动作项 / admin 恰 4 个。
@@ -66,7 +66,7 @@ export default function UserMenu() {
   };
 
   return (
-    <div ref={rootRef} style={{ position: 'relative' }}>
+    <div ref={rootRef} style={{ position: 'relative', minWidth: 0 }}>
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
@@ -74,16 +74,20 @@ export default function UserMenu() {
         aria-expanded={open}
         aria-controls="user-menu-panel"
         title="账户菜单"
-        aria-label="账户菜单"
+        aria-label={`账户菜单：${user.username}，${USER_ROLE_LABELS[user.role] || user.role}`}
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 6,
-          padding: 0,
+          gap: 8,
+          width: '100%',
+          minWidth: 0,
+          padding: '6px 4px',
           border: 'none',
-          background: 'none',
+          borderRadius: radii.md,
+          background: open ? colors.hoverBg : 'none',
           cursor: 'pointer',
           fontFamily: fontStack.sans,
+          textAlign: 'left',
         }}
       >
         <span
@@ -91,6 +95,7 @@ export default function UserMenu() {
           style={{
             width: 32,
             height: 32,
+            flex: '0 0 32px',
             borderRadius: '50%',
             backgroundColor: colors.brandSurface,
             color: colors.brandHover,
@@ -104,7 +109,20 @@ export default function UserMenu() {
         >
           {initial}
         </span>
-        <ChevronDown size={14} color={colors.textMuted} aria-hidden="true" />
+        <span style={{ display: 'grid', minWidth: 0, flex: 1, lineHeight: 1.35 }}>
+          <strong style={{ fontSize: 13, color: colors.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {user.username}
+          </strong>
+          <small style={{ fontSize: 11, color: colors.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {USER_ROLE_LABELS[user.role] || user.role}
+          </small>
+        </span>
+        <ChevronDown
+          size={14}
+          color={colors.textMuted}
+          aria-hidden="true"
+          style={{ transform: 'rotate(180deg)', flex: '0 0 auto' }}
+        />
       </button>
 
       {open && (
@@ -114,9 +132,9 @@ export default function UserMenu() {
           aria-label="账户菜单"
           style={{
             position: 'absolute',
-            right: 0,
-            top: 'calc(100% + 14px)',
-            width: 200,
+            left: 0,
+            bottom: 'calc(100% + 10px)',
+            width: 210,
             backgroundColor: colors.bgCard,
             border: `1px solid ${colors.border}`,
             borderRadius: radii.lg,

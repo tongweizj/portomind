@@ -105,10 +105,9 @@ function comparePortfolios(a, b) {
 }
 
 /**
- * @param {{ portfolios: Array, isLoading: boolean, isError: boolean,
- *           onPortfolioFilter: (id: string) => void }} props
+ * @param {{ portfolios: Array, isLoading: boolean, isError: boolean }} props
  */
-export default function PortfolioHealthTable({ portfolios = [], isLoading, isError, onPortfolioFilter }) {
+export default function PortfolioHealthTable({ portfolios = [], isLoading, isError }) {
   const navigate = useNavigate();
   const sorted = useMemo(() => [...portfolios].sort(comparePortfolios), [portfolios]);
 
@@ -147,7 +146,7 @@ export default function PortfolioHealthTable({ portfolios = [], isLoading, isErr
                 tone="danger"
                 onClick={e => {
                   e.stopPropagation();
-                  onPortfolioFilter?.(portfolio._id);
+                  navigate(ROUTES.REMINDERS('pending', { portfolioId: portfolio._id }));
                 }}
               >
                 {PENDING_LABELS.unreadAlert(unread)}

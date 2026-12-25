@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 process.env.LOG_DIR = '/tmp/portomind-alert-api-test-logs';
 
 const app = require('../../app');
-const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
+const { ADMIN_USER, MEMBER_USER, installAdminSession, uninstallSessionStub, authHeaders, setSessionUser } = require('../helpers/auth');
 const AlertRule = require('@portomind/shared/models/alertRule');
 const AlertEvent = require('@portomind/shared/models/alertEvent');
 const Portfolio = require('@portomind/shared/models/portfolio');
@@ -231,6 +231,24 @@ test('POST /api/alerts/evaluate 返回跑批统计', async (t) => {
   const result = await request('/api/alerts/evaluate', { method: 'POST' });
   assert.equal(result.status, 200);
   assert.deepEqual(result.body.data, { evaluated: 3, created: 2, archived: 0, failed: 0 });
+});
+
+test('成员沿用现有提醒权限：可查看规则、未读数和触发评估', async (t) => {
+  setSessionUser(MEMBER_USER);
+  try {
+    t.mock.method(AlertRule, 'countDocuments', async () => 0);
+    t.mock.method(AlertRule, 'find', () => ({ sort: () => ({ skip: () => ({ limit: async () => [] }) }) }));
+    assert.equal((await request('/api/alerts/rules')).status, 200);
+
+    t.mock.method(Portfolio, 'find', () => ({ lean: async () => [] }));
+    t.mock.method(AlertEvent, 'countDocuments', async () => 0);
+    assert.equal((await request('/api/alerts/events/unread-count')).status, 200);
+
+    t.mock.method(alertEngine, 'evaluateAll', async () => ({ evaluated: 0, created: 0, archived: 0, failed: 0 }));
+    assert.equal((await request('/api/alerts/evaluate', { method: 'POST' })).status, 200);
+  } finally {
+    setSessionUser(ADMIN_USER);
+  }
 });
 
 test('POST /api/alerts/rules：非 signal 规则不带 direction 可以创建（direction 存为 null）', async (t) => {

@@ -59,6 +59,11 @@ export const ROUTES = Object.freeze({
   DASHBOARD: ROUTE_PATTERNS.DASHBOARD,
   ALERT_RULES: ROUTE_PATTERNS.ALERT_RULES,
   LOGS: ROUTE_PATTERNS.LOGS,
+  REMINDERS: (view = 'pending', { portfolioId } = {}) => {
+    const query = new URLSearchParams({ tab: 'alerts', view });
+    if (portfolioId) query.set('portfolioId', portfolioId);
+    return `${ROUTE_PATTERNS.LOGS}?${query}`;
+  },
   PRICES: ROUTE_PATTERNS.PRICES,
   LOGIN: ROUTE_PATTERNS.LOGIN,
   ACCOUNT: ROUTE_PATTERNS.ACCOUNT,
