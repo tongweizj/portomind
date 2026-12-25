@@ -18,22 +18,23 @@ client/src/
 ├── constants/
 │   ├── routes.js           # ROUTE_PATTERNS（path 模式）+ ROUTES（生成函数）
 │   ├── enums.js            # 枚举 ↔ 中文标签（口径单一来源）
-│   ├── logTabs.js          # 运维中心 tab 与资产数据子视图（`?tab=` / `?view=`）唯一定义
+│   ├── logTabs.js          # 运维中心 tab、资产数据 / 提醒子视图（`?tab=` / `?view=`）与提醒 URL 参数 helper 唯一定义
 │   ├── opsCenter.js        # 运维中心查询默认值、批量上限、采集记录类型文案
 │   └── design-tokens.js    # 颜色 / 圆角 / 字体 / 布局尺寸
 ├── hooks/                  # TanStack Query 封装（useAlerts / useFamily / usePortfolio / usePortfolios / useUsers / 运维中心 hooks，见 §3.2；会话在 components/auth/AuthProvider 的 ['session']）
 ├── services/               # axios 实例 + 各领域 service（auth / user / alert / asset / …）
 ├── components/             # 跨页面复用组件
-│   ├── layout/             # AppLayout / Sidebar / UserMenu（顶栏头像下拉，账户与登出唯一入口）
+│   ├── layout/             # AppLayout / Sidebar（含底部用户区）/ UserMenu（账户与登出唯一入口）/ NotificationBell（未读铃铛）
 │   ├── auth/               # AuthProvider / authContext / RequireAuth / ForcedChangeScreen / ForbiddenUsersScreen
 │   ├── users/              # 用户管理弹窗（CreateUserModal / ResetPasswordModal）
 │   ├── portfolio/          # 组合详情 Tab 子组件（KpiCards / PositionOverview / Rebalance / …）
 │   ├── CronStatus/         # 运维中心「任务运行看板」（CronBoard + 五张任务卡）
 │   ├── OpsCenter/          # 运维中心「资产数据」tab（资产总表 / 采集记录 / 补采控件），见 §5.5
 │   ├── RawLog/             # 运维中心「服务器日志 / 任务日志」tab（RawLogView）
+│   ├── Reminders/          # 运维中心「提醒」tab 的待处理提醒（PendingAlerts / AlertEventCard）与家庭资产提醒（HouseholdAlerts）
 │   ├── ButtonGroup/ DataState/ PortfolioCard/ TransactionTable/
-│   └── Household/          # 家庭区块 6 个（纯 props 组件）与资产日历账户行 DayAccount
-├── pages/                  # 页面（按域分目录）
+│   └── Household/          # 家庭总览区块、资产日历账户行 / 估值依据与年度比较，见 §5.4
+├── pages/                  # 页面（按域分目录；pages/Reminders 是运维中心「提醒」tab 的子视图编排）
 └── utils/
     └── priceDisplay.js     # 价格展示口径（formatCny / formatMoney / 距今文案）
 ```
@@ -62,12 +63,12 @@ client/src/
 | 路径 | 页面 | 说明 |
 |---|---|---|
 | `/login` | `Login` | **不套 `AppLayout`**（无侧栏/顶栏）；未登录守卫的落点；已登录访问 → redirect `/`；成功落 `safeNext(next)` 或 `/`（`D10`），`mustChangePassword` → `/account` |
-| `/account` | `Account` | 账户页（身份只读 + 改用户名 + 改密码；强制改密态隐藏改用户名卡）；入口唯一来源＝顶栏头像下拉「账户设置」 |
+| `/account` | `Account` | 账户页（身份只读 + 改用户名 + 改密码；强制改密态隐藏改用户名卡）；入口唯一来源＝侧栏底部用户区 `UserMenu`「账户设置」 |
 | `/account/users` | `AccountUsers` | **独立页面**「系统设置」（`D13`，不是 `/account` 的页内 Tab）；仅 admin 渲染入口，member 直访显示 403 屏 |
-| `/` | `Dashboard` | Dashboard：组合健康表 + 提醒中心（事件流 / 筛选 / 立即评估 / 规则入口） |
+| `/` | `Dashboard` | Dashboard：待处理提醒入口卡片（事件列表 / 筛选 / 已读已集中在运维中心「提醒」tab，#247）+ 组合健康表 |
 | `/family` | `FamilyOverview` | **家庭总览**（「家庭投资」默认页，TASK-122）：总资产 / 缺项说明 / 币种分桶 / 组合占比 / 最近交易 / 最近再平衡 / 汇率面板〔默认收起〕 |
-| `/family/calendar?date=` | `FamilyCalendar` | **家庭资产日历**（#233）：按家庭日期核对当日流水、逐户持仓与原币现金，查看当日人民币估值（`components/Household/DayValuationCard`）与逐户「估值依据」（#234，`components/Household/DayValuationBasis` 复用 `ValuationBasisDialog`）；无 `date` 时默认打开最近一个已结束的家庭日（`date=latest-finished`，读数返回后把真实日期写回地址栏，#242）；入口在家庭总览与侧栏「资产日历」；缺项与「照常计入的待核实提示」（沿用报价未能确认、结算 / 成本待核对）分开列出，逐条给出类型、影响与核对入口（#235：价格历史 `?date=`、家庭总览汇率面板 `?fxCurrency=&fxDate=`、交易日历 `?year=&month=`、账户账本），补齐后浏览器返回即按原日期重算 |
-| `/alerts/rules` | `Alerts/AlertRules` | 提醒规则管理 |
+| `/family/calendar?date=&view=&year=` | `FamilyCalendar` | **家庭资产日历**（#233 / #244）：两个页签「按日查看 / 年度比较」（`view=day\|year`）。按日查看按家庭日期核对当日流水、逐户持仓与原币现金，查看当日人民币估值（`components/Household/DayValuationCard`）与逐户「估值依据」（#234，`components/Household/DayValuationBasis` 复用 `ValuationBasisDialog`）；无 `date` 时默认打开最近一个已结束的家庭日（`date=latest-finished`，读数返回后把真实日期写回地址栏，#242）；入口在家庭总览与侧栏「资产日历」；缺项与「照常计入的待核实提示」（沿用报价未能确认、结算 / 成本待核对）分开列出，逐条给出类型、影响与核对入口（#235：价格历史 `?date=`、家庭总览汇率面板 `?fxCurrency=&fxDate=`、交易日历 `?year=&month=`、账户账本），补齐后浏览器返回即按原日期重算。年度比较（#245，`view=year&year=YYYY`）：期初 / 期末分别取上一年与所选年最后一个估值数据齐全的日终日期（本年至今截止最近已结束家庭日），只比较两端共同覆盖账户并逐户给出人民币金额与差额；年内新增 / 移出账户单列金额、不进差额；当前年份取家庭日读数的 `today`，读数未加载前保持加载态、不按本机时钟发请求；点实际比较日期可下钻回按日查看对应日期 |
+| `/alerts/rules` | — | **旧书签兼容重定向** → `/logs?tab=alerts&view=rules`（`ROUTES.ALERT_RULES` 保留） |
 | `/portfolios` | `Portfolio/List` | 组合卡片列表（新建、显示已归档） |
 | `/portfolios/new` | `Portfolio/PortfolioForm` | 新增组合（含目标配置，内联实现） |
 | `/portfolios/edit/:id` | `Portfolio/PortfolioForm` | 编辑组合 |
@@ -86,13 +87,13 @@ client/src/
 | `/assets/edit/:id` | — | 旧路由兼容 redirect，由 `LegacyAssetEditRedirect` 内联组件保留 `id` |
 | `/prices` | `Prices/Today` | 今日 / 指定日价格 |
 | `/prices/:symbol/history` | `Prices/History` | 价格历史 |
-| `/logs` | `LogViewer` | **运维中心**：tab 编排（`?tab=board\|assets\|server\|task`，非法值回落 `board`）；资产数据 tab 内子视图 `?view=table\|records`（非法值回落 `table`）。不新增 `/logs/*` 子路由 |
+| `/logs` | `LogViewer` | **运维中心**：tab 编排（`?tab=board\|assets\|server\|task\|alerts`，非法值回落 `board`；顺序：任务运行看板 / 资产数据 / 服务器日志 / 任务日志 / 提醒）；资产数据 tab 内子视图 `?view=table\|records`（非法值回落 `table`）；提醒 tab 内子视图 `?view=pending\|rules\|assets`（默认 `pending`，非法值回落）。不新增 `/logs/*` 子路由 |
 | `/instruments/incomplete` | — | **已退休页面的兼容 redirect** → `/logs?tab=assets`（TASK-073；路径保留在 `ROUTE_PATTERNS.ASSET_INTEGRITY`） |
 | `*` | — | 通配 redirect → `/portfolios` |
 
 家庭级汇总只在 `/family` 展示（`GET /api/family/summary` 的唯一页面消费者），Dashboard 与组合列表不重复。`/family` 也是 TASK-050 前「家庭视图」的旧书签地址。
 
-> **账号与访问控制（TASK-058 U2/U3，2026-10-27 已实施）**：`/login`（不套 `AppLayout`）、`/account`、`/account/users`（独立页，仅 admin）；`AuthProvider`（`queryKey: ['session']`）提供会话；`RequireAuth` 做未登录守卫（→ `/login?next=<原路径>`，`next` 经 `utils/safeNext.js` 净化）；`AppLayout` 在 `mustChangePassword=true` 时把 `/account` 以外的页面替换为「需要修改密码后才能继续」屏；axios 401 拦截 → 清业务缓存 → 跳登录（排除 `/auth/login`、`/auth/session`、`/auth/logout`，否则密码错误会被误判为会话失效）。侧栏无账户入口；账户设置 / 系统设置（仅 admin）/ 提醒规则 / 退出登录都在顶栏头像下拉。契约见 [API_CONTRACT](./API_CONTRACT.md)「认证与错误码」与 FS-authentication。
+> **账号与访问控制（TASK-058 U2/U3，2026-10-27 已实施）**：`/login`（不套 `AppLayout`）、`/account`、`/account/users`（独立页，仅 admin）；`AuthProvider`（`queryKey: ['session']`）提供会话；`RequireAuth` 做未登录守卫（→ `/login?next=<原路径>`，`next` 经 `utils/safeNext.js` 净化）；`AppLayout` 在 `mustChangePassword=true` 时把 `/account` 以外的页面替换为「需要修改密码后才能继续」屏；axios 401 拦截 → 清业务缓存 → 跳登录（排除 `/auth/login`、`/auth/session`、`/auth/logout`，否则密码错误会被误判为会话失效）。侧栏主导航不含账户入口；侧栏底部用户区放置 UserMenu（账户设置 / 系统设置（仅 admin）/ 提醒规则 / 退出登录的唯一入口）与 NotificationBell（未读铃铛，默认进入待处理提醒），顶栏只保留面包屑与搜索。契约见 [API_CONTRACT](./API_CONTRACT.md)「认证与错误码」与 FS-authentication。
 
 ### 2.3 组合详情 Tab
 
@@ -135,7 +136,8 @@ defaultOptions: { queries: { retry: 1, staleTime: 1000 * 60 } }
 | `usePortfolioOverview(id)` / `usePortfolioMembers(id)` | `['portfolio-overview', id]` / 由 `['source-accounts']` 筛出 | 0 / 60s | 成员与汇总概览（TASK-120）；流水或归属变化后统一调用 `invalidateLedgerReadings` |
 | `usePortfolios({includeArchived})` | `['portfolios-summary', {includeArchived}]` | 60s | 默认 `includeArchived: false` |
 | `useFamilySummary()` | `['family-summary']` | 0 | 总额随流水、归属、账户名与行情变化，进入页面即重读 |
-| `useFamilyDay(date)` | `['family-day', date]` | 0 | 按日期分键且不沿用上一日期数据；页面只呈现 `data.date` 与所选日期一致的响应（#233） |
+| `useFamilyDay(date)` | `['family-day', date]` | 0 | 按日期分键且不沿用上一日期数据；页面只呈现 `data.date` 与所选日期一致的响应（#233）；响应带家庭时区 `today` 供年度页取当前年 |
+| `useAnnualComparison(year)` | `['family-annual-comparison', year]` | 0 | 按年份查年度比较（#245）；`year` 非整数（如家庭日读数未加载）时不发请求 |
 | `useFxRates()` | `['fx-rates']` | 60s | — |
 | `useAlertRules(params)` | `['alert-rules', params]` | 60s | 参数对象进 key |
 | `useAlertEvents(params)` | `['alert-events', query]` | **30s** | `enabled` 被单独摘出，不进 key |
@@ -164,7 +166,7 @@ mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `
 
 ### 3.3 未走 Query 的页面（现状，非缺陷）
 
-只有 Dashboard、组合列表、组合详情头部、提醒规则、交易写操作页走了 Query。**资产 / 价格 / 持仓 / 再平衡页面，以及运维中心的服务器日志 / 任务日志 tab（`RawLogView`）仍是「service 直调 + 组件内 `useState`/`useEffect`」**；运维中心的看板与资产数据 tab 已走 Query。
+只有 Dashboard、组合列表、组合详情头部、提醒规则、家庭总览、资产日历、交易写操作页走了 Query。**资产 / 价格 / 持仓 / 再平衡页面，以及运维中心的服务器日志 / 任务日志 tab（`RawLogView`）仍是「service 直调 + 组件内 `useState`/`useEffect`」**；运维中心的看板、资产数据与提醒 tab 已走 Query。
 
 这不是遗漏，是分阶段迁移的中间状态：
 - **新页面必须直接用 Query hooks**，不要再新增 `useEffect` 取数；
@@ -209,9 +211,10 @@ mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `
 
 | 组件 | 职责 |
 |---|---|
-| `layout/AppLayout` | 主框架：Sidebar(232px) + 顶栏(64px，含未读铃铛 + 用户下拉) + 强制改密闸门 + `<Outlet/>` |
-| `layout/UserMenu` | 顶栏头像下拉：身份行（用户名 + 角色同一行、角色弱化）+ 账户设置 + 系统设置（仅 admin）+ 提醒规则 + 退出登录（末位）；点击外部 / `Esc` 关闭；`aria-haspopup/expanded/controls` 齐全；强制改密态除「系统设置」disabled 外均可用（`D11`/`D12`/`D13`） |
-| `layout/Sidebar` | **4 项**顶层导航：Dashboard / 家庭投资〔默认 `/family`；二级：家庭总览 / 资产日历 / 组合列表 / 券商账户 / 全部交易〕/ 今日行情 / 运维中心（`/logs`）。激活态紫底紫字，`active` 用**显式判定函数**而非前缀匹配；展开态不持久化；底部只有版本号。**无任何账户入口、无「退出登录」**（`D12`：账户与登出唯一入口在顶栏下拉） |
+| `layout/AppLayout` | 主框架：Sidebar(232px) + 顶栏(64px，面包屑 + 搜索；铃铛与用户菜单在侧栏底部用户区，#247) + 强制改密闸门 + `<Outlet/>` |
+| `layout/UserMenu` | 侧栏底部用户区的账户菜单（向上展开）：身份行（用户名 + 角色同一行、角色弱化）+ 账户设置 + 系统设置（仅 admin）+ 提醒规则 + 退出登录（末位）；点击外部 / `Esc` 关闭；`aria-haspopup/expanded/controls` 齐全；强制改密态除「系统设置」disabled 外均可用（`D11`/`D12`/`D13`） |
+| `layout/NotificationBell` | 侧栏底部用户区的未读铃铛：全局轮询未读数，点击进入待处理提醒（`ROUTES.REMINDERS()`）；强制改密态禁用轮询（#247） |
+| `layout/Sidebar` | **4 项**顶层导航：Dashboard / 家庭投资〔默认 `/family`；二级：家庭总览 / 资产日历 / 组合列表 / 券商账户 / 全部交易〕/ 行情数据〔今日行情 / 交易日历〕/ 运维中心〔`/logs`；二级：提醒〕。激活态用**显式判定函数**而非前缀匹配；展开态不持久化；底部用户区 = UserMenu + NotificationBell + 版本号。**主侧栏导航不放账户入口**（`D12`：账户与登出唯一入口在 UserMenu） |
 
 ### 5.2 通用
 
@@ -228,19 +231,25 @@ mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `
 
 它们是**组合详情的 Tab 子组件而非路由页面**，因此不再放在 `pages/`；`pages/Portfolio/` 只保留三个真实路由页面：`List.jsx` / `Detail.jsx` / `PortfolioForm.jsx`。判断标准：**与 `router.jsx` 一一对应、直接由 `<Route>` 渲染的才进 `pages/`**。
 
-### 5.4 `components/Household/`（家庭总览的 7 个区块，只挂载于 `/family`）
+### 5.4 `components/Household/`（家庭总览与资产日历组件）
 
 | 组件 | 职责 |
 |---|---|
 | `TotalAssetsCard` | 家庭总资产与各币种小计 |
+| `AccountSummary` | 组合与券商账户概要（逐户资产，每户只计一次） |
 | `MissingValues` | 未计入总额的（账户, 币种）及原因：缺价、账本不成立、缺汇率 |
 | `CurrencyBuckets` | 币种分桶；缺汇率或无法估值显示「—」并就地说明 |
 | `ContributionBar` | 组合贡献占比条，含未分配账户与归档组合的成员 |
 | `RecentTransactions` | 最近交易，账户名进入所属券商账户 |
 | `RecentRebalance` | 最近再平衡 |
+| `NegativeCash` | 现金为负的（账户, 币种）提示，金额照常计入 |
 | `FxPanel` | 汇率面板（**默认收起**，含手动改汇率与同步；缺汇率的币种显示「—」） |
+| `DayAccount` | 资产日历逐户读数：当日流水、日终持仓、原币现金与账本缺项 |
+| `DayValuationCard` | 资产日历当日人民币估值总额、组合小计与缺项 / 提示 |
+| `DayValuationBasis` | 逐户估值依据（份额、采用单价、现金与汇率），复用 `ValuationBasisDialog` |
+| `AnnualComparison` | 资产日历「年度比较」页签：选择年份、期初 / 期末 / 差额、共同账户表与新增 / 移出账户，点实际日期下钻回按日查看（#245） |
 
-**除 `FxPanel` 自取汇率外全部是纯 props 组件**：数据由 `FamilyOverview.jsx` 一次取到后下传，不要把取数逻辑改回各自组件内——那会产生多次重复请求与不一致的 loading 态。
+**家庭总览区块除 `FxPanel` 自取汇率外全部是纯 props 组件**：数据由 `FamilyOverview.jsx` 一次取到后下传，不要把取数逻辑改回各自组件内——那会产生多次重复请求与不一致的 loading 态；资产日历组件的数据来自 `useFamilyDay` / `useAnnualComparison` 的服务端响应。
 
 `RECENT_LIMIT` 由后端 fixed 为 10（交易与再平衡都是），前端要 5 条请自己 `slice(0, 5)`。
 
@@ -248,7 +257,12 @@ mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `
 
 | 组件 | 职责 |
 |---|---|
-| `pages/LogViewer` | 只做 tab 编排：四个 tab 顺序由 `constants/logTabs.js` 的 `LOG_TABS` 决定（任务运行看板 / 资产数据 / 服务器日志 / 任务日志）；只挂载当前 tab；离开资产数据 tab 时清除 `?view=` |
+| `pages/LogViewer` | 只做 tab 编排：五个 tab 顺序由 `constants/logTabs.js` 的 `LOG_TABS` 决定（任务运行看板 / 资产数据 / 服务器日志 / 任务日志 / 提醒）；只挂载当前 tab；切换顶级 tab 时清除 `?view=` |
+| `pages/Reminders` | 提醒 tab 的子视图编排：待处理提醒 / 提醒规则 / 家庭资产提醒（`?view=pending\|rules\|assets`，默认 `pending`） |
+| `components/Reminders/PendingAlerts` | 待处理提醒：未读 / 全部事件、组合筛选、已读 / 忽略与对象跳转（#247） |
+| `components/Reminders/AlertEventCard` | 提醒事件卡片 |
+| `components/Reminders/HouseholdAlerts` | 家庭资产提醒：当前家庭汇总的估值缺项、过期行情与负现金，链接到已有核对入口 |
+| `pages/Alerts/AlertRules` | 提醒规则管理（在提醒 tab 的 rules 子视图挂载；`/alerts/rules` 仅兼容重定向） |
 | `CronStatus/CronBoard` | 任务运行看板：总览条 + 五张任务卡；只读，「刷新」只重新读取 `GET /api/cron/status` |
 | `OpsCenter/AssetDataTabs` | 资产数据 tab 的子视图编排（资产总表 / 采集记录），只挂载当前子视图 |
 | `OpsCenter/AssetDataPanel` | 资产总表：服务端筛选/搜索/排序/分页；admin 可见今日同步、完整性刷新、批量选择与行内补采、资产编辑链接，member 只读 |
@@ -320,7 +334,7 @@ admin / member 的差异只在 UI 可见性（`useAuth().isAdmin`）；权限口
 2. **注册路由**：`constants/routes.js` 加 `ROUTE_PATTERNS`，若有跳转需求再加 `ROUTES`；`router.jsx` 里挂到 `<Route element={<AppLayout/>}>` 内部（**否则没有 Sidebar**）。
 3. **数据层**：优先在 `hooks/` 新增 Query hook（`queryKey` 用数组，参数对象进 key），**不要**在组件内写 `useEffect` 取数。若只是单页一次性读取，也至少用 `useQuery` 包一层以获得缓存与 `isLoading` 语义。
 4. **service**：若接口尚不存在，先在 `services/<域>.service.js` 加函数，URL 与参数与 [API_CONTRACT.md](./API_CONTRACT.md) 对齐。
-5. **导航**：只有「用户每天要看」的入口才进 Sidebar（当前 4 项，新增需先撤一项）。运维与排障能力统一挂在「运维中心」（`/logs`）内部，用 tab / query param 承载，不新增 URL 直达页或 `/logs/*` 子路由；账户类入口一律放顶栏头像下拉，**不进侧栏**。
+5. **导航**：只有「用户每天要看」的入口才进 Sidebar（当前 4 项，新增需先撤一项）。运维与排障能力统一挂在「运维中心」（`/logs`）内部，用 tab / query param 承载，不新增 URL 直达页或 `/logs/*` 子路由；账户类入口（账户设置 / 系统设置 / 提醒规则 / 退出登录）统一放在侧栏底部用户区 `UserMenu`，通知在紧邻的 `NotificationBell`，不占侧栏主导航项、不进顶栏。
 6. **样式**：优先 token（内联）或已映射的语义 class；不要引入新的色值字面量。
 7. **空态与错误态**：用 `DataState` 的 `EmptyState` / `ErrorState`，不要各写一套。
 
@@ -330,7 +344,7 @@ admin / member 的差异只在 UI 可见性（`useAuth().isAdmin`）；权限口
 
 ### 8.1 认证：U1 后端 + U2/U3 前端均已于 2026-10-27 实施
 
-**后端**（TASK-058 U1）：`User`/`Session` + 全站 `401` 闸门 + `admin`/`member` 角色 + `/api/auth/*` + `/api/users/*`；**前端**（U2/U3）：`AuthProvider`（`['session']`）、`RequireAuth`、`/login`、`/account`、`/account/users`、axios 401 拦截、强制改密闸门、顶栏头像下拉，侧栏假「退出登录」已删除。发布约束不变：**U1 与 U2 必须同批上线**（U1 单独上线 = 全站 401，此时唯一回滚手段是移除 `app.js` 的 `app.use('/api', requireAuth)` 一行）。安全语义：强制改密态下 `/api/auth/change-password` **仍要求 `currentPassword`**（服务端硬校验，前端表单已含该字段；首登者可填管理员给的初始密码）。
+**后端**（TASK-058 U1）：`User`/`Session` + 全站 `401` 闸门 + `admin`/`member` 角色 + `/api/auth/*` + `/api/users/*`；**前端**（U2/U3）：`AuthProvider`（`['session']`）、`RequireAuth`、`/login`、`/account`、`/account/users`、axios 401 拦截、强制改密闸门、侧栏底部用户区 `UserMenu`，侧栏假「退出登录」已删除。发布约束不变：**U1 与 U2 必须同批上线**（U1 单独上线 = 全站 401，此时唯一回滚手段是移除 `app.js` 的 `app.use('/api', requireAuth)` 一行）。安全语义：强制改密态下 `/api/auth/change-password` **仍要求 `currentPassword`**（服务端硬校验，前端表单已含该字段；首登者可填管理员给的初始密码）。
 
 ### 8.2 再平衡子 Tab 不读 URL
 

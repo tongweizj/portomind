@@ -14,7 +14,7 @@ export default function NotificationBell() {
   return (
     <button
       type="button"
-      onClick={() => navigate(ROUTES.REMINDERS('pending'))}
+      onClick={() => navigate(ROUTES.REMINDERS())}
       title="待处理提醒"
       aria-label={count > 0 ? `待处理提醒，${count} 条未读` : '待处理提醒'}
       className="relative flex shrink-0 items-center justify-center transition-colors"

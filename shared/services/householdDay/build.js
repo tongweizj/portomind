@@ -50,4 +50,4 @@ async function buildHouseholdDay(day, { portfolios, ledgers, now = new Date(), c
   };
 }
 
-module.exports = { loadHouseholdWorld, accountReadings, buildHouseholdDay };
+module.exports = { loadHouseholdWorld, buildHouseholdDay };

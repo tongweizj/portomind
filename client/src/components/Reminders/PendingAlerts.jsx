@@ -5,7 +5,7 @@ import { EmptyState, ErrorState, LoadingState } from '../DataState';
 import { Segmented, Select } from '../ui';
 import { usePortfolios } from '../../hooks/usePortfolios';
 import { useAlertEvents, useMarkAlertEventRead } from '../../hooks/useAlerts';
-import { LOG_TAB_ALERTS, LOG_TAB_PARAM, REMINDER_VIEW_PARAM } from '../../constants/logTabs';
+import { DEFAULT_REMINDER_VIEW, reminderViewParams } from '../../constants/logTabs';
 import AlertEventCard from './AlertEventCard';
 
 export default function PendingAlerts() {
@@ -22,12 +22,7 @@ export default function PendingAlerts() {
   const eventList = useMemo(() => (Array.isArray(events) ? events : []), [events]);
 
   const selectPortfolio = (value) => {
-    const next = new URLSearchParams(searchParams);
-    next.set(LOG_TAB_PARAM, LOG_TAB_ALERTS);
-    next.set(REMINDER_VIEW_PARAM, 'pending');
-    if (value) next.set('portfolioId', value);
-    else next.delete('portfolioId');
-    setSearchParams(next, { replace: true });
+    setSearchParams(reminderViewParams(searchParams, DEFAULT_REMINDER_VIEW, { portfolioId: value }), { replace: true });
   };
 
   return (

@@ -13,6 +13,7 @@ import {
   LayoutGrid, Layers, LineChart, FileText, ChevronRight
 } from 'lucide-react';
 import { ROUTE_PATTERNS, ROUTES } from '../../constants/routes';
+import { LOG_TAB_ALERTS, LOG_TAB_PARAM } from '../../constants/logTabs';
 import { colors, layout, fontStack, radii } from '../../constants/design-tokens';
 import { BrandLogo } from '../BrandLogo';
 import NotificationBell from './NotificationBell';
@@ -67,7 +68,7 @@ const navItems = [
       {
         to: ROUTES.REMINDERS(),
         label: '提醒',
-        active: (p, search) => p === ROUTES.LOGS && new URLSearchParams(search).get('tab') === 'alerts',
+        active: (p, search) => p === ROUTES.LOGS && new URLSearchParams(search).get(LOG_TAB_PARAM) === LOG_TAB_ALERTS,
       },
     ],
   },

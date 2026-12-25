@@ -18,8 +18,9 @@ import { LATEST_FINISHED } from '../hooks/useFamily';
 import { groupTitle } from '../utils/householdDisplay';
 import {
   ANNUAL_VIEWS,
-  normalizeAnnualYear,
+  familyCurrentYear,
   normalizeCalendarView,
+  resolveAnnualYear,
 } from '../utils/annualComparisonDisplay';
 
 export default function FamilyCalendar() {
@@ -29,8 +30,10 @@ export default function FamilyCalendar() {
   const date = params.get('date') || '';
   const { data, isLoading, isError, error, refetch } = useFamilyDay(date || LATEST_FINISHED);
   const reading = data && (!date || data.date === date) ? data : null;
-  const currentYear = Number((reading?.date || String(new Date().getFullYear())).slice(0, 4));
-  const year = normalizeAnnualYear(params.get('year'), currentYear);
+  // 当前年份取家庭“今天”，不能取所选日期：从 2025 年下钻后切回年度页签仍应默认今年。
+  // 家庭日读数未加载前不猜本机年份：年度页保持加载态，不请求可能越界的未来年份。
+  const currentYear = familyCurrentYear(reading);
+  const year = resolveAnnualYear(params.get('year'), reading);
   useEffect(() => {
     if (view !== 'day' || date || !reading) return;
     // 写回真实日期后查询键换成该日期：先把已取到的读数放进去，免得重新加载闪一下
@@ -49,7 +52,7 @@ export default function FamilyCalendar() {
   const values = new Map(reading?.valuation.accounts.map(value => [value.accountId, value]));
   const openDate = value => setParams({ view: 'day', date: value });
   const selectView = key => {
-    if (key === 'year') setParams({ view: 'year', year: String(year) });
+    if (key === 'year') setParams(year === null ? { view: 'year' } : { view: 'year', year: String(year) });
     else setParams(date ? { view: 'day', date } : { view: 'day' });
   };
 
@@ -63,12 +66,18 @@ export default function FamilyCalendar() {
       />
 
       {view === 'year' ? (
-        <AnnualComparison
-          year={year}
-          currentYear={currentYear}
-          onYearChange={next => setParams({ view: 'year', year: String(next) })}
-          onOpenDate={openDate}
-        />
+        isError ? (
+          <ErrorState>
+            加载失败：{getApiErrorMessage(error, '查询失败')} <Button variant="link" onClick={() => refetch()}>重试</Button>
+          </ErrorState>
+        ) : year === null ? <LoadingState /> : (
+          <AnnualComparison
+            year={year}
+            currentYear={currentYear}
+            onYearChange={next => setParams({ view: 'year', year: String(next) })}
+            onOpenDate={openDate}
+          />
+        )
       ) : (
         <>
           <Card>

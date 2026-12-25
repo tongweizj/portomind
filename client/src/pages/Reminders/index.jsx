@@ -4,11 +4,13 @@ import HouseholdAlerts from '../../components/Reminders/HouseholdAlerts';
 import PendingAlerts from '../../components/Reminders/PendingAlerts';
 import { Segmented } from '../../components/ui';
 import {
-  LOG_TAB_ALERTS,
-  LOG_TAB_PARAM,
+  REMINDER_VIEW_ASSETS,
   REMINDER_VIEW_PARAM,
+  REMINDER_VIEW_PENDING,
+  REMINDER_VIEW_RULES,
   REMINDER_VIEWS,
   normalizeReminderView,
+  reminderViewParams,
 } from '../../constants/logTabs';
 
 export default function Reminders() {
@@ -18,11 +20,7 @@ export default function Reminders() {
 
   const selectView = (key) => {
     if (key === activeView) return;
-    const next = new URLSearchParams(searchParams);
-    next.set(LOG_TAB_PARAM, LOG_TAB_ALERTS);
-    next.set(REMINDER_VIEW_PARAM, key);
-    if (key !== 'pending') next.delete('portfolioId');
-    setSearchParams(next);
+    setSearchParams(reminderViewParams(searchParams, key));
   };
 
   return (
@@ -39,9 +37,9 @@ export default function Reminders() {
       />
       <section role="tabpanel" aria-label={active.label} className="space-y-4">
         <h2 className="text-lg font-semibold text-gray-800">{active.label}</h2>
-        {activeView === 'pending' && <PendingAlerts />}
-        {activeView === 'rules' && <AlertRules />}
-        {activeView === 'assets' && <HouseholdAlerts />}
+        {activeView === REMINDER_VIEW_PENDING && <PendingAlerts />}
+        {activeView === REMINDER_VIEW_RULES && <AlertRules />}
+        {activeView === REMINDER_VIEW_ASSETS && <HouseholdAlerts />}
       </section>
     </div>
   );
