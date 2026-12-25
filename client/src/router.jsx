@@ -26,7 +26,6 @@ import FamilyCalendar from './pages/FamilyCalendar';
 import FamilyOverview from './pages/FamilyOverview';
 import Login from './pages/Login';
 import LogViewer from './pages/LogViewer';
-import AlertRules from './pages/Alerts/AlertRules';
 import Detail from './pages/Portfolio/Detail';
 import List from './pages/Portfolio/List';
 import PortfolioForm from './pages/Portfolio/PortfolioForm';
@@ -60,7 +59,7 @@ export default function AppRouter() {
               <Route path={ROUTE_PATTERNS.FAMILY_CALENDAR} element={<FamilyCalendar />} />
 
               {/* ── 顶栏入口（铃铛与头像下拉），不占侧栏导航位 ── */}
-              <Route path={ROUTE_PATTERNS.ALERT_RULES} element={<AlertRules />} />
+              <Route path={ROUTE_PATTERNS.ALERT_RULES} element={<Navigate to={ROUTES.REMINDERS('rules')} replace />} />
               <Route path={ROUTE_PATTERNS.ACCOUNT} element={<Account />} />
               <Route path={ROUTE_PATTERNS.ACCOUNT_USERS} element={<AccountUsers />} />
 

@@ -17,6 +17,16 @@ test('带与不带 Tab 的详情地址都落在同一条路由', () => {
   assert.equal(match('/portfolios/view/p1/transactions').route.path, ROUTE_PATTERNS.PORTFOLIO_TAB);
 });
 
+test('旧提醒规则入口保留，新提醒地址支持组合深链', () => {
+  assert.equal(ROUTES.ALERT_RULES, '/alerts/rules');
+  assert.equal(match(ROUTES.ALERT_RULES).route.path, ROUTE_PATTERNS.ALERT_RULES);
+  assert.equal(
+    ROUTES.REMINDERS('pending', { portfolioId: 'portfolio 1' }),
+    '/logs?tab=alerts&view=pending&portfolioId=portfolio+1'
+  );
+  assert.equal(ROUTES.REMINDERS('rules'), '/logs?tab=alerts&view=rules');
+});
+
 test('每个路径生成器的结果都能命中已声明的路由模板', () => {
   for (const [name, value] of Object.entries(ROUTES)) {
     const url = typeof value === 'function' ? value('x1', 'x2') : value;
