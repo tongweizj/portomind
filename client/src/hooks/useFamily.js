@@ -1,6 +1,7 @@
 // src/hooks/useFamily.js
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  getAnnualComparison,
   getFamilyDay,
   getFamilySummary,
   getFxRates,
@@ -31,6 +32,18 @@ export function useFamilyDay(date) {
     staleTime: 0,
     // 「最近已结束日」随日期推移而变：不留缓存，免得页面先拿到昨天解析出的旧日期并写回地址栏
     gcTime: date === LATEST_FINISHED ? 0 : undefined,
+    retry: false,
+  });
+  return { data, isLoading, isError, error, refetch };
+}
+
+// #245：按年份查询年度比较；年份变化即重新读取，不沿用旧年份结果。
+export function useAnnualComparison(year) {
+  const { data = null, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ['family-annual-comparison', year],
+    queryFn: () => getAnnualComparison(year),
+    enabled: Number.isInteger(year),
+    staleTime: 0,
     retry: false,
   });
   return { data, isLoading, isError, error, refetch };

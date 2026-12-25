@@ -94,18 +94,29 @@ const closedOn = (quote, config, day) => marketDate(closeInstant(quote.date, con
 
 const noPrice = status => ({ price: null, priceDate: null, priceSource: null, priceStatus: status });
 
+// options.cache（Map）：同一次请求内（如年度比较的多个候选日）按查询键复用结果；缓存 promise，并发安全。
+// 单日查询不传 cache，每次照常查库。
+const cached = (cache, key, run) => {
+  if (!cache) return run();
+  if (!cache.has(key)) cache.set(key, run());
+  return cache.get(key);
+};
+
 /**
  * 各持仓在所选日适用的收盘价。
  * @param {Array<{symbol, market}>} holdings
+ * @param {Object} [options] now 测试可注入；cache 见上（跨候选日复用行情与日历查询）
  * @returns {Promise<Map<string, object>>} symbol →
  *   { price, priceDate, priceSource, priceStatus, expectedDate?, lastQuote?, unconfirmedDate?, pendingDate?, fillDate? }
  */
-async function loadPriceQuotes(holdings, day, { now = new Date() } = {}) {
+async function loadPriceQuotes(holdings, day, { now = new Date(), cache } = {}) {
   const calendars = new Map();
   const calendarOf = (market, last) => {
     const key = marketCalendar.calendarMarketOf(market);
+    const from = shiftDate(last, -CALENDAR_LOOKBACK_DAYS);
     if (!calendars.has(key)) {
-      calendars.set(key, marketCalendar.resolveMarketDays(key, shiftDate(last, -CALENDAR_LOOKBACK_DAYS), last));
+      calendars.set(key, cached(cache, `calendar:${key}:${from}:${last}`,
+        () => marketCalendar.resolveMarketDays(key, from, last)));
     }
     return calendars.get(key);
   };
@@ -114,7 +125,8 @@ async function loadPriceQuotes(holdings, day, { now = new Date() } = {}) {
     const config = MARKETS[market];
     if (!config) return [symbol, noPrice('missing')];
     const last = lastClosedDate(config, day);
-    const quote = await quoteUpTo(toStorageSymbol(symbol, market), config, last);
+    const quote = await cached(cache, `price:${toStorageSymbol(symbol, market)}:${last}`,
+      () => quoteUpTo(toStorageSymbol(symbol, market), config, last));
     const calendar = await calendarOf(market, last);
     if (!quote) return [symbol, { ...noPrice('missing'), fillDate: fillDateOf(calendar, last) }];
     const { status, ...dates } = priceStatusOf({ quote, calendar, config, market, day, now });
@@ -130,14 +142,16 @@ const noRate = status => ({ rate: null, rateDate: null, rateSource: null, rateBa
 /**
  * 各币种在所选日适用的参考汇率（人民币恒为 1）。
  * 当天尚未结束且没有任何可信报价时，沿用估值既有的同步日期兜底（rateBasis: 'sync'）。
+ * @param {Object} [options] cache 见 loadPriceQuotes（跨候选日复用汇率查询）
  * @returns {Promise<Map<string, object>>}
  */
-async function loadRateQuotes(currencies, day) {
+async function loadRateQuotes(currencies, day, { cache } = {}) {
   const asOf = new Date(`${day.date}T00:00:00.000Z`);
-  const fallback = day.finished ? {} : await fxRate.getLatestRateQuotes(asOf);
+  const fallback = day.finished ? {} : await cached(cache, `fx-latest:${day.date}`, () => fxRate.getLatestRateQuotes(asOf));
   const rates = await Promise.all([...new Set(currencies)].map(async (currency) => {
     if (currency === 'CNY') return [currency, { ...noRate('current'), rate: 1 }];
-    const quote = await fxRate.getRateAsOf(currency, asOf) || fallback[currency];
+    const quote = await cached(cache, `fx-asof:${currency}:${day.date}`, () => fxRate.getRateAsOf(currency, asOf))
+      || fallback[currency];
     if (!quote) return [currency, noRate('missing')];
     const missed = weekdaysBetween(quote.date, day.finished ? day.date : shiftDate(day.date, -1));
     if (missed > FX_OVERDUE_WEEKDAYS) {
