@@ -10,7 +10,7 @@ export default function Dashboard() {
     <div className="space-y-6">
       <Card
         title="待处理提醒"
-        extra={<Button to={ROUTES.REMINDERS('pending')}>进入待处理提醒 →</Button>}
+        extra={<Button to={ROUTES.REMINDERS()}>进入待处理提醒 →</Button>}
       >
         <p className="text-sm text-gray-600">提醒事件已集中到运维中心，可查看未读与全部事件、按组合筛选，并处理已读或忽略。</p>
       </Card>

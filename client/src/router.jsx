@@ -10,7 +10,7 @@ import AppLayout from './components/layout/AppLayout';
 import { AuthProvider } from './components/auth/AuthProvider';
 import RequireAuth from './components/auth/RequireAuth';
 import { ROUTE_PATTERNS, ROUTES } from './constants/routes';
-import { LOG_TAB_ASSETS, LOG_TAB_PARAM } from './constants/logTabs';
+import { LOG_TAB_ASSETS, LOG_TAB_PARAM, REMINDER_VIEW_RULES } from './constants/logTabs';
 import Account from './pages/Account';
 import AccountUsers from './pages/AccountUsers';
 import AssetDetail from './pages/Asset/AssetDetail';
@@ -59,7 +59,7 @@ export default function AppRouter() {
               <Route path={ROUTE_PATTERNS.FAMILY_CALENDAR} element={<FamilyCalendar />} />
 
               {/* ── 顶栏入口（铃铛与头像下拉），不占侧栏导航位 ── */}
-              <Route path={ROUTE_PATTERNS.ALERT_RULES} element={<Navigate to={ROUTES.REMINDERS('rules')} replace />} />
+              <Route path={ROUTE_PATTERNS.ALERT_RULES} element={<Navigate to={ROUTES.REMINDERS(REMINDER_VIEW_RULES)} replace />} />
               <Route path={ROUTE_PATTERNS.ACCOUNT} element={<Account />} />
               <Route path={ROUTE_PATTERNS.ACCOUNT_USERS} element={<AccountUsers />} />
 

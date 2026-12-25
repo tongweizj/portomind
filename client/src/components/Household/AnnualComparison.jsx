@@ -144,17 +144,11 @@ export default function AnnualComparison({ year, currentYear, onYearChange, onOp
               minWidth={430}
             />
           </div>
-          <ChangeList title={`本期新增 ${data.addedAccounts.length} 户`} items={data.addedAccounts} field="endCny" />
-          <ChangeList title={`本期移出 ${data.removedAccounts.length} 户`} items={data.removedAccounts} field="startCny" />
         </>
       )}
 
-      {unavailable && (
-        <>
-          <ChangeList title={`本期新增 ${data.addedAccounts.length} 户`} items={data.addedAccounts} field="endCny" />
-          <ChangeList title={`本期移出 ${data.removedAccounts.length} 户`} items={data.removedAccounts} field="startCny" />
-        </>
-      )}
+      <ChangeList title={`本期新增 ${data.addedAccounts.length} 户`} items={data.addedAccounts} field="endCny" />
+      <ChangeList title={`本期移出 ${data.removedAccounts.length} 户`} items={data.removedAccounts} field="startCny" />
 
       <p className="text-xs" style={{ color: colors.textMuted }}>
         口径：以家庭时区取估值数据齐全的日终估值；期初、期末和差额使用同一批可比券商账户，每户只计一次，包含未分配账户；新增与移出的账户单列，不计入差额。点实际比较日期可查看当天。

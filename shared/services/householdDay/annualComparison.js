@@ -2,8 +2,9 @@
 //
 // 口径（与原型 docs/prototypes/v1.3-household-overview/annual-comparison.js 一致，金额改为服务端计算）：
 //   - 期初 = 上一年最后一个「数据齐全日」，期末 = 所选年最后一个「数据齐全日」；本年尚未结束时截止最近已结束的家庭日（YTD），盘中日期绝不作为终点；
-//   - 数据齐全日 = 至少一个覆盖账户（当日及之前有账本流水或适用的结单期初），且覆盖账户都没有真正估值缺项（unit / account 级）。
-//     后开的账户在早期是 NO_LEDGER_EVIDENCE（不覆盖），不算估值缺项，不得让它污染此前日期的完整性；
+//   - 数据齐全日 = 至少一个覆盖账户（当日及之前有可用账本流水，或已生效的结单期初 statementDate 不晚于该日），
+//     且覆盖账户都没有真正估值缺项（unit / account 级）。后开的账户在早期（含结单期初尚未生效的 BEFORE_OPENING）
+//     不覆盖，不算估值缺项，不得让它污染此前日期的完整性；覆盖判定直接看原始账本，不靠 gap code 推断；
 //   - 两端只把「共同覆盖」的账户计入期初、期末与差额（每户一次，含未分配账户）；年内新增 / 移出的账户单列金额，不进差额；
 //   - 金额与差额全部沿用 householdDay 估值内核（build.js）在两端实际日期的逐户人民币日终估值，逐户两位小数可复算；
 //   - 缺价不猜：任何一端没有数据齐全日、或两端没有共同账户时给出明确的不可比较原因，绝不按 0 计算。
@@ -13,12 +14,9 @@
 // 注：账户硬删除会连同流水一起消失，无法由现存账本重建，本版不提供历史快照 / 墓碑（#245 明确范围）。
 
 const { householdTimeZone, marketDate, shiftDate } = require('../../utils/marketTime');
-const { familyDayOf, resolveHouseholdDay } = require('./day');
+const { familyDayOf, isWithinReading, resolveHouseholdDay } = require('./day');
 const { loadHouseholdWorld, buildHouseholdDay } = require('./build');
 const { isActive } = require('../transaction/accountOpening');
-
-/** 覆盖判定：当日及之前没有任何账本流水、也没有适用的结单期初（readAccountDay 的 NO_LEDGER_EVIDENCE）。 */
-const NO_LEDGER_EVIDENCE = 'NO_LEDGER_EVIDENCE';
 
 const round2 = value => Number(value.toFixed(2));
 
@@ -39,15 +37,30 @@ function earliestCoveredDate(ledgers, timeZone) {
   return earliest;
 }
 
-const isCovered = reading => !reading.gaps.some(gap => gap.code === NO_LEDGER_EVIDENCE);
+/**
+ * 账户在某日是否有覆盖依据：当日及之前存在可用流水，或生效中的结单期初已适用
+ * （statementDate 早于该日，或等于该日且该日已结束——候选日均为已结束日）。
+ * 不依赖 readAccountDay 的 gap code：BEFORE_OPENING 与 NO_LEDGER_EVIDENCE 都表示尚未覆盖。
+ */
+function accountCoveredOnDay({ account, transactions }, day) {
+  if (transactions.some(tx => isWithinReading(tx, day))) return true;
+  const opening = account?.opening;
+  if (!isActive(opening)) return false;
+  return opening.statementDate < day.date || (opening.statementDate === day.date && day.finished);
+}
 
 /**
  * 从某个候选日的完整响应里提取「覆盖账户及其人民币日终估值」，并判断该日是否数据齐全。
- * @returns {{ complete: boolean, covered: Array<{accountId,accountName,broker,portfolioId,cnyValue}> } | null}
- *   null 表示该日没有任何覆盖账户（不可能齐全）。
+ * @param {Object} built buildHouseholdDay 的结果（含 date / finished / timeZone）
+ * @param {Array} ledgers 原始账本（loadHouseholdWorld().ledgers），用于判定账户当日是否覆盖
+ * @returns {{ complete: boolean, covered: Array<{accountId,accountName,broker,portfolioId,cnyValue}> }}
+ *   没有任何覆盖账户时返回 { complete: false, covered: [] }（不可能齐全）。
  */
-function coveredAccountsOfDay(built) {
-  const covered = built.accounts.filter(isCovered);
+function coveredAccountsOfDay(built, ledgers) {
+  const coveredIds = new Set(ledgers
+    .filter(ledger => accountCoveredOnDay(ledger, built))
+    .map(({ account }) => String(account._id)));
+  const covered = built.accounts.filter(reading => coveredIds.has(reading.accountId));
   if (!covered.length) return { complete: false, covered: [] };
   const values = new Map(built.valuation.accounts.map(row => [row.accountId, row]));
   const rows = covered.map(reading => {
@@ -65,13 +78,13 @@ function coveredAccountsOfDay(built) {
 }
 
 /**
- * 从 anchor（含）倒序扫到 floor（含），取第一个数据齐全日。world / quoteCache 跨候选日复用。
+ * 从 anchor（含）倒序扫到 floor（含），取第一个数据齐全日。householdWorld / quoteCache 跨候选日复用。
  * @returns {Promise<{date, covered: Array}> | null}
  */
-async function findCompleteDay({ anchor, floor, world, now, quoteCache }) {
+async function findCompleteDay({ anchor, floor, householdWorld, now, quoteCache }) {
   for (let date = anchor; date >= floor; date = shiftDate(date, -1)) {
-    const built = await buildHouseholdDay(resolveHouseholdDay(date, { now }), { ...world, now, cache: quoteCache });
-    const { complete, covered } = coveredAccountsOfDay(built);
+    const built = await buildHouseholdDay(resolveHouseholdDay(date, { now }), { ...householdWorld, now, cache: quoteCache });
+    const { complete, covered } = coveredAccountsOfDay(built, householdWorld.ledgers);
     if (complete) return { date, covered };
   }
   return null;
@@ -93,18 +106,7 @@ function compareAnnualDays(start, end) {
   const common = [...startById.keys()].filter(id => endById.has(id)).sort();
 
   if (!common.length) {
-    return {
-      comparable: false,
-      reason: 'NO_COMPARABLE_ACCOUNTS',
-      startDate: start.date,
-      endDate: end.date,
-      startTotalCny: null,
-      endTotalCny: null,
-      deltaCny: null,
-      accounts: [],
-      addedAccounts,
-      removedAccounts
-    };
+    return notComparable('NO_COMPARABLE_ACCOUNTS', { startDate: start.date, endDate: end.date, addedAccounts, removedAccounts });
   }
 
   const accounts = common.map((id) => {
@@ -150,8 +152,8 @@ async function getAnnualComparison(year, { now = new Date() } = {}) {
   }
   const isYtd = year === currentYear;
 
-  const world = await loadHouseholdWorld();
-  const firstCovered = earliestCoveredDate(world.ledgers, timeZone);
+  const householdWorld = await loadHouseholdWorld();
+  const firstCovered = earliestCoveredDate(householdWorld.ledgers, timeZone);
   if (!firstCovered) {
     // 没有任何账本证据：两端都不可能有数据齐全日
     return { year, isYtd, ...notComparable('NO_START_VALUATION') };
@@ -163,7 +165,7 @@ async function getAnnualComparison(year, { now = new Date() } = {}) {
   const find = targetYear => findCompleteDay({
     anchor: anchorOf(targetYear),
     floor: floorOf(targetYear),
-    world,
+    householdWorld,
     now,
     quoteCache
   });
@@ -177,17 +179,17 @@ async function getAnnualComparison(year, { now = new Date() } = {}) {
   return { year, isYtd, ...compareAnnualDays(startDay, endDay) };
 }
 
-const notComparable = reason => ({
+const notComparable = (reason, { startDate = null, endDate = null, addedAccounts = [], removedAccounts = [] } = {}) => ({
   comparable: false,
   reason,
-  startDate: null,
-  endDate: null,
+  startDate,
+  endDate,
   startTotalCny: null,
   endTotalCny: null,
   deltaCny: null,
   accounts: [],
-  addedAccounts: [],
-  removedAccounts: []
+  addedAccounts,
+  removedAccounts
 });
 
 module.exports = { getAnnualComparison, compareAnnualDays };

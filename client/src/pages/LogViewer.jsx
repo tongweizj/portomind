@@ -5,6 +5,7 @@
 //
 // 本文件只做 **tab 编排**（计划 §4 / R-4：不再往里塞看板内容）：
 //   - TASK-068：四个 tab，看板第一、资产数据第二、服务器第三、任务第四
+//   - #247：新增第五个 tab「提醒」（alerts），顺序与 key 由 constants/logTabs.js 定义
 //   - AC2：tab 落 URL（`?tab=board|assets|server|task`），刷新保持、前进后退正确、无效值回落 board
 //   - AC5：两个原始视图由 <RawLogView> 承载，行为与改造前一致
 //   - AC7：看板/资产数据与原始日志互不影响（各自独立请求）

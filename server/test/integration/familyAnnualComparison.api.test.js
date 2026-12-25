@@ -1,8 +1,8 @@
 "use strict";
 // #245 年度资产比较：GET /api/family/annual-comparison。真实 Express + 认证闸门 + 一次性 mongod；固定样本期望值手工复算。
 // 样本只有现金账户（CAD / USD），估值是否「数据齐全」完全由参考汇率的沿用 / 应到未到决定，便于精确控制完整日：
-//   - 完整日 = 至少一个覆盖账户（当日及之前有账本流水或适用结单期初）且覆盖账户都没有真正估值缺项；
-//   - 后开的账户在早期是 NO_LEDGER_EVIDENCE（不覆盖），不得让它污染此前日期的完整性。
+//   - 完整日 = 至少一个覆盖账户（当日及之前有可用账本流水，或已生效结单期初）且覆盖账户都没有真正估值缺项；
+//   - 后开的账户在早期不覆盖（无流水为 NO_LEDGER_EVIDENCE，结单期初尚未生效为 BEFORE_OPENING），不得让它污染此前日期的完整性。
 process.env.LOG_DIR = require('node:path').join(require('node:os').tmpdir(), 'portomind-family-annual-logs');
 process.env.SCHEDULER_TIMEZONE = 'America/Toronto';
 process.env.MARKET_TIMEZONE = 'America/Toronto';
@@ -55,16 +55,18 @@ const IDS = Object.freeze({
   tfsa: '64b000000000000000000d01',
   rrsp: '64b000000000000000000d02',
   loose: '64b000000000000000000d03',
-  added: '64b000000000000000000d04'
+  added: '64b000000000000000000d04',
+  opened: '64b000000000000000000d05'
 });
 
-async function seedAnnualSample({ cad = [], usd = [] } = {}) {
+async function seedAnnualSample({ cad = [], usd = [], openedOpening = null } = {}) {
   await Portfolio.create({ _id: IDS.portfolio, name: '长钱', currency: 'CAD' });
   await SourceAccount.create([
     { _id: IDS.tfsa, alias: 'TFSA', portfolioId: IDS.portfolio },
     { _id: IDS.rrsp, alias: 'RRSP', portfolioId: IDS.portfolio },
     { _id: IDS.loose, alias: '未分组美元户', portfolioId: null },
-    { _id: IDS.added, alias: '年中新增户', portfolioId: IDS.portfolio }
+    { _id: IDS.added, alias: '年中新增户', portfolioId: IDS.portfolio },
+    ...(openedOpening ? [{ _id: IDS.opened, alias: '期初新增户', portfolioId: IDS.portfolio, opening: openedOpening }] : [])
   ]);
   let sequence = 0;
   const day = date => new Date(`${date}T00:00:00.000Z`);
@@ -147,6 +149,39 @@ test('完整年：两端各取最后一个数据齐全日，共同账户 20,000 
       assert.equal(valued.cnyValue, item[field]);
     }
   }
+});
+
+test('年中经生效结单期初新增的账户：早期 BEFORE_OPENING 不污染完整日，年末列入新增且不改差额', async (t) => {
+  clock(t);
+  await seedAnnualSample({
+    ...FALLBACK_SEED,
+    // 目标年中途才生效的结单期初（statementDate 晚于期初候选日），账户此前没有流水
+    openedOpening: {
+      state: 'active', revision: 1, contentHash: 'test-mid-year-opening',
+      statementDate: '2025-06-01', positions: [], positionsComplete: true,
+      cash: [{ currency: 'CAD', amount: 300 }], cashComplete: true
+    }
+  });
+  const data = await annual(2025);
+
+  // 期初日不被“尚未生效的结单期初”污染，期初 / 期末与差额只计共同覆盖账户
+  assert.deepEqual([data.comparable, data.reason], [true, null]);
+  assert.deepEqual([data.startDate, data.endDate], ['2024-12-30', '2025-12-30']);
+  assert.deepEqual([data.startTotalCny, data.endTotalCny, data.deltaCny], [20000, 22000, 2000]);
+  assert.deepEqual(data.accounts.map(item => item.accountId).sort(), [IDS.tfsa, IDS.rrsp, IDS.loose].sort());
+
+  // 年末该账户已到期初日，作为本期新增单列（300 CAD × 4.0 = 1,200）
+  const added = new Map(data.addedAccounts.map(item => [item.accountId, item]));
+  assert.deepEqual([...added.keys()].sort(), [IDS.added, IDS.opened].sort());
+  assert.deepEqual([added.get(IDS.opened).accountName, added.get(IDS.opened).endCny], ['期初新增户', 1200]);
+
+  // 同日 /family/day 口径不变：未到结单日的账户仍标 BEFORE_OPENING、估值不完整；年末已适用期初
+  const startReading = await day('2024-12-30');
+  const openedStart = startReading.accounts.find(account => account.accountId === IDS.opened);
+  assert.ok(openedStart.gaps.some(gap => gap.code === 'BEFORE_OPENING'));
+  assert.equal(startReading.valuation.accounts.find(row => row.accountId === IDS.opened).cnyValue, null);
+  const endReading = await day('2025-12-30');
+  assert.equal(endReading.valuation.accounts.find(row => row.accountId === IDS.opened).cnyValue, 1200);
 });
 
 test('期初年末缺项回退到上一个数据齐全日，期末照常取年末', async (t) => {

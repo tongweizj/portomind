@@ -10,12 +10,24 @@ export function normalizeCalendarView(raw) {
   return raw === 'year' ? 'year' : 'day';
 }
 
+/** 家庭当前年只取家庭日读数的 today（家庭时区）；读数未加载或缺失时返回 null，不回落本机时钟。 */
+export function familyCurrentYear(reading) {
+  const match = /^(\d{4})-\d{2}-\d{2}$/.exec(reading?.today ?? '');
+  return match ? Number(match[1]) : null;
+}
+
 /** URL 的 year 必须是整数；缺失/非法时选家庭当前年。 */
 export function normalizeAnnualYear(raw, currentYear) {
   const value = Number(raw);
   return raw !== null && raw !== '' && Number.isInteger(value) && value >= 1000 && value <= currentYear
     ? value
     : currentYear;
+}
+
+/** 年度页选年：家庭当前年未取得时返回 null（不请求、不写 URL）；否则按 URL 年份归一。 */
+export function resolveAnnualYear(raw, reading) {
+  const currentYear = familyCurrentYear(reading);
+  return currentYear === null ? null : normalizeAnnualYear(raw, currentYear);
 }
 
 /** 年份选项：家庭当前年向前 20 年，当年在最前。 */
