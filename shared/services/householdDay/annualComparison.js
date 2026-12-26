@@ -81,9 +81,11 @@ function coveredAccountsOfDay(built, ledgers) {
  * 从 anchor（含）倒序扫到 floor（含），取第一个数据齐全日。householdWorld / quoteCache 跨候选日复用。
  * @returns {Promise<{date, covered: Array}> | null}
  */
-async function findCompleteDay({ anchor, floor, householdWorld, now, quoteCache }) {
+async function findCompleteDay({ anchor, floor, householdWorld, now, quoteCache, historyStart, historyEnd }) {
   for (let date = anchor; date >= floor; date = shiftDate(date, -1)) {
-    const built = await buildHouseholdDay(resolveHouseholdDay(date, { now }), { ...householdWorld, now, cache: quoteCache });
+    const built = await buildHouseholdDay(resolveHouseholdDay(date, { now }), {
+      ...householdWorld, now, cache: quoteCache, historyStart, historyEnd
+    });
     const { complete, covered } = coveredAccountsOfDay(built, householdWorld.ledgers);
     if (complete) return { date, covered };
   }
@@ -162,12 +164,16 @@ async function getAnnualComparison(year, { now = new Date() } = {}) {
   // 目标年的锚点：完整历史年从 12-31 起；本年（YTD）截止最近已结束的家庭日，盘中日期绝不作为终点
   const anchorOf = targetYear => (targetYear === currentYear ? shiftDate(today, -1) : `${targetYear}-12-31`);
   const floorOf = targetYear => (firstCovered > `${targetYear}-01-01` ? firstCovered : `${targetYear}-01-01`);
+  const historyStart = floorOf(year - 1);
+  const historyEnd = anchorOf(year);
   const find = targetYear => findCompleteDay({
     anchor: anchorOf(targetYear),
     floor: floorOf(targetYear),
     householdWorld,
     now,
-    quoteCache
+    quoteCache,
+    historyStart,
+    historyEnd
   });
 
   const startDay = await find(year - 1);
