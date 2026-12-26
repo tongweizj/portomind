@@ -11,7 +11,6 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/DataState
 import { colors, fontStack } from '../../constants/design-tokens';
 import { formatQuantity } from '../../utils/ledgerDisplay';
 import { DataTable, TablePager } from '../DataTable';
-import KpiCards from './KpiCards';
 import PriceCell from '../PriceCell';
 import { AssetCell, PnlText } from '../holding/HoldingCells';
 import { describeHoldingPnl } from '../../utils/holdingDisplay';
@@ -106,9 +105,6 @@ export default function PositionOverview() {
 
   return (
     <div style={{ fontFamily: fontStack.sans, color: colors.textPrimary }}>
-      {/* KPI 卡 */}
-      <KpiCards />
-
       <StalePriceBanner items={overview?.stalePrices} className="mb-4" />
 
       {/* 工具栏：搜索 + 排序 + 刷新 */}
