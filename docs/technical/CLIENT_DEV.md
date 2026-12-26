@@ -223,7 +223,7 @@ mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `
 | `DataState` | `LoadingState` / `EmptyState` / `ErrorState` 三态占位，全站复用 |
 | `ButtonGroup` | 按 `type`（`default`/`primary`/`danger`）渲染按钮组 |
 | `TransactionTable` | 交易表格**唯一实现**：中文表头 + `action`/`assetType` 中文映射 + 按币种格式化；可选组合列、操作列；日期自动截取 |
-| `PortfolioCard` | 旧版组合卡片（保留组件）；v1.3 组合列表改用 `DataTable` 四列表格 |
+| `PortfolioCard` | 组合卡片：市值分桶 / 持仓数 / `DriftBadge` / 未读提醒数 |
 
 ### 5.3 业务（组合详情 Tab 子组件）
 
