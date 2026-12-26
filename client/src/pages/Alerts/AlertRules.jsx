@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '../../components/DataState';
 import { DataTable } from '../../components/DataTable';
 import { usePortfolios } from '../../hooks/usePortfolios';
@@ -7,7 +8,8 @@ import {
   useCreateAlertRule,
   useUpdateAlertRule,
   useDeleteAlertRule,
-  useAlertEvents
+  useAlertEvents,
+  useEvaluateAlerts
 } from '../../hooks/useAlerts';
 import { getApiErrorMessage } from '../../services/api.client';
 import { Button, Card, Input, Select, Switch, Textarea } from '../../components/ui';
@@ -71,6 +73,7 @@ export default function AlertRules() {
   const createRule = useCreateAlertRule();
   const updateRule = useUpdateAlertRule();
   const deleteRule = useDeleteAlertRule();
+  const evaluate = useEvaluateAlerts();
   const [editing, setEditing] = useState(null);   // null=关闭, {} = 新建, 规则对象 = 编辑
   const [form, setForm] = useState(emptyForm());
   const [formError, setFormError] = useState('');
@@ -158,9 +161,12 @@ export default function AlertRules() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-end">
-        <Button variant="primary" onClick={openCreate}
-         >
+      <div className="flex items-center justify-end gap-3">
+        <Button onClick={() => evaluate.mutate()} disabled={evaluate.isPending}>
+          <RefreshCw className={`w-4 h-4 ${evaluate.isPending ? 'animate-spin' : ''}`} />
+          立即评估
+        </Button>
+        <Button variant="primary" onClick={openCreate}>
           新建规则
         </Button>
       </div>

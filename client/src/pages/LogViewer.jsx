@@ -5,6 +5,7 @@
 //
 // 本文件只做 **tab 编排**（计划 §4 / R-4：不再往里塞看板内容）：
 //   - TASK-068：四个 tab，看板第一、资产数据第二、服务器第三、任务第四
+//   - #247：新增第五个 tab「提醒」（alerts），顺序与 key 由 constants/logTabs.js 定义
 //   - AC2：tab 落 URL（`?tab=board|assets|server|task`），刷新保持、前进后退正确、无效值回落 board
 //   - AC5：两个原始视图由 <RawLogView> 承载，行为与改造前一致
 //   - AC7：看板/资产数据与原始日志互不影响（各自独立请求）
@@ -19,16 +20,18 @@ import { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import CronBoard from '../components/CronStatus/CronBoard';
 import AssetDataTabs from '../components/OpsCenter/AssetDataTabs';
+import Reminders from './Reminders';
 import RawLogView from '../components/RawLog/RawLogView';
 import { Tabs } from '../components/ui';
 import {
   DEFAULT_LOG_TAB,
-  ASSET_VIEW_PARAM,
   LOG_TAB_ASSETS,
+  LOG_TAB_ALERTS,
   LOG_TAB_PARAM,
   LOG_TABS,
   RAW_LOG_TAB_KEYS,
-  normalizeLogTab
+  normalizeLogTab,
+  selectLogTabParams
 } from '../constants/logTabs';
 
 const LogsPage = () => {
@@ -44,13 +47,8 @@ const LogsPage = () => {
   const selectTab = useCallback(
     (key) => {
       if (key === activeTab) return;
-      const next = new URLSearchParams(searchParams);
-      // 默认 tab 也显式写进 URL：这样「刷新保持」「前进后退」行为一致，
-      // 且不会因为省略参数而让用户以为切换无效（AC2 允许无参数等价 board，
-      // 但从界面点选后应能直接分享/回退到该 tab）。
-      next.set(LOG_TAB_PARAM, key);
-      // TASK-075：子视图参数只属于资产数据 tab，离开时清掉，避免残留到其他 tab 的 URL。
-      if (key !== LOG_TAB_ASSETS) next.delete(ASSET_VIEW_PARAM);
+      // 默认 tab 也显式写进 URL；切换顶级页签时清理二级 view，避免子视图串值。
+      const next = selectLogTabParams(searchParams, key);
       // replace: false → 每个 tab 切换都进历史栈，满足 AC2「前进后退在 tab 间切换」
       setSearchParams(next);
     },
@@ -76,6 +74,12 @@ const LogsPage = () => {
       {activeTab === DEFAULT_LOG_TAB && (
         <section role="tabpanel" aria-label="任务运行看板">
           <CronBoard />
+        </section>
+      )}
+
+      {activeTab === LOG_TAB_ALERTS && (
+        <section role="tabpanel" aria-label="提醒">
+          <Reminders />
         </section>
       )}
 

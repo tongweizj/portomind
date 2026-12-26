@@ -1,4 +1,6 @@
 // 家庭总资产（RMB 折算）—— 纯展示组件，只在「家庭总览」使用（TASK-122）。
+import { Link } from 'react-router';
+import { ROUTES } from '../../constants/routes';
 import { formatCny, formatCurrencyAmount } from '../../utils/priceDisplay';
 
 /** 币种展示顺序：CNY → USD → CAD → HKD，其余字母序（AC-07）。 */
@@ -29,7 +31,18 @@ export default function TotalAssetsCard({ summary }) {
       className="rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 p-6 text-white shadow-lg"
     >
       <p className="text-blue-100 text-sm">家庭总资产（持仓市值 + 现金，RMB 折算）</p>
-      <p className="text-4xl font-bold mt-1">{formatCny(summary.totalCny)}</p>
+      <div className="flex flex-wrap items-center gap-3 mt-1">
+        <p className="text-4xl font-bold">{formatCny(summary.totalCny)}</p>
+        {summary.missing.length > 0 && (
+          <Link
+            to={ROUTES.REMINDERS('assets')}
+            className="rounded-md px-2.5 py-1 text-xs font-semibold no-underline"
+            style={{ backgroundColor: 'rgba(255,246,231,.95)', color: 'var(--warn-text, #875000)' }}
+          >
+            估值不完整 ›
+          </Link>
+        )}
+      </div>
       {subtotal && <p className="text-blue-100 text-sm mt-1">{subtotal}</p>}
       <p className="text-blue-200 text-xs mt-2">
         数据时点：{new Date(summary.asOf).toLocaleString('zh-CN')}
