@@ -10,7 +10,7 @@ import { getApiErrorMessage } from '../../services/api.client';
 import { useBreadcrumbLabel } from '../layout/breadcrumbContext';
 import { ROUTES } from '../../constants/routes';
 import { lastRebalanceDateStr } from '../../utils/priceDisplay';
-import { Banner, Button, Card, Chip, Modal } from '../ui';
+import { Banner, Button, Chip, Modal } from '../ui';
 
 const TYPE_LABELS = {
   LongTerm: '长期',
@@ -76,24 +76,18 @@ export default function PortfolioHeader({ id }) {
   const lastRebalance = overview ? lastRebalanceDateStr(overview.lastExecutedAt) ?? '暂无' : '—';
 
   return (
-    <Card className="mb-4" bodyClassName="flex flex-wrap items-center gap-3">
-      {/* Chip 行：类型 / 基础币种 / 最近再平衡 */}
+    <div className="mb-4 flex flex-wrap items-center gap-3">
       <div className="flex flex-wrap gap-2">
         <Chip tone="brand">类型 · {typeLabel(type)}</Chip>
-        <Chip tone="neutral">基础币种 · {currency}</Chip>
-        <Chip tone="neutral">最近再平衡 · {lastRebalance}</Chip>
+        <Chip>基础币种 · {currency}</Chip>
+        <Chip>最近再平衡 · {lastRebalance}</Chip>
       </div>
 
       <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
-        <Button onClick={() => navigate(ROUTES.PORTFOLIO_EDIT(id))}>
-          编辑
-        </Button>
-        <Button variant="primary" onClick={() => navigate(ROUTES.PORTFOLIO_TAB(id, 'transactions'))}>
-          交易记录
-        </Button>
-        <Button variant="danger" disabled={!portfolio} onClick={() => setDeleting(true)}>删除</Button>
+        <Button size="sm" onClick={() => navigate(ROUTES.PORTFOLIO_EDIT(id))}>编辑</Button>
+        <Button size="sm" variant="danger" disabled={!portfolio} onClick={() => setDeleting(true)}>删除</Button>
       </div>
       {deleting && <DeletePortfolioModal portfolio={portfolio} onClose={() => setDeleting(false)} />}
-    </Card>
+    </div>
   );
 }

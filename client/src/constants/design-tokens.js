@@ -6,8 +6,8 @@ export const colors = {
   // 背景 / 卡片
   bgPage: '#F5F5F7',
   bgCard: '#FFFFFF',
-  sidebarBg: '#E4E4E4',
-  navActive: '#D4D4D4',   // 侧栏激活项底色
+  sidebarBg: '#EEEEEF',
+  navActive: '#E0EAFA',   // v1.3 侧栏激活项底色
   controlBg: '#E8E8E9',   // 顶栏搜索框、分段控件底色
   hoverBg: '#EFEFF1',
   rowLine: '#F1F1F3',     // 表格行分隔
@@ -33,8 +33,8 @@ export const colors = {
   brandInk: '#1A1F36',
 
   // 状态色
-  up: '#DF1B41', // A 股 涨红
-  down: '#0E9F6E', // A 股 跌绿
+  up: '#C91E42', // A 股 涨红（v1.3）
+  down: '#087653', // A 股 跌绿（v1.3）
   warn: '#F5A524',
   warnText: '#B26A00',
   warnBg: '#FEF6E7',
@@ -61,16 +61,16 @@ export const chartPalette = [
 export const chartColor = (index) => chartPalette[index % chartPalette.length];
 
 export const shadows = {
-  // 卡片 / 面板统一阴影
-  panel: '0 2px 4px rgba(29,29,31,.025), 0 8px 18px rgba(29,29,31,.04)',
+  // 卡片 / 面板统一阴影（v1.3 以细边白卡为主，不再使用悬浮阴影）
+  panel: 'none',
   // 下拉菜单 / 浮层
   popover: '0 12px 32px rgba(10,37,64,.14)',
 };
 
 export const radii = {
-  sm: '6px',
-  md: '9px',
-  lg: '14px',
+  sm: '5px',
+  md: '6px',
+  lg: '11px',
   pill: '999px',
 };
 
@@ -80,11 +80,11 @@ export const fontStack = {
 };
 
 export const layout = {
-  sidebarWidth: 216,
-  topbarHeight: 66,
+  sidebarWidth: 218,
+  topbarHeight: 60,
   contentPaddingX: 34,
-  contentPaddingY: 24,
-  contentMaxWidth: 1600,
+  contentPaddingY: 28,
+  contentMaxWidth: 1280,
 };
 
 // 卡片外观：白底 + 细边 + 大圆角 + 面板阴影。新卡片直接展开此对象。

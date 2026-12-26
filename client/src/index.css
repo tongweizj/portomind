@@ -3,29 +3,31 @@
 /* 3.0 视觉 token 的 CSS 变量版本；JS 版在 src/constants/design-tokens.js，两处同步维护。 */
 :root {
   --brand: #0a6ce0;
+  --brand-ink: #174d96;
   --brand-hov: #085bbf;
   --brand-surf: #e4edfc;
   --bg: #f5f5f7;
+  --side: #eeeeef;
   --card: #fff;
   --border: #e4e4e7;
   --ink: #1d1d1f;
   --ink2: #464649;
   --muted: #636366;
-  --hover-bg: #efeff1;
+  --hover-bg: #e4e4e7;
   --row-line: #f1f1f3;
-  --thead-bg: #f8f8fa;
-  --warn-t: #b26a00;
+  --thead-bg: #eeeef0;
+  --warn-t: #875000;
   --warn-bg: #fef6e7;
-  --danger: #e0254b;
-  --danger-bg: #fdecef;
-  --up: #df1b41;
-  --down: #0e9f6e;
-  --success-bg: #e8f7f0;
+  --danger: #992641;
+  --danger-bg: #fcebef;
+  --up: #c91e42;
+  --down: #087653;
+  --success-bg: #e4f3eb;
   --control-bg: #e8e8e9;
-  --r-sm: 6px;
-  --r-md: 9px;
-  --r-lg: 14px;
-  --panel-shadow: 0 2px 4px rgba(29, 29, 31, .025), 0 8px 18px rgba(29, 29, 31, .04);
+  --r-sm: 5px;
+  --r-md: 6px;
+  --r-lg: 11px;
+  --panel-shadow: none;
   --chart-blue: #3378f6;
   --chart-gray: #8e8e93;
   --chart-green: #34a86b;
@@ -56,15 +58,67 @@
   --color-blue-500: #0a6ce0;
   --color-blue-600: #0a6ce0;
   --color-blue-700: #085bbf;
-  --shadow-sm: 0 2px 4px rgba(29, 29, 31, .025), 0 8px 18px rgba(29, 29, 31, .04);
-  --shadow: 0 2px 4px rgba(29, 29, 31, .025), 0 8px 18px rgba(29, 29, 31, .04);
+  --shadow-sm: none;
+  --shadow: none;
 }
 
 body {
   background-color: var(--bg);
   color: var(--ink);
-  font-family: "Inter", "Microsoft YaHei", "DengXian", "Noto Sans SC", system-ui, sans-serif;
+  font-family: "Inter", "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  font-size: 14px;
   -webkit-font-smoothing: antialiased;
+}
+
+/* ── v1.3 外壳与响应式（原型 218px 侧栏 / 60px 顶栏 / 800px 收拢） ── */
+.pm-workspace { margin-left: 218px; min-width: 0; }
+.pm-topbar { height: 60px; flex: 0 0 60px; padding: 0 34px; }
+.pm-content { width: 100%; max-width: 1280px; margin: 0 auto; padding: 28px 34px 34px; }
+.pm-sidebar {
+  width: 218px; position: fixed; inset: 0 auto 0 0; z-index: 30;
+  display: flex; flex-direction: column; padding: 0 14px 18px;
+  background: var(--side); border-right: 1px solid var(--border);
+}
+.pm-brand { display: flex; align-items: center; gap: 11px; height: 76px; padding: 0 9px; font-size: 21px; font-weight: 750; letter-spacing: -.65px; color: var(--ink); }
+.pm-brand-mark { display: flex; align-items: end; justify-content: center; gap: 2px; padding-bottom: 7px; width: 29px; height: 29px; border-radius: 7px; background: #1c62c8; }
+.pm-brand-mark i { width: 3px; height: 7px; border-radius: 1px; background: #fff; }
+.pm-brand-mark i:nth-child(2) { height: 11px; }
+.pm-brand-mark i:nth-child(3) { height: 15px; }
+.pm-nav { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.pm-channel {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 41px; padding: 10px 10px; border-radius: 6px;
+  color: var(--ink2); font-size: 14px; text-decoration: none;
+}
+a.pm-channel:hover { background: var(--hover-bg); }
+.pm-channel.is-active { color: var(--brand-ink); font-weight: 700; }
+.pm-subnav { border-left: 1px solid #d7dbe3; margin: 0 0 13px 12px; padding-left: 9px; display: flex; flex-direction: column; }
+.pm-subnav a { display: block; padding: 9px 10px; margin: 2px 0; border-radius: 6px; color: var(--ink2); font-size: 14px; text-decoration: none; }
+.pm-subnav a:hover { background: var(--hover-bg); }
+.pm-subnav a.is-active { color: var(--brand-ink); font-weight: 700; background: var(--brand-surf); }
+.pm-userfoot { margin-top: auto; padding-top: 10px; border-top: 1px solid #dddde0; }
+.pm-version { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; padding: 8px 4px 0; }
+@media (max-width: 1040px) {
+  .pm-workspace { margin-left: 182px; }
+  .pm-sidebar { width: 182px; }
+  .pm-topbar, .pm-content { padding-inline: 23px; }
+}
+@media (max-width: 800px) {
+  .pm-shell { flex-direction: column; }
+  .pm-sidebar { position: relative; width: auto; border-right: 0; border-bottom: 1px solid var(--border); padding: 0 14px; }
+  .pm-brand { height: 49px; font-size: 18px; }
+  .pm-nav { display: none; }
+  .pm-userfoot { position: absolute; top: 3px; right: 10px; border: 0; padding: 0; margin: 0; }
+  .pm-version { display: none; }
+  .pm-userfoot .pm-user-name, .pm-userfoot .pm-user-caret { display: none; }
+  .pm-userfoot .ui-user-menu-button { padding: 4px; }
+  .pm-workspace { margin-left: 0; }
+  .pm-topbar { height: 47px; flex-basis: 47px; padding-inline: 14px; }
+  .pm-content { padding: 17px 14px 23px; }
+}
+@media (max-width: 590px) {
+  .pm-topbar { gap: 8px; }
+  .pm-topbar input { width: 148px !important; }
 }
 
 button:focus-visible,
