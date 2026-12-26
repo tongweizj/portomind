@@ -1,28 +1,16 @@
 // client/src/pages/LogViewer.jsx
 //
-// TASK-053（C-01）：/logs 从「单页原始日志」改为「置顶看板 tab 的轻量子应用」。
-// TASK-067：频道可见身份改为「运维中心」（页面标题 + tablist aria-label），URL 与 tab key 不变。
-//
-// 本文件只做 **tab 编排**（计划 §4 / R-4：不再往里塞看板内容）：
-//   - TASK-068：四个 tab，看板第一、资产数据第二、服务器第三、任务第四
-//   - #247：新增第五个 tab「提醒」（alerts），顺序与 key 由 constants/logTabs.js 定义
-//   - AC2：tab 落 URL（`?tab=board|assets|server|task`），刷新保持、前进后退正确、无效值回落 board
-//   - AC5：两个原始视图由 <RawLogView> 承载，行为与改造前一致
-//   - AC7：看板/资产数据与原始日志互不影响（各自独立请求）
-//   - NG6：本页与 /logs 子树**不出现任何写操作**（无 mutation、无 api.post/put/patch/delete）
-//
-// URL 承载实现说明（计划 §4「优先复用既有路由 search 参数方法」）：
-//   本项目路由是 `router.jsx` 里的平铺 `<Route path="/logs">`，没有嵌套子路由，
-//   因此用 `useSearchParams`（react-router 既有能力）承载 `?tab=`，不引入新状态库、
-//   不把 tab 塞进全局 store —— 这样 C-07 将来新增兄弟路由 `/logs/rebalance` 时，
-//   「返回看板」直接跳 `/logs?tab=board` 即可，不需要返工。
-import { useCallback, useState } from 'react';
+// TASK-053（C-01）：/logs 从「单页原始日志」改为「子页面按查询参数编排的轻量子应用」。
+// TASK-067：频道可见身份改为「运维中心」。
+// v1.3：侧栏「运维中心」已列出全部子入口，页面内不再重复渲染一级 Tab 栏；
+//   URL 仍用 `?tab=board|assets|server|task|alerts` 承载，刷新/书签/无效值回落 board 不变。
+// NG6：本页与 /logs 子树**不出现任何写操作**（无 mutation、无 api.post/put/patch/delete）。
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import CronBoard from '../components/CronStatus/CronBoard';
 import AssetDataTabs from '../components/OpsCenter/AssetDataTabs';
 import Reminders from './Reminders';
 import RawLogView from '../components/RawLog/RawLogView';
-import { Tabs } from '../components/ui';
 import {
   DEFAULT_LOG_TAB,
   LOG_TAB_ASSETS,
@@ -30,77 +18,47 @@ import {
   LOG_TAB_PARAM,
   LOG_TABS,
   RAW_LOG_TAB_KEYS,
-  normalizeLogTab,
-  selectLogTabParams
+  normalizeLogTab
 } from '../constants/logTabs';
 
 const LogsPage = () => {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   // URL 上的值不可信（手改 / 旧书签 / 空值）→ 一律经白名单归一化
   const activeTab = normalizeLogTab(searchParams.get(LOG_TAB_PARAM));
 
-  // 筛选条件提升到本页（F-02 修复）：改造前 server/task 共用一组筛选 state，
-  // 切换视图时**不重置**。放在子组件内会被 key 重挂清空，属行为回归。
+  // 筛选条件提升到本页（F-02 修复）：server/task 共用一组筛选 state，切换视图不重置。
   const [levelFilter, setLevelFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState(() => new Date().toLocaleDateString('en-CA'));
 
-  const selectTab = useCallback(
-    (key) => {
-      if (key === activeTab) return;
-      // 默认 tab 也显式写进 URL；切换顶级页签时清理二级 view，避免子视图串值。
-      const next = selectLogTabParams(searchParams, key);
-      // replace: false → 每个 tab 切换都进历史栈，满足 AC2「前进后退在 tab 间切换」
-      setSearchParams(next);
-    },
-    [activeTab, searchParams, setSearchParams]
-  );
-
   return (
     <div>
-
-      {/* 四个 tab：顺序由 LOG_TABS 决定（看板第一），不在此处手写先后 */}
-      <Tabs
-        label="运维中心"
-        className="mb-4"
-        value={activeTab}
-        onChange={selectTab}
-        items={LOG_TABS.map((tab) => ({ key: tab.key, label: tab.label, attrs: { 'data-tab': tab.key } }))}
-      />
-
-      {/*
-        看板：仅在 board tab 挂载。TASK-063 起由 CronBoard 读取一次 /api/cron/status；
-        看板自身处理 loading/error，原始日志 tab 仍各自独立请求，互不影响。
-      */}
+      {/* 侧栏是运维中心的唯一一级导航，本页只按 URL tab 挂载对应内容。 */}
       {activeTab === DEFAULT_LOG_TAB && (
-        <section role="tabpanel" aria-label="任务运行看板">
+        <section aria-label="任务运行看板">
           <CronBoard />
         </section>
       )}
 
       {activeTab === LOG_TAB_ALERTS && (
-        <section role="tabpanel" aria-label="提醒">
+        <section aria-label="提醒">
           <Reminders />
         </section>
       )}
 
-      {/* 资产数据：仅在 assets tab 挂载（TASK-068）；子视图资产总表 / 采集记录（TASK-075）。 */}
+      {/* 资产数据：子视图资产总表 / 采集记录（TASK-075）。 */}
       {activeTab === LOG_TAB_ASSETS && (
-        <section role="tabpanel" aria-label="资产数据">
+        <section aria-label="资产数据">
           <AssetDataTabs />
         </section>
       )}
 
       {/*
-        原始日志：仅在对应 tab 挂载（AC7「自动请求只由对应 tab 激活」）。
-        `key={activeTab}` 让 server ↔ task 切换时组件重挂 → 页码回到第 1 页，
-        与改造前 setPage(1) 一致（AC5）。
-
-        ⚠️ 筛选条件（级别 / 日期）由本页持有，不在 RawLogView 内部（F-02 修复）：
-        改造前两个视图共用一个组件，切换视图时 levelFilter / dateFilter 是不重置的。
-        若把它们留在子组件内、靠 key 重挂，就会被静默清空 —— 那是行为回归。
+        原始日志：仅在对应侧栏入口激活时挂载。
+        `key={activeTab}` 让 server ↔ task 切换时组件重挂 → 页码回到第 1 页。
+        筛选条件由本页持有，切换视图不重置（F-02 回归）。
       */}
       {RAW_LOG_TAB_KEYS.includes(activeTab) && (
-        <section role="tabpanel" aria-label={LOG_TABS.find((tab) => tab.key === activeTab)?.label}>
+        <section aria-label={LOG_TABS.find((tab) => tab.key === activeTab)?.label}>
           <RawLogView
             key={activeTab}
             logType={activeTab}

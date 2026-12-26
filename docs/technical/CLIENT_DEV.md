@@ -87,7 +87,7 @@ client/src/
 | `/assets/edit/:id` | — | 旧路由兼容 redirect，由 `LegacyAssetEditRedirect` 内联组件保留 `id` |
 | `/prices` | `Prices/Today` | 今日 / 指定日价格 |
 | `/prices/:symbol/history` | `Prices/History` | 价格历史 |
-| `/logs` | `LogViewer` | **运维中心**：tab 编排（`?tab=board\|assets\|server\|task\|alerts`，非法值回落 `board`；顺序：任务运行看板 / 资产数据 / 服务器日志 / 任务日志 / 提醒）；资产数据 tab 内子视图 `?view=table\|records`（非法值回落 `table`）；提醒 tab 内子视图 `?view=pending\|rules\|assets`（默认 `pending`，非法值回落）。不新增 `/logs/*` 子路由 |
+| `/logs` | `LogViewer` | **运维中心**：按 `?tab=board\|assets\|server\|task\|alerts` 挂载对应子页（非法值回落 `board`），一级导航只由侧栏运维中心子项承担，页面内不再重复渲染 Tab 栏；资产数据子视图 `?view=table\|records`（非法值回落 `table`）；提醒子视图 `?view=pending\|rules\|assets`（默认 `pending`，非法值回落）。不新增 `/logs/*` 子路由 |
 | `/instruments/incomplete` | — | **已退休页面的兼容 redirect** → `/logs?tab=assets`（TASK-073；路径保留在 `ROUTE_PATTERNS.ASSET_INTEGRITY`） |
 | `*` | — | 通配 redirect → `/portfolios` |
 
