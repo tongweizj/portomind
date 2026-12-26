@@ -93,7 +93,7 @@ client/src/
 
 家庭级汇总只在 `/family` 展示（`GET /api/family/summary` 的唯一页面消费者），Dashboard 与组合列表不重复。`/family` 也是 TASK-050 前「家庭视图」的旧书签地址。
 
-> **账号与访问控制（TASK-058 U2/U3，2026-10-27 已实施）**：`/login`（不套 `AppLayout`）、`/account`、`/account/users`（独立页，仅 admin）；`AuthProvider`（`queryKey: ['session']`）提供会话；`RequireAuth` 做未登录守卫（→ `/login?next=<原路径>`，`next` 经 `utils/safeNext.js` 净化）；`AppLayout` 在 `mustChangePassword=true` 时把 `/account` 以外的页面替换为「需要修改密码后才能继续」屏；axios 401 拦截 → 清业务缓存 → 跳登录（排除 `/auth/login`、`/auth/session`、`/auth/logout`，否则密码错误会被误判为会话失效）。侧栏主导航不含账户入口；侧栏底部用户区放置 UserMenu（账户设置 / 系统设置（仅 admin）/ 提醒规则 / 退出登录的唯一入口）与 NotificationBell（未读铃铛，默认进入待处理提醒），顶栏只保留面包屑与搜索。契约见 [API_CONTRACT](./API_CONTRACT.md)「认证与错误码」与 FS-authentication。
+> **账号与访问控制（TASK-058 U2/U3，2026-10-27 已实施）**：`/login`（不套 `AppLayout`）、`/account`、`/account/users`（独立页，仅 admin）；`AuthProvider`（`queryKey: ['session']`）提供会话；`RequireAuth` 做未登录守卫（→ `/login?next=<原路径>`，`next` 经 `utils/safeNext.js` 净化）；`AppLayout` 在 `mustChangePassword=true` 时把 `/account` 以外的页面替换为「需要修改密码后才能继续」屏；axios 401 拦截 → 清业务缓存 → 跳登录（排除 `/auth/login`、`/auth/session`、`/auth/logout`，否则密码错误会被误判为会话失效）。侧栏主导航不含账户入口；侧栏底部用户区放置 UserMenu（账户设置 / 系统设置（仅 admin）/ 提醒规则 / 退出登录的唯一入口）与 NotificationBell（未读铃铛，默认进入待处理提醒），顶栏只保留页面标题与搜索。契约见 [API_CONTRACT](./API_CONTRACT.md)「认证与错误码」与 FS-authentication。
 
 ### 2.3 组合详情 Tab
 
@@ -211,10 +211,10 @@ mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `
 
 | 组件 | 职责 |
 |---|---|
-| `layout/AppLayout` | 主框架：Sidebar(232px) + 顶栏(64px，面包屑 + 搜索；铃铛与用户菜单在侧栏底部用户区，#247) + 强制改密闸门 + `<Outlet/>` |
+| `layout/AppLayout` | 主框架：v1.3 外壳（Sidebar 218px + 顶栏 60px，页面标题 + 搜索；内容区最大宽 1280） + 强制改密闸门 + `<Outlet/>`；≤800px 侧栏收为顶部品牌栏 |
 | `layout/UserMenu` | 侧栏底部用户区的账户菜单（向上展开）：身份行（用户名 + 角色同一行、角色弱化）+ 账户设置 + 系统设置（仅 admin）+ 提醒规则 + 退出登录（末位）；点击外部 / `Esc` 关闭；`aria-haspopup/expanded/controls` 齐全；强制改密态除「系统设置」disabled 外均可用（`D11`/`D12`/`D13`） |
 | `layout/NotificationBell` | 侧栏底部用户区的未读铃铛：全局轮询未读数，点击进入待处理提醒（`ROUTES.REMINDERS()`）；强制改密态禁用轮询（#247） |
-| `layout/Sidebar` | **4 项**顶层导航：Dashboard / 家庭投资〔默认 `/family`；二级：家庭总览 / 资产日历 / 组合列表 / 券商账户 / 全部交易〕/ 行情数据〔今日行情 / 交易日历〕/ 运维中心〔`/logs`；二级：提醒〕。激活态用**显式判定函数**而非前缀匹配；展开态不持久化；底部用户区 = UserMenu + NotificationBell + 版本号。**主侧栏导航不放账户入口**（`D12`：账户与登出唯一入口在 UserMenu） |
+| `layout/Sidebar` | v1.3 固定浅灰侧栏：Dashboard / 家庭投资〔家庭总览 / 资产日历 / 组合列表 / 券商账户 / 全部交易〕/ 行情数据〔今日行情 / 交易日历〕/ 运维中心〔任务看板 / 资产数据 / 服务器日志 / 任务日志 / 提醒〕。分组常显、激活项蓝字浅蓝底；底部用户区 = UserMenu + NotificationBell + 版本号。**主侧栏导航不放账户入口**（`D12`：账户与登出唯一入口在 UserMenu） |
 
 ### 5.2 通用
 
@@ -223,7 +223,7 @@ mutation hooks：`useUpsertFxRate` / `useSyncFxRates` / `useCreateAlertRule` / `
 | `DataState` | `LoadingState` / `EmptyState` / `ErrorState` 三态占位，全站复用 |
 | `ButtonGroup` | 按 `type`（`default`/`primary`/`danger`）渲染按钮组 |
 | `TransactionTable` | 交易表格**唯一实现**：中文表头 + `action`/`assetType` 中文映射 + 按币种格式化；可选组合列、操作列；日期自动截取 |
-| `PortfolioCard` | 组合卡片：市值分桶 / 持仓数 / `DriftBadge` / 未读提醒数 |
+| `PortfolioCard` | 旧版组合卡片（保留组件）；v1.3 组合列表改用 `DataTable` 四列表格 |
 
 ### 5.3 业务（组合详情 Tab 子组件）
 
@@ -289,19 +289,19 @@ admin / member 的差异只在 UI 可见性（`useAuth().isAdmin`）；权限口
 
 ### 6.1 Design token（`constants/design-tokens.js`）
 
-与 Ardot 设计稿《PortoMind 投资组合管理工具 Web 设计稿》对齐，**只收当前实际用到的值**，不做完整 theme。
+与 v1.3.0 原型 `docs/prototypes/v1.3-household-overview/tokens.css` 对齐，**只收当前实际用到的值**，不做完整 theme；CSS 变量同值维护在 `client/src/index.css`。
 
 | 组 | 值 |
 |---|---|
-| 背景 | `bgPage #F6F8FA`、`bgCard #FFFFFF` |
-| 边框 | `border #E3E8EE`、`borderStrong #D7DEE6` |
-| 文本 | `textPrimary #0A2540`、`textSecondary #5E6B7E`、`textMuted #8A95A5`、`textInverse #FFFFFF` |
-| 品牌 | `brand #635BFF`、`brandHover #5247DB`、`brandSurface #EEEDFF`、`brandSurfaceHover #E0DEFF` |
-| 状态 | **`up #DF1B41`（A 股涨红）**、**`down #0E9F6E`（A 股跌绿）**、`warn #F5A524`、`danger #E0254B` |
+| 背景 | `bgPage #F5F5F7`、`bgCard #FFFFFF`、`sidebarBg #EEEEEF` |
+| 边框 | `border #E4E4E7` |
+| 文本 | `textPrimary #1D1D1F`、`textSecondary #464649`、`textMuted #636366`、`textInverse #FFFFFF` |
+| 品牌 | `brand #0A6CE0`、`brandHover #085BBF`、`brandSurface #E4EDFC`、激活文字 `#174D96` |
+| 状态 | **`up #C91E42`（A 股涨红）**、**`down #087653`（A 股跌绿）**、`warnText #875000`、`warnBg #FEF6E7`、`danger #992641` |
 | 资产类型 | `stock #0284C7`、`etfOnshore #0E9F6E` |
-| 圆角 | `sm 6px` / `md 8px` / `lg 10px` / `pill 999px` |
-| 布局 | `sidebarWidth 232`、`topbarHeight 64`、`contentPaddingX 32`、`contentPaddingY 24` |
-| 字体 | `sans` = Noto Sans SC 优先 / Inter 兜底；`numeric` = Inter 优先 |
+| 圆角 | `sm 5px` / `md 6px` / `lg 11px` / `pill 999px` |
+| 布局 | `sidebarWidth 218`、`topbarHeight 60`、`contentPaddingX 34`、`contentPaddingY 28`、`contentMaxWidth 1280` |
+| 字体 | `sans` = Inter / Segoe UI / Microsoft YaHei / PingFang SC；`numeric` = Inter / Noto Sans SC |
 
 **涨跌配色遵循 A 股约定（涨红跌绿），与欧美相反——不要「修正」它。**
 
@@ -334,7 +334,7 @@ admin / member 的差异只在 UI 可见性（`useAuth().isAdmin`）；权限口
 2. **注册路由**：`constants/routes.js` 加 `ROUTE_PATTERNS`，若有跳转需求再加 `ROUTES`；`router.jsx` 里挂到 `<Route element={<AppLayout/>}>` 内部（**否则没有 Sidebar**）。
 3. **数据层**：优先在 `hooks/` 新增 Query hook（`queryKey` 用数组，参数对象进 key），**不要**在组件内写 `useEffect` 取数。若只是单页一次性读取，也至少用 `useQuery` 包一层以获得缓存与 `isLoading` 语义。
 4. **service**：若接口尚不存在，先在 `services/<域>.service.js` 加函数，URL 与参数与 [API_CONTRACT.md](./API_CONTRACT.md) 对齐。
-5. **导航**：只有「用户每天要看」的入口才进 Sidebar（当前 4 项，新增需先撤一项）。运维与排障能力统一挂在「运维中心」（`/logs`）内部，用 tab / query param 承载，不新增 URL 直达页或 `/logs/*` 子路由；账户类入口（账户设置 / 系统设置 / 提醒规则 / 退出登录）统一放在侧栏底部用户区 `UserMenu`，通知在紧邻的 `NotificationBell`，不占侧栏主导航项、不进顶栏。
+5. **导航**：v1.3 侧栏按原型分组常显，二级项用链接直达；新增日常入口需先评估侧栏长度。运维与排障能力统一挂在「运维中心」（`/logs`）内部，用 tab / query param 承载，不新增 `/logs/*` 子路由；账户类入口（账户设置 / 系统设置 / 提醒规则 / 退出登录）统一放在侧栏底部用户区 `UserMenu`，通知在紧邻的 `NotificationBell`，不占侧栏主导航项、不进顶栏。
 6. **样式**：优先 token（内联）或已映射的语义 class；不要引入新的色值字面量。
 7. **空态与错误态**：用 `DataState` 的 `EmptyState` / `ErrorState`，不要各写一套。
 
