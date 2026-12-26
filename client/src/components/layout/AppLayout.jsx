@@ -1,17 +1,15 @@
 // src/components/layout/AppLayout.jsx
 // 3.0 原型（docs/prototypes/3.0/portomind-prototype.html）的外壳：
 //   - 顶栏：高 66px、与页面同底色；左侧面包屑（resolveBreadcrumb 统一生成，页面内不再放大标题）
-//   - 右侧：搜索框 + 铃铛（未读徽标，跳 /alerts/rules）+ 账户头像下拉（TASK-058 U2）
+//   - 右侧：搜索框；铃铛与账户菜单在侧栏用户区（#247）
 //   - 内容区最大宽度 1600px 居中
 // 强制改密闸门（TASK-058 U2 / FS §4.2）：mustChangePassword=true 时，除 /account 外的页面
 // 只渲染「需要修改密码后才能继续」屏——业务页不挂载，避免整页并行发请求全 403 的噪声。
 import { useState } from 'react';
-import { Link, Outlet, useLocation, useNavigate } from 'react-router';
-import { Bell, Search } from 'lucide-react';
+import { Link, Outlet, useLocation } from 'react-router';
+import { Search } from 'lucide-react';
 import Sidebar from './Sidebar';
-import UserMenu from './UserMenu';
 import { BreadcrumbContext } from './breadcrumbContext';
-import { useUnreadAlertCount } from '../../hooks/useAlerts';
 import { useAuth } from '../auth/authContext';
 import ForcedChangeScreen from '../auth/ForcedChangeScreen';
 import { resolveBreadcrumb } from '../../constants/breadcrumbs';
@@ -52,12 +50,9 @@ function Breadcrumb({ trail }) {
 }
 
 export default function AppLayout() {
-  const navigate = useNavigate();
   const { pathname } = useLocation();
   const { mustChangePassword } = useAuth();
   const [entityLabel, setEntityLabel] = useState(null);
-  // 强制改密期间只放行改密码/登出/查会话，未读徽标轮询会被 403 → 直接停掉，避免噪声请求
-  const { count } = useUnreadAlertCount({ enabled: !mustChangePassword });
   const forcedPasswordChange = mustChangePassword && pathname !== ROUTES.ACCOUNT;
   const trail = forcedPasswordChange
     ? { title: '需要修改密码', parents: [] }
@@ -89,7 +84,7 @@ export default function AppLayout() {
             <Breadcrumb trail={trail} />
             <div style={{ flex: 1 }} />
 
-            {/* 右侧：搜索 + 铃铛 + 账户下拉（唯一账户/登出入口） */}
+            {/* 右侧搜索；铃铛与账户菜单在侧栏底部用户区 */}
             <div className="relative">
               <input
                 type="text"
@@ -108,46 +103,7 @@ export default function AppLayout() {
               <Search className="absolute" style={{ left: 10, top: 10, color: colors.textMuted }} size={15} />
             </div>
 
-            {/* 提醒中心入口：未读徽标（PRD AL-07 / FAM-03） */}
-            <button
-              type="button"
-              onClick={() => navigate(ROUTES.ALERT_RULES)}
-              title="提醒规则"
-              aria-label={count > 0 ? `提醒规则，${count} 条未读` : '提醒规则'}
-              className="relative flex items-center justify-center transition-colors"
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: radii.pill,
-                border: 'none',
-                backgroundColor: colors.controlBg,
-                cursor: 'pointer',
-              }}
-            >
-              <Bell size={17} color={colors.textSecondary} />
-              {count > 0 && (
-                <span
-                  className="absolute flex items-center justify-center font-semibold"
-                  style={{
-                    top: -5,
-                    right: -5,
-                    minWidth: 18,
-                    height: 18,
-                    padding: '0 4px',
-                    borderRadius: radii.pill,
-                    backgroundColor: colors.danger,
-                    color: colors.textInverse,
-                    fontSize: 10,
-                    lineHeight: 1,
-                  }}
-                >
-                  {count > 99 ? '99+' : count}
-                </span>
-              )}
-            </button>
-
-            {/* TASK-058 U2：账户设置 / 系统设置（仅 admin）/ 提醒规则 / 退出登录 */}
-            <UserMenu />
+            {/* 铃铛与账户设置已迁入侧栏底部用户区（#247） */}
           </header>
 
           <main className="flex-1" style={{ minWidth: 0 }}>

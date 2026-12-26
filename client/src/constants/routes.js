@@ -1,6 +1,7 @@
 // 前端路径的唯一定义处：
 //   - ROUTE_PATTERNS：`router.jsx` 注册用的模板（含 `:id` 占位）
 //   - ROUTES：页面跳转用的路径与生成器；页面里不要再手写路径字符串
+import { DEFAULT_REMINDER_VIEW, LOG_TAB_ALERTS, LOG_TAB_PARAM, REMINDER_VIEW_PARAM } from './logTabs.js';
 
 // 组合详情未指定 Tab（或 Tab 名无法识别）时落到的默认 Tab
 export const PORTFOLIO_DEFAULT_TAB = 'positions';
@@ -59,6 +60,11 @@ export const ROUTES = Object.freeze({
   DASHBOARD: ROUTE_PATTERNS.DASHBOARD,
   ALERT_RULES: ROUTE_PATTERNS.ALERT_RULES,
   LOGS: ROUTE_PATTERNS.LOGS,
+  REMINDERS: (view = DEFAULT_REMINDER_VIEW, { portfolioId } = {}) => {
+    const query = new URLSearchParams({ [LOG_TAB_PARAM]: LOG_TAB_ALERTS, [REMINDER_VIEW_PARAM]: view });
+    if (portfolioId) query.set('portfolioId', portfolioId);
+    return `${ROUTE_PATTERNS.LOGS}?${query}`;
+  },
   PRICES: ROUTE_PATTERNS.PRICES,
   LOGIN: ROUTE_PATTERNS.LOGIN,
   ACCOUNT: ROUTE_PATTERNS.ACCOUNT,

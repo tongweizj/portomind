@@ -8,6 +8,10 @@ export const getFamilySummary = async () =>
 export const getFamilyDay = async (date) =>
   (await api.get('/family/day', { params: { date } })).data;
 
+// ── 年度资产比较（#245） ──
+export const getAnnualComparison = async (year) =>
+  (await api.get('/family/annual-comparison', { params: { year } })).data;
+
 // ── 汇率管理 ──
 export const getFxRates = async () =>
   (await api.get('/family/fx/rates')).data;

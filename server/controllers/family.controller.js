@@ -12,6 +12,11 @@ const { success, failure } = require('../utils/apiResponse');
 exports.getFamilyDay = handleServiceError(async (req, res) =>
   success(res, await householdDay.getHouseholdDay(req.query.date)));
 
+// ─────────────────────── 年度资产比较（#245） ───────────────────────
+
+exports.getAnnualComparison = handleServiceError(async (req, res) =>
+  success(res, await householdDay.getAnnualComparison(Number(req.query.year))));
+
 // ─────────────────────── 家庭汇总（FAM-01/02/04） ───────────────────────
 
 exports.getFamilySummary = async (req, res, next) => {

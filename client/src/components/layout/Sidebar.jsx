@@ -3,7 +3,7 @@
 //   - 宽 216px、灰底 #E4E4E4；Logo 为品牌横版标志（BrandLogo，#153）
 //   - 顶层 4 项：Dashboard / 家庭投资（可展开子项：家庭总览、组合列表、券商账户、全部交易）/ 行情数据 / 运维中心
 //   - 图标统一品牌蓝；激活项用中灰底 + 主文字色
-//   - 底部只留分隔线与版本注记，不含任何账户入口（账户/登出唯一入口在顶栏头像下拉，TASK-058 U2）
+//   - 底部用户区：账户菜单（向上展开）与通知铃铛，版本号在其下（#247）
 // 信息架构沿革：TASK-044 交易收拢为组合子资源；TASK-050 移除「家庭视图」；
 //   TASK-058 U2「提醒规则」移入顶栏头像下拉；TASK-067 `/logs` 改名「运维中心」；
 //   TASK-122 首页改名 Dashboard，「组合管理」改为「家庭投资」并默认打开家庭总览。
@@ -13,8 +13,11 @@ import {
   LayoutGrid, Layers, LineChart, FileText, ChevronRight
 } from 'lucide-react';
 import { ROUTE_PATTERNS, ROUTES } from '../../constants/routes';
+import { LOG_TAB_ALERTS, LOG_TAB_PARAM } from '../../constants/logTabs';
 import { colors, layout, fontStack, radii } from '../../constants/design-tokens';
 import { BrandLogo } from '../BrandLogo';
+import NotificationBell from './NotificationBell';
+import UserMenu from './UserMenu';
 import { parentClick } from '../../utils/sidebarNav';
 
 // 「组合列表」族：组合增删改查与详情 Tab 都算它的落点。
@@ -56,7 +59,19 @@ const navItems = [
       { to: ROUTES.TRADING_CALENDAR, label: '交易日历', active: (p) => p === ROUTES.TRADING_CALENDAR },
     ],
   },
-  { to: ROUTES.LOGS, icon: FileText, label: '运维中心', active: (p) => p.startsWith(ROUTES.LOGS) },
+  {
+    to: ROUTES.LOGS,
+    icon: FileText,
+    label: '运维中心',
+    active: (p) => p.startsWith(ROUTES.LOGS),
+    children: [
+      {
+        to: ROUTES.REMINDERS(),
+        label: '提醒',
+        active: (p, search) => p === ROUTES.LOGS && new URLSearchParams(search).get(LOG_TAB_PARAM) === LOG_TAB_ALERTS,
+      },
+    ],
+  },
 ];
 
 const itemStyle = (isActive) => ({
@@ -75,7 +90,7 @@ const itemStyle = (isActive) => ({
 });
 
 export default function Sidebar() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
   // OQ4 / AC11：子项默认收起，由 chevron 切换；展开态按父项（label）各自记录，互不影响，
   // **不持久化**（仅组件内 useState，不写 localStorage/sessionStorage），刷新即回到收起态。
@@ -101,7 +116,7 @@ export default function Sidebar() {
 
       <nav aria-label="主导航" className="flex-1 flex flex-col" style={{ padding: '0 13px', gap: 5 }}>
         {navItems.map(({ to, icon: Icon, label, active, children, toggleOnClick }) => {
-          const childActive = Boolean(children?.some(child => child.active(pathname)));
+          const childActive = Boolean(children?.some(child => child.active(pathname, search)));
           const isActive = childActive || Boolean(active?.(pathname));
           const icon = <Icon size={18} color={colors.brand} strokeWidth={isActive ? 2.2 : 1.8} style={{ flex: '0 0 18px' }} />;
 
@@ -166,7 +181,7 @@ export default function Sidebar() {
               </div>
 
               {expanded && children.map(child => {
-                const on = child.active(pathname);
+                const on = child.active(pathname, search);
                 return (
                   <Link
                     key={child.to + child.label}
@@ -183,10 +198,14 @@ export default function Sidebar() {
         })}
       </nav>
 
-      {/* 底部：只保留版本注记（账户/登出唯一入口在顶栏头像下拉） */}
-      <div style={{ padding: '0 16px 23px' }}>
+      {/* 底部用户区：账户菜单向上展开，右侧铃铛默认进入待处理提醒 */}
+      <div style={{ padding: '0 14px 18px' }}>
         <div style={{ height: 1, backgroundColor: colors.borderStrong, margin: '0 4px 10px' }} />
-        <div className="flex items-center" style={{ gap: 8, color: colors.textMuted, fontSize: 12, padding: '5px 4px 0' }}>
+        <div className="flex items-center" style={{ gap: 6 }}>
+          <div style={{ flex: 1, minWidth: 0 }}><UserMenu /></div>
+          <NotificationBell />
+        </div>
+        <div className="flex items-center" style={{ gap: 8, color: colors.textMuted, fontSize: 12, padding: '8px 4px 0' }}>
           <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: colors.brand }} />
           v{__APP_VERSION__} · 自托管
         </div>
