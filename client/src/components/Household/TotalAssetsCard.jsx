@@ -1,14 +1,17 @@
-// 家庭总资产（RMB 折算）—— 纯展示组件，只在「家庭总览」使用（TASK-122）。
+// 家庭总资产（RMB 折算）—— v1.3.0 白色 Hero：金额 / 数据时点 / 本次估值问题内联展开 / 各币种原币余额。
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { ROUTES } from '../../constants/routes';
-import { formatCny, formatCurrencyAmount } from '../../utils/priceDisplay';
+import { formatCurrencyAmount } from '../../utils/priceDisplay';
+import { formatCnyFixed, missingReasonText } from '../../utils/householdDisplay';
+import { formatMoney } from '../../utils/ledgerDisplay';
+import { stalePriceText } from '../../utils/priceFreshness';
 
-/** 币种展示顺序：CNY → USD → CAD → HKD，其余字母序（AC-07）。 */
-const SUBTOTAL_ORDER = ['CNY', 'USD', 'CAD', 'HKD'];
+const SUBTOTAL_ORDER = ['USD', 'CAD', 'CNY', 'HKD'];
 
-function formatSubtotal(buckets) {
-  if (!buckets || Object.keys(buckets).length === 0) return null;
-  const keys = Object.keys(buckets).sort((a, b) => {
+function sortedCurrencies(buckets) {
+  const keys = Object.keys(buckets || {});
+  return keys.sort((a, b) => {
     const ai = SUBTOTAL_ORDER.indexOf(a);
     const bi = SUBTOTAL_ORDER.indexOf(b);
     if (ai !== -1 && bi !== -1) return ai - bi;
@@ -16,38 +19,100 @@ function formatSubtotal(buckets) {
     if (bi !== -1) return 1;
     return a.localeCompare(b);
   });
-  return keys.map(k => {
-    const amount = buckets[k]?.amount;
-    if (amount == null) return `${k} —`;
-    return formatCurrencyAmount(amount, k);
-  }).join(' · ');
 }
 
 export default function TotalAssetsCard({ summary }) {
-  const subtotal = formatSubtotal(summary.buckets);
+  const [open, setOpen] = useState(false);
+  const missing = summary.missing || [];
+  const stale = summary.stalePrices || [];
+  const negative = summary.negativeCash || [];
+  const issueCount = missing.length + stale.length + negative.length;
+  const currencies = sortedCurrencies(summary.buckets);
+  const asOfDate = new Date(summary.asOf).toLocaleDateString('en-CA');
+
+  const rowClass = 'flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b py-2 text-[13px] last:border-0';
+  const linkClass = 'font-semibold underline';
+
   return (
-    <section
-      aria-label="家庭总资产"
-      className="rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 p-6 text-white shadow-lg"
-    >
-      <p className="text-blue-100 text-sm">家庭总资产（持仓市值 + 现金，RMB 折算）</p>
-      <div className="flex flex-wrap items-center gap-3 mt-1">
-        <p className="text-4xl font-bold">{formatCny(summary.totalCny)}</p>
-        {summary.missing.length > 0 && (
-          <Link
-            to={ROUTES.REMINDERS('assets')}
-            className="rounded-md px-2.5 py-1 text-xs font-semibold no-underline"
-            style={{ backgroundColor: 'rgba(255,246,231,.95)', color: 'var(--warn-text, #875000)' }}
+    <section aria-label="家庭总资产" className="rounded-[11px] border border-[var(--border)] bg-white p-6">
+      <div className="grid items-start gap-x-3 gap-y-1" style={{ gridTemplateColumns: 'minmax(0, 1fr) auto' }}>
+        <p className="text-[clamp(32px,4vw,56px)] font-bold leading-[1.12] tracking-[-0.055em] tabular-nums">
+          {formatCnyFixed(summary.totalCny)}
+        </p>
+        {issueCount > 0 ? (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 rounded-[5px] px-2 py-1 text-xs font-semibold"
+            style={{ backgroundColor: 'var(--warn-bg)', color: 'var(--warn-t)' }}
+            aria-expanded={open}
+            aria-controls="valuation-issues"
+            onClick={() => setOpen(value => !value)}
           >
-            估值不完整 ›
-          </Link>
-        )}
+            {missing.length > 0 ? '估值不完整' : `${issueCount} 项待核对`}
+            <span aria-hidden="true" style={{ display: 'inline-block', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}>›</span>
+          </button>
+        ) : null}
+        <time dateTime={asOfDate} className="text-[13px] text-[var(--muted)]" style={{ gridColumn: '1 / -1' }}>{asOfDate}</time>
       </div>
-      {subtotal && <p className="text-blue-100 text-sm mt-1">{subtotal}</p>}
-      <p className="text-blue-200 text-xs mt-2">
-        数据时点：{new Date(summary.asOf).toLocaleString('zh-CN')}
-        {summary.missing.length > 0 && ' · 不含下列无法估值或折算的部分'}
-      </p>
+
+      {open && issueCount > 0 && (
+        <div id="valuation-issues" className="mt-4 rounded-lg border px-4 pb-2 pt-1" style={{ backgroundColor: '#fffaf0', borderColor: '#f1dfb8' }}>
+          <ul>
+            {missing.map(item => (
+              <li key={`missing-${item.accountId}-${item.currency}`} className={rowClass} style={{ borderColor: '#f1dfb8' }}>
+                <strong style={{ color: 'var(--warn-t)' }}>估值缺项</strong>
+                <span className="min-w-0 flex-1">{item.accountName} · {item.currency}：{missingReasonText(item).join('、') || '估值依据不完整'}</span>
+                <span className="flex shrink-0 gap-3">
+                  {(item.symbols || []).slice(0, 2).map(row => (
+                    <Link key={row.symbol} to={ROUTES.PRICE_HISTORY(row.symbol)} className={linkClass}>查看 {row.symbol}</Link>
+                  ))}
+                  <Link to={ROUTES.BROKERAGE_ACCOUNT_DETAIL(item.accountId)} className={linkClass}>查看账户</Link>
+                </span>
+              </li>
+            ))}
+            {stale.map(item => (
+              <li key={`stale-${item.accountId ?? ''}-${item.symbol}`} className={rowClass} style={{ borderColor: '#f1dfb8' }}>
+                <strong style={{ color: 'var(--warn-t)' }}>过期行情</strong>
+                <span className="min-w-0 flex-1">{stalePriceText(item)}</span>
+                <span className="flex shrink-0 gap-3">
+                  <Link to={ROUTES.PRICE_HISTORY(item.symbol)} className={linkClass}>查看价格</Link>
+                  {item.accountId && <Link to={ROUTES.BROKERAGE_ACCOUNT_DETAIL(item.accountId)} className={linkClass}>查看账户</Link>}
+                </span>
+              </li>
+            ))}
+            {negative.map(item => (
+              <li key={`negative-${item.accountId}-${item.currency}`} className={rowClass} style={{ borderColor: '#f1dfb8' }}>
+                <strong style={{ color: 'var(--warn-t)' }}>负现金</strong>
+                <span className="min-w-0 flex-1">{item.accountName} · {item.currency}：{formatCurrencyAmount(item.amount, item.currency)}</span>
+                <Link to={ROUTES.BROKERAGE_ACCOUNT_DETAIL(item.accountId)} className={linkClass}>查看账户</Link>
+              </li>
+            ))}
+          </ul>
+          <Link to={ROUTES.REMINDERS('assets')} className="mt-1 inline-block text-[13px] font-semibold" style={{ color: 'var(--brand-ink)' }}>
+            在提醒页查看全部
+          </Link>
+        </div>
+      )}
+
+      {currencies.length > 0 && (
+        <dl
+          className="mt-5 grid gap-3 border-t pt-4"
+          style={{ borderColor: 'var(--border)', gridTemplateColumns: `repeat(${currencies.length}, minmax(0, 1fr))` }}
+          aria-label="各币种原币金额"
+        >
+          {currencies.map((currency, index) => {
+            const bucket = summary.buckets[currency];
+            return (
+              <div key={currency} style={{ borderLeft: index > 0 ? '1px solid var(--border)' : undefined, paddingLeft: index > 0 ? 14 : undefined }}>
+                <dt className="text-xs text-[var(--muted)]">{currency}</dt>
+                <dd className="mt-1 whitespace-nowrap text-[15px] font-semibold tabular-nums">
+                  {bucket?.amount == null ? '—' : formatMoney(bucket.amount)}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+      )}
     </section>
   );
 }

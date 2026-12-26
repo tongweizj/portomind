@@ -69,6 +69,7 @@ export default function UserMenu() {
     <div ref={rootRef} style={{ position: 'relative', minWidth: 0 }}>
       <button
         type="button"
+        className="ui-user-menu-button"
         onClick={() => setOpen((value) => !value)}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -109,7 +110,7 @@ export default function UserMenu() {
         >
           {initial}
         </span>
-        <span style={{ display: 'grid', minWidth: 0, flex: 1, lineHeight: 1.35 }}>
+        <span className="pm-user-name" style={{ display: 'grid', minWidth: 0, flex: 1, lineHeight: 1.35 }}>
           <strong style={{ fontSize: 13, color: colors.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {user.username}
           </strong>
@@ -118,6 +119,7 @@ export default function UserMenu() {
           </small>
         </span>
         <ChevronDown
+          className="pm-user-caret"
           size={14}
           color={colors.textMuted}
           aria-hidden="true"
@@ -134,7 +136,7 @@ export default function UserMenu() {
             position: 'absolute',
             left: 0,
             bottom: 'calc(100% + 10px)',
-            width: 210,
+            width: 196,
             backgroundColor: colors.bgCard,
             border: `1px solid ${colors.border}`,
             borderRadius: radii.lg,
