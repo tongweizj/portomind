@@ -262,6 +262,34 @@ test('年度比较端点受统一认证闸门保护，非法与未来年份在�
   }
 });
 
+test('全年无完整日需倒推 300+ 天时，行情与日历查询不随候选日线性增长', async (t) => {
+  clock(t); // 多伦多 2026-12-15：2026 终点 12-14，要从 12-14 倒推至 01-01 才确认无完整日
+  await SourceAccount.create({ _id: IDS.tfsa, alias: '性能样本' });
+  await Transaction.insertMany([
+    { sourceAccountId: IDS.tfsa, action: 'cash_in', currency: 'CNY', cashCurrency: 'CNY', cashAmount: 1000, date: new Date('2025-01-01T00:00:00.000Z'), dateKind: 'date', sequence: 0 },
+    { sourceAccountId: IDS.tfsa, action: 'buy', symbol: 'NOPRICE.SS', assetType: 'etf', market: 'CN-SH', currency: 'CNY', quantity: 1, price: 10, fee: 0, date: new Date('2026-01-01T00:00:00.000Z'), dateKind: 'date', sequence: 1 }
+  ]);
+
+  const originalExec = mongoose.Query.prototype.exec;
+  const queries = {};
+  let total = 0;
+  mongoose.Query.prototype.exec = async function profiledExec(...args) {
+    total += 1;
+    queries[this.model.modelName] = (queries[this.model.modelName] || 0) + 1;
+    return originalExec.apply(this, args);
+  };
+  let data;
+  try {
+    data = await annual(2026);
+  } finally {
+    mongoose.Query.prototype.exec = originalExec;
+  }
+
+  assert.deepEqual([data.comparable, data.reason], [false, 'NO_END_VALUATION']);
+  assert.equal(data.startDate, '2025-12-31');
+  assert.ok(total <= 30, `倒推 348 天应预载行情/日历，实际查询 ${total} 次：${JSON.stringify(queries)}`);
+});
+
 // ── 纯函数：真实数据无法构造的分支（覆盖单调递增，移出 / 无交集只能在这里钉住） ──
 
 const { compareAnnualDays } = require('@portomind/shared/services/householdDay/annualComparison');
