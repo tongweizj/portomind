@@ -2,8 +2,8 @@
 // getHouseholdDay（按日查账）与年度比较（annualComparison.js，多个候选日共用同一份账本）都在这里编排，
 // 保证两条链路用的是同一套 readAccountDay / 取价 / 取汇率 / valueDay 估值内核。
 //
-// options.cache（Map）：同一次请求内跨候选日复用行情与日历查询结果（quotes.js 按 symbol / 业务日 / 币种 / 日期键控）；
-// 单日查询不传，行为与原来完全一致。
+// options.cache（Map）：同一次请求内复用查询；再传 historyStart / historyEnd 时行情、日历与汇率按扫描范围各预载一次，
+// 候选日只在内存中取值（年度比较）。单日查询不传，行为与原来完全一致。
 
 const Portfolio = require('../../models/portfolio');
 const { displayName } = require('../brokerageAccount.service');
@@ -32,14 +32,14 @@ function accountReadings(ledgers, day) {
 }
 
 /** 生成某个家庭日的完整响应（读数 + 估值）。day 为 resolveHouseholdDay 的结果。 */
-async function buildHouseholdDay(day, { portfolios, ledgers, now = new Date(), cache } = {}) {
+async function buildHouseholdDay(day, { portfolios, ledgers, now = new Date(), cache, historyStart, historyEnd } = {}) {
   const accounts = accountReadings(ledgers, day);
   const groups = groupAccounts(portfolios, accounts);
   const holdings = accounts.flatMap(account => account.positions);
   const currencies = [...holdings, ...accounts.flatMap(account => account.cash)].map(row => row.currency || 'UNKNOWN');
   const [priceQuotes, rateQuotes] = await Promise.all([
-    loadPriceQuotes(holdings, day, { now, cache }),
-    loadRateQuotes(currencies, day, { cache })
+    loadPriceQuotes(holdings, day, { now, cache, historyStart, historyEnd }),
+    loadRateQuotes(currencies, day, { cache, historyEnd })
   ]);
   return {
     ...day,
