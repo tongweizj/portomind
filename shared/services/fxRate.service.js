@@ -179,6 +179,23 @@ async function getRateAsOf(currency, instant = new Date()) {
   return picked ? present(picked) : null;
 }
 
+/**
+ * 一次读取截至 through 的可信报价日序列（按日期升序，每日只留优先级最高的一笔）。
+ * 年度比较需按多个候选日反复取「不晚于该日」的汇率，避免逐日把全部历史记录读进内存。
+ */
+async function getQuoteSeriesAsOf(currency, through = new Date()) {
+  const docs = await FxRate.find({ currency: String(currency).toUpperCase(), date: { $lte: through } })
+    .select({ currency: 1, date: 1, source: 1, rateToCny: 1, dateBasis: 1 }).sort({ date: 1 }).lean();
+  const byDate = new Map();
+  for (const doc of docs) {
+    if (basisOf(doc) !== FX_DATE_BASIS.QUOTE) continue;
+    const date = dateString(doc.date);
+    const current = byDate.get(date);
+    if (!current || priorityOf(doc) < priorityOf(current)) byDate.set(date, doc);
+  }
+  return [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, doc]) => present(doc));
+}
+
 // 历史回填后全表有数万条：先只读近期，任一币种近期没有可信报价时才读全表。
 const RECENT_LOOKBACK_DAYS = 60;
 
@@ -354,6 +371,7 @@ module.exports = {
   getRatesForDate,
   getRatesForRange,
   getRateAsOf,
+  getQuoteSeriesAsOf,
   getLatestRates,
   getLatestRateQuotes,
   getLatestRateDocs,
