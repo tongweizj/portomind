@@ -52,13 +52,30 @@ export function priceStatusText({ priceStatus, priceDate, expectedDate, lastQuot
 
 export const rateText = ({ currency, rate }) => (currency === 'CNY' || rate == null ? '—' : `1 ${currency} = ${rate} CNY`);
 
-export function rateStatusText({ currency, rateStatus, rateDate, rateBasis, lastRate }) {
+const RATE_SOURCE_SHORT = { valet: 'Valet', 'er-api': 'er-api', h10: 'H.10', manual: '人工录入' };
+const rateSourceShort = source => RATE_SOURCE_SHORT[source] || source;
+
+function referenceQuoteText(referenceQuote) {
+  if (!referenceQuote) return '';
+  const source = referenceQuote.sourceLabel || rateSourceShort(referenceQuote.source) || '未知来源';
+  const sync = referenceQuote.dateBasis === 'sync' ? '（仅同步日期）' : '';
+  return `；${referenceQuote.date} ${source} 仅供参考${sync}`;
+}
+
+/** 参考汇率依据（#256）：同日报价 / 有效沿用 / 缺项（所需报价日 + 仅作参考的旧报价）。 */
+export function rateStatusText({ currency, rateStatus, rateDate, requiredDate, referenceQuote, lastRate }) {
   if (currency === 'CNY') return '—';
-  if (rateStatus === 'overdue') return `应到未到；最近 ${lastRate.rate} @ ${lastRate.date}，未采用`;
-  if (rateStatus === 'missing') return '缺汇率';
-  let text = rateStatus === 'current' ? '当日' : `沿用 ${rateDate} 报价`;
-  if (rateStatus === 'unconfirmed') text += '（是否停发待核实）';
-  return rateBasis === 'sync' ? `${text}（仅同步日期）` : text;
+  if (rateStatus === 'current') return '同日报价';
+  if (rateStatus === 'carried') return rateDate ? `有效沿用 ${rateDate} 报价` : '有效沿用报价';
+  const reference = referenceQuote || (lastRate ? { date: lastRate.date, source: lastRate.source } : null);
+  if (rateStatus === 'overdue') {
+    return `${requiredDate ? `缺 ${requiredDate} 报价` : '汇率应到未到'}${referenceQuoteText(reference)}`;
+  }
+  if (rateStatus === 'missing') {
+    return `${requiredDate ? `缺 ${requiredDate} 报价` : '缺汇率'}${referenceQuoteText(reference)}`;
+  }
+  // 兼容存量旧状态：不再出现「是否停发待核实」措辞。
+  return rateDate ? `沿用 ${rateDate} 报价` : '缺汇率';
 }
 
 const PRICE_SOURCES = { MANUAL: '人工录入', HISTORY: '历史行情', DAILY: '日常同步' };
@@ -116,15 +133,17 @@ export function gapLink({ accountId, fix }, { isAdmin } = {}) {
   return { to: ROUTES.BROKERAGE_ACCOUNT_DETAIL(accountId), label: '到账户账本核对' };
 }
 
-/** 本次估值里确定沿用旧报价的项目（休市等，不是缺项，金额照常计入）。 */
+/** 本次估值里确定沿用旧报价的项目（休市等，不是缺项，金额照常计入）；保留原报价日与来源。 */
 export function carriedQuotes({ accounts }) {
   const carried = new Set();
   for (const { holdings, byCurrency } of accounts) {
-    for (const { symbol, priceStatus, priceDate } of holdings) {
-      if (priceStatus === 'carried') carried.add(`${symbol} 价格 ${priceDate}`);
+    for (const { symbol, priceStatus, priceDate, priceSource } of holdings) {
+      if (priceStatus !== 'carried') continue;
+      carried.add(`${symbol} 价格 ${priceDate}${priceSource ? `（${priceSourceText(priceSource)}）` : ''}`);
     }
-    for (const { currency, rateStatus, rateDate } of byCurrency) {
-      if (currency !== 'CNY' && rateStatus === 'carried') carried.add(`${currency} 汇率 ${rateDate}`);
+    for (const { currency, rateStatus, rateDate, rateSource } of byCurrency) {
+      if (currency === 'CNY' || rateStatus !== 'carried') continue;
+      carried.add(`${currency} 汇率 ${rateDate}${rateSource ? `（${rateSourceShort(rateSource)}）` : ''}`);
     }
   }
   return [...carried];

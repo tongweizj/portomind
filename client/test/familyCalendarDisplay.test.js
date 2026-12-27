@@ -36,13 +36,25 @@ test('价格依据区分沿用与应到未到，并保留原报价日', () => {
   assert.equal(priceStatusText({ priceStatus: 'missing' }), '缺报价');
 });
 
-test('汇率写明折算方向与沿用情况', () => {
+test('汇率依据区分同日报价、有效沿用与缺项，并保留所需报价日与仅参考旧报价', () => {
   assert.equal(rateText({ currency: 'USD', rate: 7.12 }), '1 USD = 7.12 CNY');
   assert.equal(rateText({ currency: 'CNY', rate: 1 }), '—');
-  assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'carried', rateDate: '2026-10-09' }), '沿用 2026-10-09 报价');
-  assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'overdue', lastRate: { rate: 5.1, date: '2026-10-06' } }),
-    '应到未到；最近 5.1 @ 2026-10-06，未采用');
-  assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'current', rateBasis: 'sync', rateDate: '2026-10-12' }), '当日（仅同步日期）');
+  assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'current', rateDate: '2026-12-24', rateSource: 'valet' }), '同日报价');
+  assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'carried', rateDate: '2026-10-09', rateSource: 'valet' }),
+    '有效沿用 2026-10-09 报价');
+  assert.equal(rateStatusText({
+    currency: 'CAD', rateStatus: 'overdue', requiredDate: '2026-12-24',
+    referenceQuote: { date: '2026-12-23', rateToCny: 5.2, source: 'valet', sourceLabel: 'Valet', dateBasis: 'quote' }
+  }), '缺 2026-12-24 报价；2026-12-23 Valet 仅供参考');
+  assert.equal(rateStatusText({
+    currency: 'CAD', rateStatus: 'missing', requiredDate: '2026-12-24',
+    referenceQuote: { date: '2026-12-24', rateToCny: 5.2, source: 'er-api', sourceLabel: 'er-api（备份）', dateBasis: 'sync' }
+  }), '缺 2026-12-24 报价；2026-12-24 er-api（备份） 仅供参考（仅同步日期）');
+  assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'missing', requiredDate: '2026-12-24' }), '缺 2026-12-24 报价');
+  assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'missing' }), '缺汇率');
+  assert.equal(rateStatusText({ currency: 'CNY', rateStatus: 'current', rate: 1 }), '—');
+  // 计划停发的有效沿用不再出现旧的「是否停发待核实」措辞
+  assert.doesNotMatch(rateStatusText({ currency: 'CAD', rateStatus: 'carried', rateDate: '2026-12-24' }), /待核实/);
 });
 
 // ── #235 缺项定位 ──
@@ -71,16 +83,16 @@ test('缺项映射到已有核对入口', () => {
   assert.deepEqual(link({ kind: 'ledger' }), { to: '/brokerage-accounts/a1', label: '到账户账本核对' });
 });
 
-test('确定的沿用单独列出（同一标的跨账户只列一次）；未能确认的沿用不混在其中', () => {
-  const holding = (symbol, priceStatus, priceDate) => ({ symbol, priceStatus, priceDate });
-  const rate = (currency, rateStatus, rateDate) => ({ currency, rateStatus, rateDate });
+test('确定的沿用单独列出（同一标的跨账户只列一次）并保留日期与来源；未能确认的沿用不混在其中', () => {
+  const holding = (symbol, priceStatus, priceDate, priceSource = null) => ({ symbol, priceStatus, priceDate, priceSource });
+  const rate = (currency, rateStatus, rateDate, rateSource = null) => ({ currency, rateStatus, rateDate, rateSource });
   const valuation = {
     accounts: [
-      { holdings: [holding('XIU.TO', 'carried', '2026-10-09'), holding('VTI.US', 'current', '2026-10-12')], byCurrency: [rate('CAD', 'carried', '2026-10-09'), rate('CNY', 'current', null)] },
-      { holdings: [holding('XIU.TO', 'carried', '2026-10-09'), holding('AAPL.US', 'awaiting', '2026-10-09')], byCurrency: [rate('USD', 'unconfirmed', '2026-10-09')] }
+      { holdings: [holding('XIU.TO', 'carried', '2026-10-09', 'HISTORY'), holding('VTI.US', 'current', '2026-10-12')], byCurrency: [rate('CAD', 'carried', '2026-10-09', 'valet'), rate('CNY', 'current', null)] },
+      { holdings: [holding('XIU.TO', 'carried', '2026-10-09', 'HISTORY'), holding('AAPL.US', 'awaiting', '2026-10-09')], byCurrency: [rate('USD', 'unconfirmed', '2026-10-09')] }
     ]
   };
-  assert.deepEqual(carriedQuotes(valuation), ['XIU.TO 价格 2026-10-09', 'CAD 汇率 2026-10-09']);
+  assert.deepEqual(carriedQuotes(valuation), ['XIU.TO 价格 2026-10-09（历史行情）', 'CAD 汇率 2026-10-09（Valet）']);
 });
 
 test('提示与缺项分开：照常计入的归提示，并指出是否含未能确认的报价', () => {
@@ -95,7 +107,7 @@ test('提示与缺项分开：照常计入的归提示，并指出是否含未�
   assert.equal(hasUnverifiedQuotes([{ code: 'COST_UNKNOWN', impact: 'none' }]), false);
   assert.deepEqual(['PRICE_AWAITING', 'FX_RATE_UNCONFIRMED', 'SETTLEMENT_UNKNOWN', 'OPENING_SETTLEMENT_UNCONFIRMED', 'COST_UNKNOWN'].map(gapKindText),
     ['新收盘价未到', '汇率沿用待核实', '结算待核对', '期初结算待核对', '成本待核对']);
-  assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'unconfirmed', rateDate: '2026-10-09' }), '沿用 2026-10-09 报价（是否停发待核实）');
+  assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'unconfirmed', rateDate: '2026-10-09' }), '沿用 2026-10-09 报价');
 });
 
 test('缺项键区分账户、代码、标的与币种', () => {
