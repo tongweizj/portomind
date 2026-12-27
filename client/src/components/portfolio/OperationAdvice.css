@@ -1,0 +1,218 @@
+/* 操作建议页（#262，对齐 v1.4 rebalance.css 的 .rb-* 布局） */
+.op-page { font-family: var(--font-sans, inherit); }
+.op-back {
+  display: inline-block;
+  margin-top: 8px;
+  color: var(--brand);
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.op-back:hover { text-decoration: underline; }
+.op-page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 20px;
+  margin: 14px 0 17px;
+}
+.op-page-head h2 {
+  margin: 0;
+  font-size: clamp(23px, 3vw, 29px);
+  font-weight: 730;
+  letter-spacing: -.035em;
+}
+.op-page-head p, .op-card-head p {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.op-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.op-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.28fr;
+  margin: 0 0 16px;
+  padding: 17px 21px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--card);
+}
+.op-summary > div { min-width: 0; padding: 0 17px; }
+.op-summary > div:first-child { padding-left: 0; }
+.op-summary > div + div { border-left: 1px solid var(--border); }
+.op-summary dt, .op-summary small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.op-summary dd {
+  margin: 4px 0;
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+}
+.op-card { margin-bottom: 16px; overflow: hidden; }
+.op-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px 14px;
+  padding: 16px 20px;
+}
+.op-card-head h3 { margin: 0; font-size: 17px; line-height: 1.35; }
+.op-records { list-style: none; margin: 0; padding: 0; }
+.op-record {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto 14px;
+  gap: 10px 17px;
+  align-items: center;
+  min-height: 68px;
+  padding: 11px 20px;
+  border-top: 1px solid var(--border);
+  color: inherit;
+  text-decoration: none;
+}
+.op-record:hover { background: #f4f7fe; }
+.op-record:focus-visible { outline-offset: -3px; }
+.op-record-time { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.op-record-time small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.op-record-copy strong { color: var(--brand); font-size: 14px; }
+.op-record-copy small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.op-chevron { color: var(--brand); font-size: 22px; justify-self: end; }
+.op-pill {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.op-neutral { background: #e9effa; color: #244d88; }
+.op-reviewed { background: var(--success-bg); color: var(--down); }
+.op-empty {
+  padding: 26px 20px 29px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+  color: var(--muted);
+}
+.op-empty h4 { margin: 0 0 7px; color: var(--ink); }
+.op-empty p { margin: 0; }
+.op-empty .ui-btn { margin-top: 12px; }
+.op-status:not(:empty) {
+  position: sticky;
+  bottom: 12px;
+  width: fit-content;
+  margin-left: auto;
+  padding: 9px 14px;
+  color: var(--down);
+  background: var(--success-bg);
+  border: 1px solid #bee0cd;
+  border-radius: 8px;
+  font-weight: 650;
+}
+.op-readings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  padding: 11px 20px;
+  background: #f6f8fc;
+  border-top: 1px solid #e6ebf5;
+  color: var(--muted);
+}
+.op-readings strong { margin-left: 5px; color: var(--brand); }
+.op-trigger-table, .op-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.op-trigger-table { min-width: 370px; }
+.op-table { min-width: 615px; }
+.op-trigger-table thead, .op-table thead { background: var(--thead-bg); color: var(--ink2); }
+.op-trigger-table th, .op-trigger-table td,
+.op-table th, .op-table td { padding: 10px 14px; text-align: left; }
+.op-trigger-table thead th:first-child { width: 34%; }
+.op-table th, .op-table td { text-align: right; }
+.op-table td:first-child, .op-table th:first-child { text-align: left; padding-left: 20px; }
+.op-table td:last-child, .op-table th:last-child { padding-right: 20px; }
+.op-trigger-table tbody tr + tr, .op-table tbody tr + tr { border-top: 1px solid var(--border); }
+.op-trigger-table tbody small, .op-table tbody small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.op-table .op-hit, .op-table .op-hit small { color: var(--warn-t); }
+.op-table-scroll { overflow-x: auto; }
+.op-track {
+  position: relative;
+  margin-left: auto;
+  width: clamp(64px, 12vw, 155px);
+  height: 7px;
+  border-radius: 8px;
+  background: #e9edf4;
+}
+.op-fill { position: absolute; inset: 0 auto 0 0; background: #6399e7; border-radius: inherit; }
+.op-target { position: absolute; inset: -3px auto -3px 0; width: 2px; background: #243b61; border-radius: 1px; }
+.op-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.op-legend span::before {
+  margin-right: 6px;
+  display: inline-block;
+  background: #6399e7;
+  width: 10px;
+  height: 8px;
+  border-radius: 2px;
+  content: "";
+  vertical-align: 1px;
+}
+.op-legend span + span::before { background: #243b61; width: 2px; height: 11px; vertical-align: -1px; }
+.op-note {
+  margin: 11px 20px;
+  padding: 10px 12px;
+  background: var(--warn-bg);
+  color: var(--warn-t);
+  border-radius: 6px;
+  line-height: 1.55;
+}
+.op-note p { margin: 4px 0 0; }
+.op-link { margin-left: 5px; color: var(--brand); font-weight: 650; text-decoration: none; }
+.op-link:hover { text-decoration: underline; }
+@media (max-width: 650px) {
+  .op-page-head { align-items: flex-start; flex-direction: column; }
+  .op-summary { padding: 12px; }
+  .op-summary > div { padding-inline: 8px; }
+  .op-summary dd { font-size: 14px; }
+  .op-card-head, .op-record { padding-inline: 13px; }
+  .op-trigger-table td, .op-trigger-table th, .op-table td, .op-table th { padding-inline: 13px; }
+  .op-record { grid-template-columns: 94px minmax(0, 1fr) auto; gap: 5px 9px; }
+  .op-record .op-chevron { display: none; }
+  .op-record-copy strong { font-size: 13px; }
+  .op-record-copy small { font-size: 11px; }
+  .op-pill { font-size: 11px; padding: 3px 6px; }
+  .op-note { margin-inline: 13px; }
+}

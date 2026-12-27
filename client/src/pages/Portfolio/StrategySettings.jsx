@@ -126,6 +126,7 @@ export default function StrategySettings() {
       queryClient.invalidateQueries({ queryKey: ['portfolio', id] });
       queryClient.invalidateQueries({ queryKey: ['portfolio-overview', id] });
       queryClient.invalidateQueries({ queryKey: ['portfolios-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['portfolio-check-summary', id] });
       navigate(returnTo);
     } catch (error) {
       setStatusMessage(getApiErrorMessage(error, '保存策略失败'));

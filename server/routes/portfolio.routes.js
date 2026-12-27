@@ -4,6 +4,7 @@ const router = express.Router();
 const portfolioController = require('../controllers/portfolio.controller');
 const transactionController = require('../controllers/transaction.controller');
 const rebalanceController = require('../controllers/rebalance.controller');
+const checkRecordController = require('../controllers/checkRecord.controller');
 
 // 组合, 增删改查
 router.post('/', portfolioController.createPortfolio);
@@ -31,6 +32,11 @@ router.put('/:pid/rebalance-settings', portfolioController.updateRebalanceSettin
 // #260：策略设置（目标配置 + 触发条件一次保存）
 router.get('/:pid/strategy', portfolioController.getStrategy);
 router.put('/:pid/strategy', portfolioController.updateStrategy);
+// #262：操作建议 · 检查记录（手动检查 / 倒序列表 / 详情 / 页首摘要）
+router.get('/:pid/check-records/summary', checkRecordController.summary);
+router.get('/:pid/check-records', checkRecordController.list);
+router.post('/:pid/check-records', checkRecordController.createManual);
+router.get('/:pid/check-records/:recordId', checkRecordController.get);
 
 // POST /api/portfolios/:pid/rebalance/check
 router.post(
