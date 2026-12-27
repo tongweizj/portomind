@@ -5,7 +5,7 @@ import { Banner, Button, Modal } from '../ui';
 import { colors } from '../../constants/design-tokens';
 import { fmtPriceExact } from '../../utils/priceDisplay';
 import { formatMoney, formatQuantity } from '../../utils/ledgerDisplay';
-import { formatCnyFixed, latestRateStatusText, missingReasonText, priceBasisText, rateSourceText, referenceQuoteText } from '../../utils/householdDisplay';
+import { formatCnyFixed, missingReasonText, priceBasisText, rateSourceText, rateStatusText, referenceQuoteText } from '../../utils/householdDisplay';
 
 const HOLDING_COLUMNS = [
   { key: 'symbol', title: '标的' },
@@ -22,8 +22,8 @@ const CURRENCY_COLUMNS = [
   { key: 'rate', title: '参考汇率（对人民币）', align: 'right', render: row => (row.currency === 'CNY' ? '1' : row.rate ?? '—') },
   { key: 'rateDate', title: '实际报价日', render: row => (row.currency === 'CNY' ? '—' : row.rateDate || '—') },
   { key: 'rateSource', title: '汇率来源', render: row => (row.currency === 'CNY' ? '—' : rateSourceText(row.rateSource)) },
-  { key: 'rateStatus', title: '汇率状态', render: row => latestRateStatusText(row) },
-  { key: 'referenceQuote', title: '仅供参考', render: row => (row.currency === 'CNY' ? '—' : referenceQuoteText(row)) },
+  { key: 'rateStatus', title: '汇率状态', render: row => rateStatusText(row) },
+  { key: 'referenceQuote', title: '仅供参考', render: row => (row.currency === 'CNY' ? '—' : referenceQuoteText(row.referenceQuote)) },
   { key: 'cnyValue', title: '折算人民币', align: 'right', render: row => (row.cnyValue == null ? '—' : formatCnyFixed(row.cnyValue)) },
 ];
 
@@ -51,7 +51,7 @@ export default function ValuationBasisDialog({
       <div className="space-y-4 text-sm">
         <p style={{ color: colors.textSecondary }}>{note}</p>
         {valuation.incomplete && valuation.asOf && (
-          <p data-testid="basis-known-cny" className="rounded-lg border px-4 py-2" style={{ backgroundColor: '#fffaf0', borderColor: '#f1dfb8', color: colors.warnText }}>
+          <p data-testid="basis-known-cny" className="rounded-lg border px-4 py-2" style={{ backgroundColor: colors.warnBg, borderColor: colors.warn, color: colors.warnText }}>
             估值不完整：最新人民币市值 —，已保留可核对的人民币部分 {formatCnyFixed(valuation.valuedCnyValue)}（缺项币种折算待补齐，原币金额见下表）
           </p>
         )}

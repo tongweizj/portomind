@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { ROUTES } from '../../constants/routes';
 import { formatCurrencyAmount } from '../../utils/priceDisplay';
-import { formatCnyFixed, missingReasonText } from '../../utils/householdDisplay';
+import { formatCnyFixed, fxRateBasisLines, missingReasonText } from '../../utils/householdDisplay';
+import { colors } from '../../constants/design-tokens';
 import { formatMoney } from '../../utils/ledgerDisplay';
 import { stalePriceText } from '../../utils/priceFreshness';
 
@@ -28,6 +29,7 @@ export default function TotalAssetsCard({ summary }) {
   const negative = summary.negativeCash || [];
   const issueCount = missing.length + stale.length + negative.length;
   const currencies = sortedCurrencies(summary.buckets);
+  const fxLines = fxRateBasisLines(summary.fxRateQuotes);
   const asOfDate = new Date(summary.asOf).toLocaleDateString('en-CA');
 
   const rowClass = 'flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b py-2 text-[13px] last:border-0';
@@ -91,6 +93,19 @@ export default function TotalAssetsCard({ summary }) {
           <Link to={ROUTES.REMINDERS('assets')} className="mt-1 inline-block text-[13px] font-semibold" style={{ color: 'var(--brand-ink)' }}>
             在提醒页查看全部
           </Link>
+        </div>
+      )}
+
+      {fxLines.length > 0 && (
+        <div
+          data-testid="overview-fx-quotes"
+          className="mt-5 border-t pt-3 text-xs"
+          style={{ borderColor: colors.border, color: colors.textMuted }}
+        >
+          <p className="font-semibold" style={{ color: colors.textSecondary }}>参考汇率依据</p>
+          <ul className="mt-1 space-y-1">
+            {fxLines.map(line => <li key={line.currency}>{line.text}</li>)}
+          </ul>
         </div>
       )}
 

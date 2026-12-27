@@ -1,21 +1,19 @@
 // server/test/integration/fxRateValidity.api.test.js
 // #254（Spec #253 AC-01~03）：隔离 MongoDB 固定报价，经真实 API 核对查询时点（家庭总览 / 券商账户详情）
-// 与家庭日终（资产日历）两条输入的有效性、采用日期、来源、缺项与仅供参考报价。
+// 与家庭日终（资产日历）两条输入的有效性、采用日期、来源、缺项与仅供参考报价；
+// 并覆盖 missing.requiredDate 统一规则（无记录 vs 仅同步记录、查询时点 vs 日终、三个入口一致）。
 process.env.LOG_DIR = require('node:path').join(require('node:os').tmpdir(), 'portomind-fx-validity-api-logs');
 process.env.SCHEDULER_TIMEZONE = 'America/Toronto';
 process.env.MARKET_TIMEZONE = 'America/Toronto';
 
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
 
-const app = require('../../app');
-const { startMongod, available } = require('../../../cron-worker/test/helpers/disposableMongod');
-const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
+const {
+  quoteDoc, syncQuoteDoc, seedCashLedger, useMongodApi, clock
+} = require('../helpers/fxApiHarness');
 const FxRate = require('@portomind/shared/models/fxRate');
-const Portfolio = require('@portomind/shared/models/portfolio');
-const SourceAccount = require('@portomind/shared/models/sourceAccount');
-const Transaction = require('@portomind/shared/models/transaction');
+const fxRateService = require('@portomind/shared/services/fxRate.service');
 
 const IDS = Object.freeze({
   portfolio: '64b000000000000000000c01',
@@ -24,61 +22,32 @@ const IDS = Object.freeze({
 });
 const SAMPLE_DATE = '2026-12-24';
 
-let server;
-let base;
-let mongod;
+const api = useMongodApi({ before, after });
 
-const quote = (currency, date, source, rateToCny, extra = {}) => ({
-  currency, date: new Date(`${date}T00:00:00.000Z`), source, rateToCny, dateBasis: 'quote', ...extra
-});
-const syncQuote = (currency, date, source, rateToCny) => ({
-  currency, date: new Date(`${date}T00:00:00.000Z`), source, rateToCny, dateBasis: 'sync'
-});
-
-before(async () => {
-  assert.ok(available, '本用例需要本机 mongod（或 MONGOD_BIN）');
-  installAdminSession();
-  server = app.listen(0, '127.0.0.1');
-  await new Promise(resolve => server.once('listening', resolve));
-  base = `http://127.0.0.1:${server.address().port}`;
-  mongod = await startMongod();
-  await mongoose.connect(mongod.uri);
-  await Promise.all(Object.values(mongoose.models).map(model => model.init()));
-});
-after(async () => {
-  uninstallSessionStub();
-  server.close();
-  await mongoose.disconnect();
-  await mongod?.stop();
-});
 beforeEach(async () => {
-  await Promise.all(Object.values(mongoose.connection.collections).map(collection => collection.deleteMany({})));
-  await Portfolio.create({ _id: IDS.portfolio, name: '长钱', currency: 'CAD' });
-  await SourceAccount.create([
-    { _id: IDS.cad, alias: '加元户', portfolioId: IDS.portfolio },
-    { _id: IDS.usd, alias: '美元户', portfolioId: null }
-  ]);
-  const day = '2026-01-02';
-  await Transaction.insertMany([
-    { sourceAccountId: IDS.cad, action: 'cash_in', currency: 'CAD', cashCurrency: 'CAD', cashAmount: 4000, date: new Date(`${day}T00:00:00.000Z`), dateKind: 'date', sequence: 0 },
-    { sourceAccountId: IDS.usd, action: 'cash_in', currency: 'USD', cashCurrency: 'USD', cashAmount: 1000, date: new Date(`${day}T00:00:00.000Z`), dateKind: 'date', sequence: 1 }
-  ]);
+  await api.clear();
+  await seedCashLedger({
+    portfolioId: IDS.portfolio,
+    day: '2026-01-02',
+    accounts: [
+      { id: IDS.cad, alias: '加元户', cash: [['CAD', 4000]] },
+      { id: IDS.usd, alias: '美元户', portfolioId: null, cash: [['USD', 1000]] }
+    ]
+  });
 });
 
-const clock = (t, iso) => t.mock.timers.enable({ apis: ['Date'], now: new Date(iso) });
+const quote = quoteDoc;
+const syncQuote = syncQuoteDoc;
 
 async function get(path) {
-  const response = await fetch(`${base}${path}`, { headers: authHeaders() });
-  const body = await response.json();
-  assert.equal(response.status, 200, JSON.stringify(body));
-  return body.data;
+  return api.get(path);
 }
 const summary = () => get('/api/family/summary');
 const detail = id => get(`/api/source-accounts/${id}/valuation`);
 const day = date => get(`/api/family/day?date=${date}`);
 const accountOf = (data, id) => data.valuation.accounts.find(item => item.accountId === id);
 const rowOf = (data, id, currency) => accountOf(data, id).byCurrency.find(item => item.currency === currency);
-const missingOf = summary => summary.missing.find(item => item.currency === 'CAD');
+const missingOf = data => data.missing.find(item => item.currency === 'CAD');
 
 const fxKey = quote => quote && ({
   date: quote.date, rateToCny: quote.rateToCny, source: quote.source, isBackup: quote.isBackup,
@@ -233,4 +202,168 @@ test('同步日期的旧记录不能充当有效估值：查询与日终均排�
   const cad = rowOf(data, IDS.cad, 'CAD');
   assert.deepEqual([cad.rate, cad.rateStatus], [null, 'missing']);
   assert.equal(cad.referenceQuote.dateBasis, 'sync');
+});
+
+// ─────────────── 来源优先级、未来报价与截止点（真实持久层） ───────────────
+
+test('同日优先级 Valet > er-api > H.10 > 人工（查询与账户详情同一笔）', async (t) => {
+  clock(t, '2026-12-24T23:45:00.000Z');
+  const sources = ['valet', 'er-api', 'h10', 'manual'];
+  const rates = { valet: 5.3, 'er-api': 5.2, h10: 5.1, manual: 5.0 };
+  await FxRate.insertMany(sources.map(source => quote('CAD', '2026-12-24', source, rates[source])));
+  let expected = sources;
+
+  for (const source of expected) {
+    const result = await summary();
+    assert.deepEqual([result.fxRateQuotes.CAD.rateStatus, result.fxRateQuotes.CAD.source, result.fxRateQuotes.CAD.rateToCny],
+      ['current', source, rates[source]]);
+    const view = await detail(IDS.cad);
+    const row = view.byCurrency.find(item => item.currency === 'CAD');
+    assert.deepEqual([row.rate, row.rateSource, row.rateStatus], [rates[source], source, 'current']);
+    await FxRate.deleteOne({ currency: 'CAD', source });
+    expected = expected.slice(1);
+  }
+});
+
+test('估值日之后的报价不参与（查询与日终均不采用也不作参考）', async (t) => {
+  clock(t, '2026-12-24T23:45:00.000Z');
+  await FxRate.insertMany([
+    quote('CAD', '2026-12-23', 'valet', 5.25),
+    quote('CAD', '2026-12-25', 'valet', 9.99),
+    quote('USD', '2026-12-24', 'valet', 7.1)
+  ]);
+  const result = await summary();
+  assert.deepEqual([result.fxRateQuotes.CAD.rateStatus, result.fxRateQuotes.CAD.requiredDate, result.fxRateQuotes.CAD.referenceQuote.date],
+    ['overdue', SAMPLE_DATE, '2026-12-23']);
+  assert.equal(result.fxRateQuotes.CAD.rateToCny, null);
+  assert.equal(result.buckets.CAD.cnyValue, null);
+
+  const data = await day(SAMPLE_DATE);
+  const cad = rowOf(data, IDS.cad, 'CAD');
+  assert.deepEqual([cad.rate, cad.rateStatus, cad.requiredDate, cad.referenceQuote.date],
+    [null, 'overdue', SAMPLE_DATE, '2026-12-23']);
+  assert.equal(data.valuation.gaps.find(item => item.currency === 'CAD').fix.date, SAMPLE_DATE);
+});
+
+test('发布截止 16:30：此前沿用 12-23 有效，截止后未到价按应到未到（查询与日终一致）', async (t) => {
+  await FxRate.insertMany([quote('CAD', '2026-12-23', 'valet', 5.25), quote('USD', '2026-12-23', 'valet', 7.1)]);
+
+  clock(t, '2026-12-24T20:00:00.000Z'); // 多伦多 15:00，截止前
+  const beforeSummary = await summary();
+  assert.deepEqual(
+    [beforeSummary.fxRateQuotes.CAD.rateStatus, beforeSummary.fxRateQuotes.CAD.date, beforeSummary.fxRateQuotes.CAD.requiredDate],
+    ['carried', '2026-12-23', '2026-12-24']
+  );
+  assert.equal(beforeSummary.buckets.CAD.cnyValue, 21000);
+  const beforeDay = await day(SAMPLE_DATE);
+  const cadBefore = rowOf(beforeDay, IDS.cad, 'CAD');
+  assert.deepEqual([cadBefore.rate, cadBefore.rateDate, cadBefore.rateStatus, cadBefore.requiredDate],
+    [5.25, '2026-12-23', 'carried', '2026-12-24']);
+  const beforeView = await detail(IDS.cad);
+  const cadRowBefore = beforeView.byCurrency.find(row => row.currency === 'CAD');
+  assert.deepEqual([cadRowBefore.rateStatus, cadRowBefore.rateDate, cadRowBefore.requiredDate],
+    ['carried', '2026-12-23', '2026-12-24']);
+
+  t.mock.timers.setTime(new Date('2026-12-24T23:45:00.000Z').getTime()); // 当日 18:45
+  const afterSummary = await summary();
+  assert.deepEqual(
+    [afterSummary.fxRateQuotes.CAD.rateStatus, afterSummary.fxRateQuotes.CAD.rateToCny, afterSummary.fxRateQuotes.CAD.requiredDate],
+    ['overdue', null, '2026-12-24']
+  );
+  const afterDay = await day(SAMPLE_DATE);
+  const cadAfter = rowOf(afterDay, IDS.cad, 'CAD');
+  assert.deepEqual([cadAfter.rate, cadAfter.rateStatus, cadAfter.requiredDate], [null, 'overdue', '2026-12-24']);
+  const afterView = await detail(IDS.cad);
+  const cadRowAfter = afterView.byCurrency.find(row => row.currency === 'CAD');
+  assert.deepEqual([cadRowAfter.rate, cadRowAfter.rateStatus, cadRowAfter.requiredDate], [null, 'overdue', '2026-12-24']);
+});
+
+// ─────────────── S1：missing.requiredDate 统一规则在三个入口、查询时点与日终一致 ───────────────
+
+test('S1 工作日 16:30 前：无记录与仅同步记录币种 missing.requiredDate 一致（家庭总览 / 账户详情 / 家庭日终）', async (t) => {
+  clock(t, '2026-12-24T20:00:00.000Z'); // 多伦多 15:00，16:30 截止前
+  await FxRate.insertMany([syncQuote('CAD', '2026-12-24', 'er-api', 5.2)]); // USD 完全没有记录
+
+  const assertAgreement = async (expectedDate, label) => {
+    const family = await summary();
+    assert.deepEqual([family.fxRateQuotes.CAD.rateStatus, family.fxRateQuotes.CAD.requiredDate], ['missing', expectedDate], `summary CAD ${label}`);
+    assert.deepEqual([family.fxRateQuotes.USD.rateStatus, family.fxRateQuotes.USD.requiredDate], ['missing', expectedDate], `summary USD ${label}`);
+    assert.equal(family.fxRateQuotes.USD.referenceQuote, null);
+    assert.equal(family.fxRateQuotes.CAD.referenceQuote.dateBasis, 'sync');
+    const missing = Object.fromEntries(family.missing.map(item => [item.currency, item]));
+    assert.deepEqual([missing.CAD.requiredDate, missing.USD.requiredDate, missing.CAD.rateStatus, missing.USD.rateStatus],
+      [expectedDate, expectedDate, 'missing', 'missing'], `summary missing ${label}`);
+
+    const cadView = await detail(IDS.cad);
+    assert.deepEqual([cadView.fxRateQuotes.CAD.requiredDate, cadView.byCurrency[0].requiredDate], [expectedDate, expectedDate], `detail CAD ${label}`);
+    const usdView = await detail(IDS.usd);
+    assert.deepEqual([usdView.fxRateQuotes.USD.requiredDate, usdView.byCurrency[0].requiredDate], [expectedDate, expectedDate], `detail USD ${label}`);
+
+    const data = await day('2026-12-24');
+    assert.deepEqual([rowOf(data, IDS.cad, 'CAD').requiredDate, rowOf(data, IDS.usd, 'USD').requiredDate],
+      [expectedDate, expectedDate], `day ${label}`);
+    return data;
+  };
+
+  const beforeDay = await assertAgreement('2026-12-23', '未结束当天按查询截止点');
+  assert.equal(beforeDay.finished, false);
+  assert.equal(beforeDay.valuation.gaps.find(gap => gap.currency === 'CAD' && gap.code === 'FX_RATE_MISSING').fix.date, '2026-12-23');
+
+  // 查询时点推到 12-25 10:00：当前时点与 12-24 已结束日终均以 12-24 为最近发布日
+  t.mock.timers.setTime(new Date('2026-12-25T15:00:00.000Z').getTime());
+  const afterDay = await assertAgreement('2026-12-24', '已结束日终与查询时点');
+  assert.equal(afterDay.finished, true);
+});
+
+test('S1 圣诞假日：无记录与仅同步记录币种 missing.requiredDate 一致（查询时点与日终）', async (t) => {
+  clock(t, '2026-12-25T23:45:00.000Z'); // 多伦多 18:45，圣诞停发
+  await FxRate.insertMany([syncQuote('CAD', '2026-12-25', 'er-api', 5.2)]); // USD 完全没有记录
+
+  const assertAgreement = async (expectedDate, label) => {
+    const family = await summary();
+    assert.deepEqual([family.fxRateQuotes.CAD.rateStatus, family.fxRateQuotes.CAD.requiredDate], ['missing', expectedDate], `summary CAD ${label}`);
+    assert.deepEqual([family.fxRateQuotes.USD.rateStatus, family.fxRateQuotes.USD.requiredDate], ['missing', expectedDate], `summary USD ${label}`);
+    const cadView = await detail(IDS.cad);
+    assert.deepEqual([cadView.fxRateQuotes.CAD.requiredDate, cadView.byCurrency[0].requiredDate], [expectedDate, expectedDate], `detail CAD ${label}`);
+    const usdView = await detail(IDS.usd);
+    assert.deepEqual([usdView.fxRateQuotes.USD.requiredDate, usdView.byCurrency[0].requiredDate], [expectedDate, expectedDate], `detail USD ${label}`);
+    const data = await day('2026-12-25');
+    assert.deepEqual([rowOf(data, IDS.cad, 'CAD').requiredDate, rowOf(data, IDS.usd, 'USD').requiredDate],
+      [expectedDate, expectedDate], `day ${label}`);
+    return data;
+  };
+
+  await assertAgreement('2026-12-24', '当日未结束/查询时点');
+  t.mock.timers.setTime(new Date('2026-12-26T15:00:00.000Z').getTime()); // 12-25 已结束，12-26 多伦多 10:00
+  const pastDay = await assertAgreement('2026-12-24', '日终/次日查询时点');
+  assert.equal(pastDay.finished, true);
+});
+
+// ─────────────── 完全没有记录的币种：经三个入口均出现 ───────────────
+
+test('无记录币种合成 missing 与有记录但仅同步日期币种口径一致', async (t) => {
+  clock(t, '2026-12-25T23:45:00.000Z');
+  await FxRate.insertMany([syncQuote('CAD', '2026-12-25', 'er-api', 5.2)]);
+  const family = await summary();
+  assert.deepEqual(fxKey(family.fxRateQuotes.CAD), {
+    date: null, rateToCny: null, source: null, isBackup: false, dateBasis: null,
+    rateStatus: 'missing', requiredDate: '2026-12-24', rateDirection: 'toCny',
+    referenceQuote: { date: '2026-12-25', rateToCny: 5.2, source: 'er-api', dateBasis: 'sync' }
+  });
+  assert.deepEqual(fxKey(family.fxRateQuotes.USD), {
+    date: null, rateToCny: null, source: null, isBackup: false, dateBasis: null,
+    rateStatus: 'missing', requiredDate: '2026-12-24', rateDirection: 'toCny', referenceQuote: null
+  });
+  assert.equal(family.fxRateQuotes.USD.requiredDate, family.fxRateQuotes.CAD.requiredDate);
+});
+
+test('getLatestRateQuotes 省略无记录币种与 CNY，getLatestRates 只给出有效数值（真实持久层）', async (t) => {
+  clock(t, '2026-12-24T23:45:00.000Z');
+  await FxRate.insertMany([quote('CAD', '2026-12-24', 'valet', 5.25)]);
+  const quotes = await fxRateService.getLatestRateQuotes(new Date());
+  assert.deepEqual(Object.keys(quotes), ['CAD']);
+  assert.equal(quotes.USD, undefined);
+  assert.equal(quotes.CNY, undefined);
+  assert.equal(quotes.CAD.rateStatus, 'current');
+  assert.deepEqual(await fxRateService.getLatestRates(new Date()), { CAD: 5.25 });
 });

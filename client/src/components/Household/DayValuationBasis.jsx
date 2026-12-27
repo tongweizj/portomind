@@ -1,8 +1,8 @@
 // 家庭资产日历里某账户的估值依据（#234）：份额、采用单价、现金、参考汇率全部取自同一次按日查询的响应，
 // 页面只做文案与布局，复用账户详情的「估值依据」面板。
 import ValuationBasisDialog from '../brokerageAccount/ValuationBasisDialog';
-import { priceSourceText, priceStatusText, rateStatusText, rateText, readingText, numberText, amountText, gapImpactText, gapKey } from '../../utils/familyCalendarDisplay';
-import { formatCnyFixed, rateSourceText } from '../../utils/householdDisplay';
+import { priceSourceText, priceStatusText, rateText, readingText, numberText, amountText, gapImpactText, gapKey } from '../../utils/familyCalendarDisplay';
+import { formatCnyFixed, rateSourceText, rateStatusText } from '../../utils/householdDisplay';
 import { fmtPriceExact } from '../../utils/priceDisplay';
 import { formatMoney } from '../../utils/ledgerDisplay';
 

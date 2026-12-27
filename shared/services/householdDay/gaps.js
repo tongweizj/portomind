@@ -6,6 +6,7 @@
 //           | calendar { date（待核对的日期） } | ledger（账户由缺项的 accountId 给出）
 
 const { toStorageSymbol } = require('../../utils/symbol');
+const { FX_RATE_STATUS } = require('../../constants/fx.constants');
 
 const priceFix = (holding, date) => ({ kind: 'price', symbol: toStorageSymbol(holding.symbol, holding.market), date });
 const fxFix = (currency, date) => ({ kind: 'fx', currency, date });
@@ -42,11 +43,11 @@ function referenceNote(currency, quote) {
 
 // rateStatus → 缺项（#254：说明所需报价日与仅供参考的最近报价）
 const RATE_GAPS = {
-  missing: (currency, quote) => ({
+  [FX_RATE_STATUS.MISSING]: (currency, quote) => ({
     code: 'FX_RATE_MISSING',
     message: `缺少 ${currency} 对人民币参考汇率（应有 ${quote.requiredDate} 的报价${referenceNote(currency, quote)}）`, impact: 'unit'
   }),
-  overdue: (currency, quote) => ({
+  [FX_RATE_STATUS.OVERDUE]: (currency, quote) => ({
     code: 'FX_RATE_OVERDUE',
     message: `应有 ${quote.requiredDate} 的 ${currency} 参考汇率，尚未取得${referenceNote(currency, quote)}`, impact: 'unit'
   }),

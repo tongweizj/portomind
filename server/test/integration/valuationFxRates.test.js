@@ -115,9 +115,10 @@ test('只剩同步日期记录不能充当有效报价：折算不计入并保�
   assert.deepEqual(result.missing.map(item => [item.currency, item.code]), [['CAD', 'FX_RATE_MISSING']]);
   assert.equal(result.fxRateQuotes.CAD.rateStatus, 'missing');
   assert.equal(result.fxRateQuotes.CAD.rateToCny, null);
+  // 周一当地 12:00（16:30 截止前）：missing.requiredDate 取最近已到截止点的发布日 12-11（周五）
   assert.deepEqual(
     [result.fxRateQuotes.CAD.requiredDate, result.fxRateQuotes.CAD.referenceQuote.date, result.fxRateQuotes.CAD.referenceQuote.dateBasis],
-    ['2026-12-14', '2026-12-13', 'sync']
+    ['2026-12-11', '2026-12-13', 'sync']
   );
   assert.equal(result.fxRateQuotes.USD, undefined);
   assert.equal(result.fxRateQuotes.CNY, undefined);
