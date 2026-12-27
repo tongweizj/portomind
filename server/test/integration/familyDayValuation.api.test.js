@@ -198,9 +198,10 @@ test('仅有同步日期的 er-api 记录不能参与估值：当天与历史日
   await FxRate.create({ currency: 'CAD', rateToCny: 5.3, date: new Date('2026-10-12T00:00:00Z'), source: 'er-api', dateBasis: 'sync' });
   const today = currencyOf(await day(SAMPLE_DATE), IDS.rrsp, 'CAD');
   assert.deepEqual([today.rate, today.rateBasis, today.rateStatus, today.cnyValue], [null, null, 'missing', null]);
+  // 10-12 感恩节（Valet 停发）：missing.requiredDate 取最近已到截止点的发布日 10-09
   assert.deepEqual(
     [today.requiredDate, today.referenceQuote.date, today.referenceQuote.rateToCny, today.referenceQuote.dateBasis],
-    [SAMPLE_DATE, '2026-10-12', 5.3, 'sync']
+    ['2026-10-09', '2026-10-12', 5.3, 'sync']
   );
   const past = currencyOf(await day('2026-10-09'), IDS.rrsp, 'CAD');
   assert.deepEqual([past.rate, past.rateStatus, past.referenceQuote], [null, 'missing', null]);

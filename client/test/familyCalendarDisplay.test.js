@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  adjacentDates, amountText, carriedQuotes, dayAmountText, gapImpactText, gapKindText, gapLink, priceStatusText, rateStatusText, rateText, readingText, gapKey, hasUnverifiedQuotes, splitGaps
+  adjacentDates, amountText, carriedQuotes, dayAmountText, gapImpactText, gapKindText, gapLink, priceStatusText, rateText, readingText, gapKey, hasUnverifiedQuotes, splitGaps
 } from '../src/utils/familyCalendarDisplay.js';
+import { rateStatusText } from '../src/utils/householdDisplay.js';
 
 test('前后一日跨月跨年；读数为今天（未结束）时没有后一日', () => {
   assert.deepEqual(adjacentDates({ date: '2026-03-01', finished: true }), { previous: '2026-02-28', next: '2026-03-02' });

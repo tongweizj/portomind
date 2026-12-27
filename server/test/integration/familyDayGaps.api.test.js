@@ -97,7 +97,8 @@ test('经手工价格接口逐个补齐后，同一日期的金额与报价依�
 test('缺参考汇率：经汇率录入接口按所选历史日期补录后，该日折算更新', async () => {
   await FxRate.deleteMany({ currency: 'CAD' });
   const before = await day(SAMPLE_DATE);
-  assert.deepEqual(before.valuation.gaps.find(gap => gap.accountId === IDS.rrsp).fix, { kind: 'fx', currency: 'CAD', date: SAMPLE_DATE });
+  // 10-12 感恩节（Valet 停发）：缺项指向最近已到截止点的发布日 10-09
+  assert.deepEqual(before.valuation.gaps.find(gap => gap.accountId === IDS.rrsp).fix, { kind: 'fx', currency: 'CAD', date: '2026-10-09' });
   assert.equal(accountOf(before, IDS.rrsp).cnyValue, null);
 
   await call('PUT', '/api/family/fx/rates/CAD', { rateToCny: 5.25, date: SAMPLE_DATE });
