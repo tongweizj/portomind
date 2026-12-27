@@ -63,15 +63,16 @@ exports.getPortfolioById = async (req, res, next) => {
   }
 };
 
+// 编辑组合资料只维护基础字段：策略 / 目标、触发条件与成员账户不能经由本接口被覆盖。
+const BASIC_PORTFOLIO_FIELDS = ['name', 'description', 'type', 'currency', 'archived'];
+
 exports.updatePortfolio = async (req, res, next) => {
   if (!validId(req, res, req.params.id)) return;
   try {
-    validateTargets(req.body.targets);
-    // CM-08：按 level 规范化 symbol 大小写（asset 大写 / asset_class 小写）；
-    // 仅当请求携带 targets 时才规范化（未携带时保持原字段不动）
-    const body = req.body.targets === undefined
-      ? req.body
-      : { ...req.body, targets: normalizeTargets(req.body.targets) };
+    const body = {};
+    for (const key of BASIC_PORTFOLIO_FIELDS) {
+      if (req.body[key] !== undefined) body[key] = req.body[key];
+    }
     const updated = await Portfolio.findByIdAndUpdate(req.params.id, body, {
       returnDocument: 'after',
       runValidators: true
@@ -141,6 +142,24 @@ exports.updateRebalanceSettings = async (req, res, next) => {
   } catch (err) {
     if (err.message.includes('not found')) return failure(req, res, 404, err.message);
     forward(err, next, 400);
+  }
+};
+
+exports.getStrategy = async (req, res, next) => {
+  if (!validId(req, res, req.params.pid)) return;
+  try {
+    return success(res, await PortfolioService.getStrategy(req.params.pid));
+  } catch (err) {
+    return respondServiceError(req, res, next, err);
+  }
+};
+
+exports.updateStrategy = async (req, res, next) => {
+  if (!validId(req, res, req.params.pid)) return;
+  try {
+    return success(res, await PortfolioService.updateStrategy(req.params.pid, req.body));
+  } catch (err) {
+    return respondServiceError(req, res, next, err);
   }
 };
 

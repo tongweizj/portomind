@@ -23,6 +23,9 @@ export const getRebalanceSettings = async (id) =>
   (await api.get(`/portfolios/${id}/rebalance-settings`)).data;
 export const updateRebalanceSettings = async (id, settings) =>
   (await api.put(`/portfolios/${id}/rebalance-settings`, settings)).data;
+// #260：策略设置（目标配置 + 触发条件一次读取 / 保存）
+export const getPortfolioStrategy = async (id) => (await api.get(`/portfolios/${id}/strategy`)).data;
+export const updatePortfolioStrategy = async (id, strategy) => (await api.put(`/portfolios/${id}/strategy`, strategy)).data;
 
 // ── 持仓子资源（TASK-071 M5：由 position.service.js 原样并入，函数体与 URL 未变）──
 export async function getPositions(

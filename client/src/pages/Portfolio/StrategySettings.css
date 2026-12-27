@@ -1,0 +1,223 @@
+/* 策略设置页（#260，对齐 v1.4 rebalance.css 的 .rb-settings-* 规则） */
+.strategy-page {
+  max-width: 980px;
+  margin-inline: auto;
+}
+.strategy-back {
+  display: inline-block;
+  margin-top: 8px;
+  color: var(--brand);
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.strategy-back:hover { text-decoration: underline; }
+.strategy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin: 14px 0 17px;
+}
+.strategy-head h2 {
+  margin: 0;
+  font-size: clamp(23px, 3vw, 29px);
+  font-weight: 730;
+  letter-spacing: -.035em;
+}
+.strategy-head p {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.strategy-form {
+  display: grid;
+  gap: 16px;
+}
+.strategy-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px 14px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.strategy-section-head h3 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.35;
+}
+.strategy-section-head p {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.strategy-enable {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink2);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.strategy-editor {
+  min-width: 0;
+  margin: 0;
+  padding: 12px 20px 16px;
+  border: 0;
+}
+.strategy-rows { display: grid; }
+.strategy-row,
+.strategy-add-row,
+.strategy-rule-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+}
+.strategy-row + .strategy-row {
+  border-top: 1px solid var(--border);
+}
+.strategy-row label,
+.strategy-add-row .ui-input,
+.strategy-rule-row label {
+  flex: 1;
+  min-width: 0;
+}
+.strategy-row label {
+  font-weight: 550;
+}
+.strategy-row label small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.strategy-add-row {
+  padding-top: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.strategy-input-unit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.strategy-input-unit .ui-input {
+  width: 76px;
+  padding: 5px 8px;
+  min-height: 34px;
+}
+.strategy-add-row .ui-input {
+  width: auto;
+  min-height: 36px;
+}
+.strategy-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+.strategy-total strong {
+  color: var(--ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.strategy-empty {
+  margin: 0;
+  padding: 8px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.strategy-note {
+  margin: 0 0 4px;
+  color: var(--warn-t);
+  font-size: 12px;
+}
+.strategy-rule-list {
+  margin: 0 20px;
+  padding: 2px 0 12px;
+}
+.strategy-rule-row + .strategy-rule-row {
+  border-top: 1px solid var(--border);
+}
+.strategy-rule-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 550;
+}
+.strategy-rule-row input[type="checkbox"] {
+  accent-color: var(--brand);
+}
+.strategy-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.strategy-status {
+  margin-right: auto;
+  color: var(--warn-t);
+  font-size: 12px;
+}
+.strategy-status:empty { display: none; }
+.strategy-section.is-disabled {
+  background: #eeeef0;
+  color: #666972;
+}
+.strategy-section.is-disabled .strategy-section-head {
+  border-color: #dddfe4;
+}
+.strategy-section.is-disabled .strategy-row + .strategy-row,
+.strategy-section.is-disabled .strategy-add-row,
+.strategy-section.is-disabled .strategy-total {
+  border-color: #dddfe4;
+}
+.strategy-section.is-disabled .strategy-total strong,
+.strategy-section.is-disabled .strategy-enable,
+.strategy-section.is-disabled .strategy-row label,
+.strategy-section.is-disabled .strategy-empty {
+  color: inherit;
+}
+.strategy-section.is-disabled .strategy-input-unit {
+  color: inherit;
+}
+.strategy-section.is-disabled .ui-input:disabled {
+  color: #6b7079;
+  background: #e5e6e9;
+  border-color: #d8dbe0;
+}
+.strategy-section.is-disabled .ui-btn-link {
+  color: #6b7079;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media (max-width: 650px) {
+  .strategy-head { align-items: flex-start; flex-direction: column; }
+  .strategy-section-head,
+  .strategy-editor { padding-inline: 13px; }
+  .strategy-rule-list { margin-inline: 13px; }
+}

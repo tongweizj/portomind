@@ -118,7 +118,8 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `currency` | String，enum `CNY`/`CAD`/`USD`，= `CAD` |
 | `accountType` | String，enum `tiantian`/`xueqiu`/`tfsa`/`rrsp`/`resp`/`taxable`/`other`，= `other` |
 | `archived` | Boolean，= `false`。**归档 ≠ 删除**：数据全留，默认列表与 AUTO 调度排除 |
-| `targets[]` | `{symbol: String required trim, targetRatio: Number required 0–100, level: String enum asset/asset_class = asset}` |
+| `targets[]` | `{symbol: String required trim, targetRatio: Number required 0–100, level: String enum asset/asset_class = asset}`。**当前生效目标**（由策略设置同步写入）；旧组合直接以此为唯一目标来源 |
+| `strategy` | 子文档（`_id: false`，可缺省）：`{activeLevel: 'asset_class'\|'asset'\|null, assetClassTargets:[{symbol,targetRatio}], assetTargets:[{symbol,targetRatio}]}`。两组目标草稿各自保留已填值；`activeLevel` 指定最多一组生效。旧文档无该字段时由 `targets` 推导（无目标时默认 `asset_class`） |
 | `rebalanceSettings` | 子文档，`_id: false`，见下 |
 | `createdAt` | Date，= now（**无 `updatedAt`**：本 schema 未启用 timestamps） |
 
@@ -127,14 +128,18 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | 字段 | 定义 |
 |---|---|
 | `absoluteDeviation` | Number，= `5`（绝对偏离阈值，%） |
+| `absoluteDeviationEnabled` | Boolean，= `true`（绝对偏离条件是否启用） |
 | `relativeDeviation` | Number，= `10`（相对偏离阈值，%） |
+| `relativeDeviationEnabled` | Boolean，= `false`（相对偏离条件是否启用；新组合默认关闭） |
 | `timeInterval` | Number，= `60`（时间间隔阈值，天） |
+| `timeIntervalEnabled` | Boolean，= `true`（定期复查条件是否启用） |
 | `rebalanceSchedule` | String，required，enum `daily`/`weekly`/`monthly`，= `daily` |
 
 - **无索引**（组合数量级为个位数，全表扫可接受）。
 - `type`（风险定位）与 `accountType`（真实载体）**正交**，不要合并。
 - `targets` 混合模式禁止：存在任一 `level='asset_class'` 则必须全部为 `asset_class`（由 `validateTargets.normalizeTargets` 校验；故 schema 内**不做 uppercase**，大小写按 level 在业务层规范化）。
-- `Portfolio` 未启用 mongoose `timestamps`，但 `rebalanceSettings` 有默认值工厂，存量文档缺该字段时读取会得到默认值——注意这与「已落库的旧值」无法区分。
+- 策略设置（#260）通过 `shared/services/portfolio/strategy.js` 一次 `$set` 写入 `targets`、`strategy` 与 `rebalanceSettings`：生效组非空须合计 100%，全 0% / 空配置写为 `targets: []`；未生效组草稿保留。编辑组合基础资料只更新基本字段，不触碰目标与策略。
+- 存量文档缺少 `*Enabled` 开关字段时，读取侧按旧口径「对应阈值字段非 `null` 即启用」；完全没有阈值字段时使用新默认值（相对偏离关闭）。`Portfolio` 未启用 mongoose `timestamps`，但 `rebalanceSettings` 有默认值工厂，存量文档缺该字段时读取会得到默认值——注意这与「已落库的旧值」无法区分。
 
 ### 4.3 Transaction（`shared/models/transaction.js`）
 

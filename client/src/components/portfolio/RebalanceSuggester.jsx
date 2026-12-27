@@ -1,10 +1,11 @@
 import { useContext, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { EmptyState, ErrorState, LoadingState } from '../../components/DataState';
 import { invalidateLedgerReadings } from '../../hooks/useBrokerageAccounts';
 import { usePortfolioOverview } from '../../hooks/usePortfolioMembers';
+import { usePortfolio } from '../../hooks/usePortfolio';
 import { getApiErrorMessage } from '../../services/api.client';
 import { getActualRatios } from '../../services/portfolio.service';
 import {
@@ -16,6 +17,7 @@ import {
 import { RebalanceTabContext } from './rebalanceTabContext';
 import { DataTable } from '../DataTable';
 import { TRANSACTION_ACTION_LABELS } from '../../constants/enums';
+import { ROUTES } from '../../constants/routes';
 import { lastRebalanceDateStr } from '../../utils/priceDisplay';
 import PortfolioAccountGuide from '../brokerageAccount/PortfolioAccountGuide';
 import StalePriceBanner from '../StalePriceBanner';
@@ -32,8 +34,11 @@ const percentText = value => (value == null ? '—' : `${Number(value).toFixed(2
 
 export default function RebalanceSuggester() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { switchSubTab } = useContext(RebalanceTabContext);
   const { data: overview } = usePortfolioOverview(id);
+  const { data: portfolio } = usePortfolio(id);
+  const hasTargets = Array.isArray(portfolio?.targets) && portfolio.targets.length > 0;
   const [actualRatios, setActualRatios] = useState([]);
   const [suggestions, setSuggestions] = useState([]);
   const [recordId, setRecordId] = useState('');
@@ -146,6 +151,36 @@ export default function RebalanceSuggester() {
           {action === 'mark' ? '标记中…' : '标记为已调仓'}
         </Button>
       </div>
+      {portfolio && !hasTargets && (
+        <Banner
+          tone="info"
+          title="尚未设置目标配置"
+          action={(
+            <Button size="sm" variant="primary" onClick={() => navigate(ROUTES.PORTFOLIO_STRATEGY(id))}>
+              去设置目标配置
+            </Button>
+          )}
+        >
+          当前可查看实际分布；设置目标后可比较实际与目标占比，并检查配置偏离。
+        </Banner>
+      )}
+      <Card title="实际分布" subtitle="当前成员账户持仓按币种原币计算" bodyClassName={actualRatios.length === 0 ? 'text-sm text-gray-500' : undefined}>
+        {actualRatios.length === 0 ? (
+          '暂无成员账户或持仓，无法计算实际占比。'
+        ) : (
+          <DataTable
+            label="实际分布"
+            variant="plain"
+            rows={actualRatios}
+            rowKey={item => `${item.symbol}-${item.currency}`}
+            columns={[
+              { key: 'symbol', title: '资产' },
+              { key: 'currency', title: '币种' },
+              { key: 'ratio', title: '实际占比', align: 'right', render: item => percentText(item.ratio) },
+            ]}
+          />
+        )}
+      </Card>
       <Card bodyClassName="grid gap-3 sm:grid-cols-4">
         <label className="text-sm">可投入现金
           <Input block type="number" min="0" step="any" value={cashBudget}

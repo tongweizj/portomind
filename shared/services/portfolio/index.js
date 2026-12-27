@@ -1,4 +1,5 @@
 const settings      = require('./rebalanceSettings');
+const strategy      = require('./strategy');
 const tracker       = require('./positionTracker');
 const stats         = require('./stats');
 const actualRatios  = require('./actualRatios');
@@ -10,6 +11,8 @@ const members        = require('./members');
 module.exports = {
   getRebalanceSettings: settings.getRebalanceSettings,
   updateRebalanceSettings: settings.updateRebalanceSettings,
+  getStrategy: strategy.getStrategy,
+  updateStrategy: strategy.updateStrategy,
   aggregatePositions: tracker.aggregate,
   calculatePnL: tracker.calculatePnL,
   getHistory: tracker.getHistory,
