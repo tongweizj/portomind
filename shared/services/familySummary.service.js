@@ -27,6 +27,7 @@ const { readAccountLedgers, requireAccount, summarizeCash, symbolsOf } = require
 const { visibleQuery } = require('./transaction/visibility');
 const { isActive } = require('./transaction/accountOpening');
 const { stalePricesOf } = require('./transaction/positionCalculator');
+const { marketDate, householdTimeZone } = require('../utils/marketTime');
 
 const RECENT_LIMIT = 10;
 const UNASSIGNED_NAME = '未分配账户';
@@ -73,6 +74,28 @@ function valueLedger(accountId, transactions, latestPrices, { account } = {}) {
 }
 
 const money = value => (value === null ? null : Number(value.toFixed(2)));
+
+/** 最新估值里人民币恒为 1（#255）：报价状态为 current、无需报价日与参考报价。 */
+const cnyRateQuote = requiredDate => ({
+  currency: 'CNY', date: null, rateToCny: 1, source: null, sourceLabel: null, isBackup: false, dateBasis: null,
+  rateStatus: 'current', requiredDate, referenceQuote: null, rateDirection: 'toCny'
+});
+
+/** 缺汇率项附上报价状态、所需报价日、仅供参考报价与折算方向（与 fxRateQuotes / byCurrency 同一份）。 */
+function rateDetailOf(item, quotes) {
+  const quote = quotes[item.currency];
+  if (!quote) return {};
+  return {
+    rateStatus: quote.rateStatus ?? (quote.rateToCny == null ? 'missing' : 'current'),
+    requiredDate: quote.requiredDate ?? null,
+    referenceQuote: quote.referenceQuote ?? null,
+    rateDirection: quote.rateDirection ?? 'toCny'
+  };
+}
+
+function withRateDetail(item, quotes) {
+  return item.code === 'FX_RATE_MISSING' ? { ...item, ...rateDetailOf(item, quotes) } : item;
+}
 
 /**
  * 纯函数：家庭汇总计算。
@@ -194,29 +217,48 @@ async function valueAccounts(accounts, now = new Date()) {
  */
 async function getAccountValuation(accountId, { now = new Date() } = {}) {
   const account = await requireAccount(accountId);
-  const [[reading], quotes] = await Promise.all([valueAccounts([account], now), fxRateService.getLatestRateQuotes(now)]);
+  const [[reading], fetchedQuotes] = await Promise.all([valueAccounts([account], now), fxRateService.getLatestRateQuotes(now)]);
+  const used = Object.keys(reading.buckets);
+  const quotes = fxRateService.completeLatestRateQuotes(fetchedQuotes, used, now);
   const rates = Object.fromEntries(Object.entries(quotes).map(([currency, quote]) => [currency, quote.rateToCny]));
   const summary = buildFamilySummary({ accounts: [reading], rates });
   const row = summary.portfolioContributions[0]?.accounts[0] ?? { cnyValue: 0, valuedCnyValue: 0, incomplete: false };
-  const used = Object.keys(reading.buckets);
+  const requiredDate = marketDate(now, householdTimeZone());
+  const quoteOf = currency => (currency === 'CNY' ? cnyRateQuote(requiredDate) : quotes[currency]);
   return {
     accountId: String(account._id),
     asOf: now,
     cnyValue: row.cnyValue,
     valuedCnyValue: row.valuedCnyValue,
     incomplete: row.incomplete,
-    // 各币种原币金额、折算汇率与折算值；缺项币种 amount 或 cnyValue 为 null
-    byCurrency: used.map(currency => ({ currency, ...summary.buckets[currency],
-      rateDate: quotes[currency]?.date ?? null, rateSource: quotes[currency]?.source ?? null })),
+    // 各币种原币金额、折算汇率与折算值；缺项币种 amount 或 cnyValue 为 null，并暴露采用状态与参考报价
+    byCurrency: used.map((currency) => {
+      const quote = quoteOf(currency);
+      const bucket = summary.buckets[currency];
+      return {
+        currency,
+        ...bucket,
+        rateDate: quote?.date ?? null,
+        rateSource: quote?.source ?? null,
+        rateStatus: quote?.rateStatus ?? (bucket.rate == null ? 'missing' : 'current'),
+        requiredDate: quote?.requiredDate ?? null,
+        referenceQuote: quote?.referenceQuote ?? null,
+        rateDirection: quote?.rateDirection ?? 'toCny'
+      };
+    }),
     missing: summary.missing.map(item => ({
       currency: item.currency,
       code: item.code,
+      ...(item.code === 'FX_RATE_MISSING' ? rateDetailOf(item, quotes) : {}),
       symbols: reading.unvalued.filter(({ currency }) => currency === item.currency).map(({ symbol, reason }) => ({ symbol, reason })),
       cashMissing: reading.cash.some(cash => cash.currency === item.currency && cash.balance === null)
     })),
     // 估值实际用到的各标的价格与报价日（同一次取价，缺价标的 price 为 null）
     holdings: reading.holdings,
-    fxRateQuotes: Object.fromEntries(used.filter(currency => quotes[currency]).map(currency => [currency, quotes[currency]]))
+    // 本次用到的各外币报价（含无记录时合成的 missing；人民币恒为 1 不列出）
+    fxRateQuotes: Object.fromEntries(used
+      .filter(currency => currency !== 'CNY' && quotes[currency])
+      .map(currency => [currency, quotes[currency]]))
   };
 }
 
@@ -252,13 +294,16 @@ async function computeFamilySummary({ now = new Date() } = {}) {
   const portfolioNames = new Map(portfolios.map(item => [String(item._id), item.name]));
   const accountById = new Map(accounts.map(item => [String(item._id), item]));
 
-  const [accountValues, fxRateQuotes, recentTransactions, recentRebalanceRecords] = await Promise.all([
+  const [accountValues, fetchedFxRateQuotes, recentTransactions, recentRebalanceRecords] = await Promise.all([
     valueAccounts(accounts, now),
     fxRateService.getLatestRateQuotes(now),
     Transaction.find(visibleQuery()).sort({ date: -1, _id: -1 }).limit(RECENT_LIMIT).lean(),
     RebalanceRecord.find().sort({ timestamp: -1, _id: -1 }).limit(RECENT_LIMIT).lean()
   ]);
 
+  // 本次估值用到的币种：无任何 FxRate 记录的也合成 missing 说明（与账户详情同一口径）
+  const usedCurrencies = accountValues.flatMap(({ buckets }) => Object.keys(buckets || {}));
+  const fxRateQuotes = fxRateService.completeLatestRateQuotes(fetchedFxRateQuotes, usedCurrencies, now);
   const rates = Object.fromEntries(Object.entries(fxRateQuotes).map(([currency, quote]) => [currency, quote.rateToCny]));
   const summary = buildFamilySummary({
     accounts: accountValues,
@@ -279,9 +324,9 @@ async function computeFamilySummary({ now = new Date() } = {}) {
     })),
     // 各币种实际采用的汇率、实际报价日期与来源（与交易日历同一笔），供验收核对；人民币恒为 1 不列出
     fxRateQuotes,
-    // 缺项附账户名，以及导致 VALUE_MISSING 的标的与原因、是否缺现金金额
+    // 缺项附账户名，以及导致 VALUE_MISSING 的标的与原因、是否缺现金金额；缺汇率附所需报价日与参考报价
     missing: summary.missing.map(item => ({
-      ...item,
+      ...withRateDetail(item, fxRateQuotes),
       accountName: displayName(accountById.get(item.accountId)),
       symbols: valuesByAccount.get(item.accountId).unvalued
         .filter(({ currency }) => currency === item.currency)
