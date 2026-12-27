@@ -68,6 +68,7 @@ export default function AppRouter() {
               <Route path={ROUTE_PATTERNS.PORTFOLIO_NEW} element={<PortfolioForm />} />
               <Route path={ROUTE_PATTERNS.PORTFOLIO_EDIT} element={<PortfolioForm />} />
               <Route path={ROUTE_PATTERNS.PORTFOLIO_TAB} element={<Detail />} />
+              <Route path={ROUTE_PATTERNS.PORTFOLIO_CHECK_RECORD} element={<Detail />} />
 
               {/*
                 ── 交易 ──

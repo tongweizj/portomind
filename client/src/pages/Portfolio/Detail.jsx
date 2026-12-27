@@ -15,13 +15,13 @@ import StrategySettings from './StrategySettings';
 import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
 import PositionOverview from '../../components/portfolio/PositionOverview';
 import PositionHistory from '../../components/portfolio/PositionHistory';
-import Rebalance from '../../components/portfolio/Rebalance';
+import OperationAdvice from '../../components/portfolio/OperationAdvice';
 import Transactions from '../../components/portfolio/Transactions';
 
 const TABS = [
   { key: 'positions', label: '持仓概览', component: PositionOverview, needsMembers: true },
   { key: 'position-history', label: '持仓历史', component: PositionHistory, needsMembers: true },
-  { key: 'rebalance', label: '操作建议', component: Rebalance },
+  { key: 'rebalance', label: '操作建议', component: OperationAdvice },
   { key: 'transactions', label: '交易记录', component: Transactions },
   { key: 'members', label: '券商账户', component: null },
 ];
@@ -33,7 +33,7 @@ function StrategyPage({ portfolio }) {
 }
 
 export default function Detail() {
-  const { id, tab } = useParams();
+  const { id, tab, recordId } = useParams();
   const { data: portfolio } = usePortfolio(id);
   const { members, isSuccess } = usePortfolioMembers(id);
 
@@ -45,8 +45,10 @@ export default function Detail() {
     );
   }
 
-  // 省略 Tab 或 Tab 名无法识别（含旧书签的 /basic、/overview）时，改写到默认 Tab
-  const active = TABS.find(item => item.key === tab);
+  // 省略 Tab 或 Tab 名无法识别（含旧书签的 /basic、/overview）时，改写到默认 Tab；
+  // 检查记录详情路由（/rebalance/records/:recordId）归入操作建议 Tab。
+  const effectiveTab = recordId ? 'rebalance' : tab;
+  const active = TABS.find(item => item.key === effectiveTab);
   if (!active) return <Navigate to={ROUTES.PORTFOLIO_TAB(id, PORTFOLIO_DEFAULT_TAB)} replace />;
   const ActiveTab = active.component;
 

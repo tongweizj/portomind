@@ -36,7 +36,8 @@ const Asset = require('@portomind/shared/models/asset');
 | **HistoryRefetchJob** | 单资产全历史重抓待办与分段检查点（#142） | `activeKey`（仅活动任务部分唯一） | PL-2 市场数据 |
 | **Valuation** | 指数估值分位 | `{indexCode, metric, date}` | [PL-2](../product/lines/PL-2-market-data.md) |
 | **Portfolio** | 组合（记账单元 + 目标配置） | 无 | [PL-3](../product/lines/PL-3-portfolio.md) |
-| **RebalanceRecord** | 再平衡建议与执行记录 | 无 | [PL-4](../product/lines/PL-4-rebalancing.md) |
+| **RebalanceRecord** | 再平衡建议与执行记录（旧流程） | 无 | [PL-4](../product/lines/PL-4-rebalancing.md) |
+| **PortfolioCheckRecord** | 操作建议·检查记录（手动 / 日终，不可变快照） | 无（按组合+时间查询） | [PL-4](../product/lines/PL-4-rebalancing.md) |
 | **AlertRule** | 提醒规则（含外部信号登记） | 无（三条查询索引） | [PL-5](../product/lines/PL-5-alerting.md) |
 | **AlertEvent** | 提醒事件（审计，不可删） | 无（三条查询索引） | [PL-5](../product/lines/PL-5-alerting.md) |
 | **FxRate** | 外币兑 CNY 汇率 | `{currency, date, source}` | [PL-6](../product/lines/PL-6-household.md) |
@@ -65,7 +66,8 @@ SourceAccount ──_id──> Transaction.sourceAccountId（账本归属）
 
 Portfolio ──_id──┬──> SourceAccount.portfolioId（当前归属，可空）
                  ├──> Transaction.portfolioId（历史字段，可空）
-                 ├──> RebalanceRecord.portfolioId
+                 ├──> RebalanceRecord.portfolioId（旧建议流程）
+                 ├──> PortfolioCheckRecord.portfolioId（新检查历史）
                  ├──> AlertRule.portfolioId（可空）
                  └──> AlertEvent.portfolioId（可空，冗余便于筛选）
 
@@ -549,6 +551,23 @@ AlertRule ──_id──> AlertEvent.ruleId（**可空**：再平衡通知没�
 | `nextAttemptAt` / `leaseOwner` / `leaseExpiresAt` / `claimCount` | 领取与租约；租约过期可被重新领取 |
 | `interruptions` | 上一个检查点之后租约过期的次数；达 3 次记 `FAILED` |
 | `runId` / `coverage` / `error` / `finishedAt` | 最近一次执行的 TaskRun、覆盖结果、任务级错误 |
+
+### 4.20 PortfolioCheckRecord（`shared/models/portfolioCheckRecord.js`，#262）
+
+| 字段 | 定义 |
+|---|---|
+| `portfolioId` | ObjectId → Portfolio，required |
+| `source` | String，required，enum `MANUAL`/`DAILY`（手动检查 / 日终巡检，日终生成由 #265 接入） |
+| `checkedAt` | Date，required，= now（检查时点；展示按 `timeZone` 转为家庭时区日期/时间） |
+| `timeZone` | String，required（保存检查时的家庭时区） |
+| `title` | String，required，trim，≤200（手动检查为 `手动检查配置偏离`；日终由任务生成） |
+| `verdict` | String，= `''`（`未设置目标配置` / `暂无法判断` / `未启用偏离阈值` / `存在超阈项目` / `未超阈`） |
+| `reviewedAt` | Date，= `null`；#263 接入主动复查后写入；列表/详情据此显示 `已复查` 与日期，否则 `待复查` |
+| `snapshot` | Mixed，required，**不可变检查快照**：`{source, checkedAt, timeZone, currency, level, hasTargets, rules, rows, triggers, total, missing, verdict, review, reviewDue}`。`rows` 为各配置项 `{symbol,name,market,currency,target,actual,delta,relative,hits,value}`；`triggers` 为 `{name,label,reading,rule,cause}`；`target`/`actual`/`delta`/`relative` 在缺项时为 `null`，不按 0 计算；`total` 为组合默认币种的已知估值 |
+| `createdAt` / `updatedAt` | `timestamps: true` |
+
+- 索引：`{ portfolioId: 1, checkedAt: -1, _id: -1 }`（倒序列表）。
+- 旧 `RebalanceRecord`（买卖建议 / 已调仓）与新检查记录互不混用；#263 的新历史只取本集合。手动检查不写 `RebalanceRecord` / `AlertEvent` / `Transaction`，不生成 RB-12。
 
 ## 5. 已知契约缺口（改之前先读这一节）
 

@@ -42,6 +42,8 @@ export const ROUTE_PATTERNS = Object.freeze({
   PORTFOLIO_TX_IMPORT: '/portfolios/:id/transactions/import',
   // 组合详情：`:tab` 可省略，省略时由 Detail 页落到默认 Tab
   PORTFOLIO_TAB: '/portfolios/view/:id/:tab?',
+  // #262：检查记录详情（在操作建议 Tab 下）
+  PORTFOLIO_CHECK_RECORD: '/portfolios/view/:id/rebalance/records/:recordId',
   PORTFOLIO_EDIT: '/portfolios/edit/:id',
   // TASK-117：券商账户（与 /account 登录账户设置无关）
   BROKERAGE_ACCOUNT_LIST: '/brokerage-accounts',
@@ -84,6 +86,8 @@ export const ROUTES = Object.freeze({
   PORTFOLIO_TAB: (id, tab = PORTFOLIO_DEFAULT_TAB) => `/portfolios/view/${id}/${tab}`,
   // #260：策略设置独立页面，挂在组合详情路由下（非 Tab）；返回操作建议
   PORTFOLIO_STRATEGY: id => ROUTES.PORTFOLIO_TAB(id, 'rebalance-settings'),
+  // #262：操作建议 · 检查记录详情
+  PORTFOLIO_CHECK_RECORD: (id, recordId) => `/portfolios/view/${id}/rebalance/records/${recordId}`,
   PORTFOLIO_EDIT: id => `/portfolios/edit/${id}`,
   BROKERAGE_ACCOUNT_LIST: ROUTE_PATTERNS.BROKERAGE_ACCOUNT_LIST,
   BROKERAGE_ACCOUNT_NEW: ROUTE_PATTERNS.BROKERAGE_ACCOUNT_NEW,
