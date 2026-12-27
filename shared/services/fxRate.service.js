@@ -15,7 +15,7 @@ const {
   FX_CURRENCIES, FX_SOURCES, FX_SOURCE_PRIORITY, FX_SOURCE_LABELS, FX_DATE_BASIS, FX_BATCH_TIMEZONE, FX_RATE_STATUS
 } = require('../constants/fx.constants');
 const { marketDate, householdTimeZone } = require('../utils/marketTime');
-const { evaluateFxRateValidity } = require('./fxRateValidity');
+const { evaluateFxRateValidity, latestDuePublishDate } = require('./fxRateValidity');
 
 const SUPPORTED_CURRENCIES = [...FX_CURRENCIES];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -290,6 +290,37 @@ function rateQuoteOutput(currency, evaluation) {
   };
 }
 
+/** 查询时点最近一个已到 Valet 发布截止点的应发日；没有则回退家庭时区当日。 */
+function latestRequiredQuoteDate(now = new Date(), requiredDate = marketDate(now, householdTimeZone())) {
+  return latestDuePublishDate(requiredDate, now) ?? requiredDate;
+}
+
+/** 用到但没有任何 FxRate 记录的币种：按统一缺失口径合成一条，requiredDate 取最近应发日，referenceQuote 为空。 */
+function missingRateQuote(currency, now = new Date()) {
+  return rateQuoteOutput(currency, {
+    status: FX_RATE_STATUS.MISSING,
+    quote: null,
+    requiredDate: latestRequiredQuoteDate(now),
+    referenceQuote: null
+  });
+}
+
+/**
+ * 估值入口报价补全（#255）：已读取报价 + 本次用到但完全没有记录的币种（合成 missing）。
+ * 保持 getLatestRateQuotes 的省略约定不变；人民币（CNY）不列参考汇率。
+ * @param {Object} quotes getLatestRateQuotes 结果
+ * @param {Iterable<string>} currencies 本次估值用到的币种
+ * @param {Date} now 查询时点
+ */
+function completeLatestRateQuotes(quotes, currencies, now = new Date()) {
+  const result = { ...quotes };
+  for (const currency of new Set(currencies)) {
+    if (result[currency] || currency === 'CNY' || !SUPPORTED_CURRENCIES.includes(currency)) continue;
+    result[currency] = missingRateQuote(currency, now);
+  }
+  return result;
+}
+
 /** 各外币对 CNY 最新有效汇率；只含 current / carried，缺失、过期与仅同步日期记录不返回。 */
 async function getLatestRates(now = new Date()) {
   const evaluations = await evaluateLatestRateQuotes(now);
@@ -455,6 +486,9 @@ module.exports = {
   getLatestRates,
   getLatestRateQuotes,
   getLatestRateDocs,
+  latestRequiredQuoteDate,
+  missingRateQuote,
+  completeLatestRateQuotes,
   convertValetDay,
   collectValetRange,
   collectErApiBackup,
