@@ -3,7 +3,11 @@ const fxRateService = require('@portomind/shared/services/fxRate.service');
 
 const quotesOf = (rates, date = '2026-01-01') => Object.fromEntries(Object.entries(rates).map(([currency, rateToCny]) => [
   currency,
-  { currency, date, rateToCny, source: 'valet', sourceLabel: 'Valet', isBackup: false, dateBasis: 'quote', providerUpdatedAt: null, syncedAt: null, inputs: null, note: '' }
+  {
+    currency, date, rateToCny, source: 'valet', sourceLabel: 'Valet', isBackup: false, dateBasis: 'quote',
+    providerUpdatedAt: null, syncedAt: null, inputs: null, note: '',
+    rateStatus: 'current', requiredDate: date, referenceQuote: null, rateDirection: 'toCny'
+  }
 ]));
 
 /** 返回 mock，可用 .mock.mockImplementation(async () => quotesOf({...})) 中途改汇率。 */
