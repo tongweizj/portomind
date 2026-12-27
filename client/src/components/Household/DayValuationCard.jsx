@@ -38,7 +38,7 @@ export default function DayValuationCard({ reading }) {
         ))}
       </ul>
       {carried.length > 0 && (
-        <p className="text-sm mt-2" data-testid="day-carried">有效沿用（此后无新报价，照常计入）：{carried.join('、')}</p>
+        <p className="text-sm mt-2" data-testid="day-carried">有效沿用（沿用最近有效报价，照常计入）：{carried.join('、')}</p>
       )}
       {missing.length > 0 && (
         <Banner tone="warning" title="估值缺项与待核对事项">
