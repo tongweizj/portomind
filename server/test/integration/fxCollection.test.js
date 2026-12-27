@@ -221,17 +221,26 @@ test('getLatestRates / getLatestRateDocs：多来源下取最新报价日内最�
     { currency: 'USD', date: day('2026-12-11'), source: 'manual', rateToCny: 9, dateBasis: 'quote' },
     { currency: 'CAD', date: day('2026-12-10'), source: 'h10', rateToCny: 4.6, dateBasis: 'quote' }
   ]);
-  const rates = await fx.getLatestRates(new Date('2026-12-12T00:00:00Z'));
+  // 12-11 12:00 多伦多（未到 16:30）：同日 USD 取 Valet；CAD 沿用前一发布日 12-10 H.10
+  const rates = await fx.getLatestRates(new Date('2026-12-11T17:00:00Z'));
   assert.deepEqual(rates, { USD: 5.25, CAD: 4.6 });
+  const latest = await fx.getLatestRateQuotes(new Date('2026-12-11T17:00:00Z'));
+  assert.deepEqual([latest.USD.rateStatus, latest.CAD.rateStatus], ['current', 'carried']);
+  assert.deepEqual([latest.CAD.date, latest.CAD.source], ['2026-12-10', 'h10']);
   const docs = await fx.getLatestRateDocs();
   assert.deepEqual(docs.map(d => [d.currency, d.source]), [['USD', 'valet'], ['CAD', 'h10']]);
 });
 
-test('最新汇率：存量仅同步日期记录在没有可信报价时仍可读（不致家庭折算缺价）；有可信报价后让位', async (t) => {
+test('最新汇率：存量仅同步日期记录不能充当有效估值（只作 referenceQuote）；有可用可信报价后才采用', async (t) => {
   useFxStore(t, [{ currency: 'USD', date: day('2026-12-11'), source: 'er-api', rateToCny: 7.1 }]);
-  assert.deepEqual(await fx.getLatestRates(new Date('2026-12-12T00:00:00Z')), { USD: 7.1 });
-  await fx.upsertQuote({ currency: 'USD', date: '2026-12-09', source: 'valet', rateToCny: 6.9 });
-  assert.deepEqual(await fx.getLatestRates(new Date('2026-12-12T00:00:00Z')), { USD: 6.9 });
+  const now = new Date('2026-12-11T17:00:00Z'); // 多伦多 12-11 12:00，截止前
+  assert.deepEqual(await fx.getLatestRates(now), {});
+  const syncOnly = (await fx.getLatestRateQuotes(now)).USD;
+  assert.deepEqual([syncOnly.rateStatus, syncOnly.rateToCny, syncOnly.referenceQuote.dateBasis], ['missing', null, 'sync']);
+  await fx.upsertQuote({ currency: 'USD', date: '2026-12-10', source: 'valet', rateToCny: 6.9 });
+  assert.deepEqual(await fx.getLatestRates(now), { USD: 6.9 });
+  const carried = (await fx.getLatestRateQuotes(now)).USD;
+  assert.deepEqual([carried.rateStatus, carried.date, carried.source], ['carried', '2026-12-10', 'valet']);
 });
 
 test('人工录入沿用校验与按 (币种, 日期, 来源) 幂等：不覆盖同日其他来源', async (t) => {

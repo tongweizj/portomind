@@ -12,9 +12,10 @@ const valetFetcher = require('../fetchers/valetFetcher');
 const erApiFetcher = require('../fetchers/erApiFetcher');
 const { logger } = require('../config/logger');
 const {
-  FX_CURRENCIES, FX_SOURCES, FX_SOURCE_PRIORITY, FX_SOURCE_LABELS, FX_DATE_BASIS, FX_BATCH_TIMEZONE
+  FX_CURRENCIES, FX_SOURCES, FX_SOURCE_PRIORITY, FX_SOURCE_LABELS, FX_DATE_BASIS, FX_BATCH_TIMEZONE, FX_RATE_STATUS
 } = require('../constants/fx.constants');
-const { marketDate } = require('../utils/marketTime');
+const { marketDate, householdTimeZone } = require('../utils/marketTime');
+const { evaluateFxRateValidity } = require('./fxRateValidity');
 
 const SUPPORTED_CURRENCIES = [...FX_CURRENCIES];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -180,7 +181,8 @@ async function getRateAsOf(currency, instant = new Date()) {
 }
 
 /**
- * 一次读取截至 through 的可信报价日序列（按日期升序，每日只留优先级最高的一笔）。
+ * 一次读取截至 through 的报价日序列（按日期升序，每日只留一笔：优先可信报价，其次同日最高优先级来源）。
+ * 同时保留仅同步日期的旧记录，供统一有效性判断作为 referenceQuote（不会当作有效报价）。
  * 年度比较需按多个候选日反复取「不晚于该日」的汇率，避免逐日把全部历史记录读进内存。
  */
 async function getQuoteSeriesAsOf(currency, through = new Date()) {
@@ -188,10 +190,15 @@ async function getQuoteSeriesAsOf(currency, through = new Date()) {
     .select({ currency: 1, date: 1, source: 1, rateToCny: 1, dateBasis: 1 }).sort({ date: 1 }).lean();
   const byDate = new Map();
   for (const doc of docs) {
-    if (basisOf(doc) !== FX_DATE_BASIS.QUOTE) continue;
     const date = dateString(doc.date);
     const current = byDate.get(date);
-    if (!current || priorityOf(doc) < priorityOf(current)) byDate.set(date, doc);
+    if (!current) {
+      byDate.set(date, doc);
+      continue;
+    }
+    const trusted = basisOf(doc) === FX_DATE_BASIS.QUOTE;
+    const currentTrusted = basisOf(current) === FX_DATE_BASIS.QUOTE;
+    if (trusted !== currentTrusted ? trusted : priorityOf(doc) < priorityOf(current)) byDate.set(date, doc);
   }
   return [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, doc]) => present(doc));
 }
@@ -217,23 +224,96 @@ async function latestDocsByCurrency(now) {
   return result;
 }
 
-/** 各外币对 CNY 最新汇率；缺失币种不出现在结果里。 */
+/**
+ * 估值读取的统一数据源：按估值日（家庭时区当日）一次读取各币种报价记录（近 60 天，缺覆盖时回退全量），
+ * 交给统一有效性判断。返回 Map<currency, 原始记录[]>；完全没有记录的币种不出现。
+ */
+async function latestSeriesByCurrency(now) {
+  const requiredDate = marketDate(now, householdTimeZone());
+  const through = new Date(`${requiredDate}T00:00:00.000Z`);
+  const throughEnd = new Date(through.getTime() + 86400000 - 1);
+  const since = new Date(through.getTime() - RECENT_LOOKBACK_DAYS * 86400000);
+  let docs = await FxRate.find({ date: { $gte: since, $lte: throughEnd } }).lean();
+  const covered = new Set(docs.filter(doc => basisOf(doc) === FX_DATE_BASIS.QUOTE).map(doc => doc.currency));
+  if (covered.size < SUPPORTED_CURRENCIES.length) docs = await FxRate.find({ date: { $lte: throughEnd } }).lean();
+  const grouped = new Map();
+  for (const doc of docs) {
+    if (!grouped.has(doc.currency)) grouped.set(doc.currency, []);
+    grouped.get(doc.currency).push(doc);
+  }
+  return grouped;
+}
+
+async function evaluateLatestRateQuotes(now) {
+  const requiredDate = marketDate(now, householdTimeZone());
+  const grouped = await latestSeriesByCurrency(now);
+  const result = new Map();
+  for (const [currency, docs] of grouped) {
+    if (!docs.length) continue;
+    const evaluation = evaluateFxRateValidity({
+      quotes: docs.map(present),
+      requiredDate,
+      cutoff: now
+    });
+    result.set(currency, evaluation);
+  }
+  return result;
+}
+
+/** 统一有效性结果 → 估值报价对象（current/carried 带采用报价；overdue/missing 数值为空、旧报价仅作 referenceQuote）。 */
+function rateQuoteOutput(currency, evaluation) {
+  const withDirection = quote => (quote ? { ...quote, rateDirection: 'toCny' } : null);
+  if (evaluation.quote) {
+    return {
+      ...withDirection(evaluation.quote),
+      rateStatus: evaluation.status,
+      requiredDate: evaluation.requiredDate,
+      referenceQuote: null
+    };
+  }
+  return {
+    currency,
+    date: null,
+    rateToCny: null,
+    source: null,
+    sourceLabel: null,
+    isBackup: false,
+    dateBasis: null,
+    providerUpdatedAt: null,
+    syncedAt: null,
+    inputs: null,
+    note: '',
+    rateStatus: evaluation.status,
+    requiredDate: evaluation.requiredDate,
+    referenceQuote: withDirection(evaluation.referenceQuote),
+    rateDirection: 'toCny'
+  };
+}
+
+/** 各外币对 CNY 最新有效汇率；只含 current / carried，缺失、过期与仅同步日期记录不返回。 */
 async function getLatestRates(now = new Date()) {
-  const latest = await latestDocsByCurrency(now);
+  const evaluations = await evaluateLatestRateQuotes(now);
   const result = {};
-  for (const [currency, doc] of latest) result[currency] = Number(doc.rateToCny);
+  for (const [currency, evaluation] of evaluations) {
+    if (evaluation.status === FX_RATE_STATUS.CURRENT || evaluation.status === FX_RATE_STATUS.CARRIED) {
+      result[currency] = Number(evaluation.quote.rateToCny);
+    }
+  }
   return result;
 }
 
 /**
- * 估值取汇率的唯一入口：截至查询时点各币种最近有效报价日内、同日优先级最高的一笔，
- * 与交易日历 getRateAsOf 同一规则；保留币种、汇率、实际报价日期与来源，供验收核对。
- * dateBasis 为 'sync' 表示该币种没有任何可信报价，只能沿用存量的同步日期记录（日期不是实际报价日）。
- * 缺失币种不出现在结果里；人民币汇率恒为 1，不在此返回。
+ * 估值取汇率的唯一入口（#254，Spec #253）：按币种在查询时点判断有效性，家庭总览、券商账户详情共用。
+ * 保留币种、汇率、实际报价日期、来源与折算方向（rateDirection: 'toCny' = 1 外币折 X CNY）。
+ * current：同日有效报价；carried：仍有效的沿用（保留原报价日与来源）；
+ * overdue / missing：rateToCny/date/source 为空，requiredDate 为所需报价日，旧报价仅在 referenceQuote（sync 记录明确 dateBasis:'sync'）。
+ * 完全没有记录的币种不出现；人民币恒为 1，不在此返回。
  */
 async function getLatestRateQuotes(now = new Date()) {
-  const latest = await latestDocsByCurrency(now);
-  return Object.fromEntries([...latest].map(([currency, doc]) => [currency, present(doc)]));
+  const evaluations = await evaluateLatestRateQuotes(now);
+  const result = {};
+  for (const [currency, evaluation] of evaluations) result[currency] = rateQuoteOutput(currency, evaluation);
+  return result;
 }
 
 /** 最新汇率详情（含日期与来源，前端展示 / 维护用）。 */

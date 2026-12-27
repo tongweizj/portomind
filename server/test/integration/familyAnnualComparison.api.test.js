@@ -105,10 +105,10 @@ async function day(date) {
 /** 固定时钟：2026-12-15 10:00（多伦多）。 */
 const clock = (t, iso = '2026-12-15T15:00:00Z') => t.mock.timers.enable({ apis: ['Date'], now: new Date(iso) });
 
-// 期初（2024-12-30）与期末（2025-12-30）：年末 12-31 的 CAD 报价已跨过 3 个工作日 → 应到未到 → 该日不齐全，回退到 12-30。
+// 期初（2024-12-30）与期末（2025-12-30）：12-31 是 Valet 发布日，缺同日报价 → 应到未到 → 该日不齐全，回退到 12-30。
 const FALLBACK_SEED = {
-  cad: [['2024-12-26', 4], ['2025-12-26', 4]],
-  usd: [['2024-12-27', 7], ['2025-12-29', 7]]
+  cad: [['2024-12-30', 4], ['2025-12-30', 4]],
+  usd: [['2024-12-30', 7], ['2025-12-30', 7]]
 };
 
 test('完整年：两端各取最后一个数据齐全日，共同账户 20,000 → 22,000（+2,000）', async (t) => {
@@ -186,8 +186,8 @@ test('年中经生效结单期初新增的账户：早期 BEFORE_OPENING 不污�
 
 test('期初年末缺项回退到上一个数据齐全日，期末照常取年末', async (t) => {
   clock(t);
-  // 2024-12-31 的 CAD 报价跨过 3 个工作日 → 该日不齐全；2025-12-31 当日报价齐全
-  await seedAnnualSample({ cad: [['2024-12-26', 4], ['2025-12-31', 4]], usd: [['2024-12-27', 7], ['2025-12-31', 7]] });
+  // 2024-12-31 缺同日报价 → 该日不齐全；2025-12-31 当日报价齐全
+  await seedAnnualSample({ cad: [['2024-12-30', 4], ['2025-12-31', 4]], usd: [['2024-12-30', 7], ['2025-12-31', 7]] });
   const data = await annual(2025);
   assert.deepEqual([data.comparable, data.reason], [true, null]);
   assert.deepEqual([data.startDate, data.endDate], ['2024-12-30', '2025-12-31']);
@@ -196,8 +196,8 @@ test('期初年末缺项回退到上一个数据齐全日，期末照常取年�
 
 test('期末年末缺项回退到上一个数据齐全日，期初照常取年末', async (t) => {
   clock(t);
-  // 2025-12-31 的 CAD 报价跨过 3 个工作日 → 该日不齐全；2024-12-31 当日报价齐全
-  await seedAnnualSample({ cad: [['2024-12-31', 4], ['2025-12-26', 4]], usd: [['2024-12-31', 7], ['2025-12-29', 7]] });
+  // 2025-12-31 是发布日但缺 CAD 同日报价 → 该日不齐全；2024-12-31 当日报价齐全
+  await seedAnnualSample({ cad: [['2024-12-31', 4], ['2025-12-30', 4]], usd: [['2024-12-31', 7], ['2025-12-30', 7], ['2025-12-31', 7]] });
   const data = await annual(2025);
   assert.deepEqual([data.comparable, data.reason], [true, null]);
   assert.deepEqual([data.startDate, data.endDate], ['2024-12-31', '2025-12-30']);
@@ -240,12 +240,12 @@ test('上一年没有任何数据齐全日：NO_START_VALUATION，金额为 null
 
 test('所选年没有任何数据齐全日：NO_END_VALUATION，期初仍给出实际日期', async (t) => {
   clock(t);
-  // 2026 全年的 CAD / USD 报价都停在 2025-12-15：2026 每天都应到未到；
-  // 2025 年沿用上限是跨过 2 个工作日（12-16、12-17），故最后一个齐全日为 12-17，12-18 起 overdue。
+  // 2026 全年的 CAD / USD 报价都停在 2025-12-15：12-16 起每个发布日都缺同日报价 → 2026 无齐全日；
+  // 2025-12-15 当日报价齐全且之后才开始过期，故最后一个齐全日为 12-15。
   await seedAnnualSample({ cad: [['2024-12-31', 4], ['2025-12-15', 4]], usd: [['2024-12-31', 7], ['2025-12-15', 7]] });
   const data = await annual(2026);
   assert.deepEqual([data.comparable, data.reason, data.isYtd], [false, 'NO_END_VALUATION', true]);
-  assert.deepEqual([data.startDate, data.endDate], ['2025-12-17', null]);
+  assert.deepEqual([data.startDate, data.endDate], ['2025-12-15', null]);
   assert.deepEqual([data.startTotalCny, data.endTotalCny, data.deltaCny], [null, null, null]);
   assert.deepEqual(data.accounts, []);
 });
