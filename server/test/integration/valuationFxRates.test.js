@@ -107,23 +107,36 @@ test('查询时点之后的报价不参与：10:00 查询看不到当天稍后�
   assert.equal(result.fxRateQuotes.CAD.date, '2026-12-13');
 });
 
-test('只剩同步日期记录时仍可估值但明确标 dateBasis=sync；人民币不查汇率、缺汇率的币种不列出', async (t) => {
+test('只剩同步日期记录不能充当有效报价：折算不计入并保留仅供参考的 sync 记录；人民币不查汇率、缺汇率的币种不列出', async (t) => {
   useFxStore(t, [{ currency: 'CAD', date: day('2026-12-13'), source: 'er-api', rateToCny: 5.2 }]);
   cad4000(t);
   const result = await computeFamilySummary({ now: MONDAY_NOON });
-  assert.equal(result.totalCny, 20800);
-  assert.equal(result.fxRateQuotes.CAD.dateBasis, 'sync');
+  assert.equal(result.totalCny, null);
+  assert.deepEqual(result.missing.map(item => [item.currency, item.code]), [['CAD', 'FX_RATE_MISSING']]);
+  assert.equal(result.fxRateQuotes.CAD.rateStatus, 'missing');
+  assert.equal(result.fxRateQuotes.CAD.rateToCny, null);
+  // 周一当地 12:00（16:30 截止前）：missing.requiredDate 取最近已到截止点的发布日 12-11（周五）
+  assert.deepEqual(
+    [result.fxRateQuotes.CAD.requiredDate, result.fxRateQuotes.CAD.referenceQuote.date, result.fxRateQuotes.CAD.referenceQuote.dateBasis],
+    ['2026-12-11', '2026-12-13', 'sync']
+  );
   assert.equal(result.fxRateQuotes.USD, undefined);
   assert.equal(result.fxRateQuotes.CNY, undefined);
 });
 
-test('getLatestRateQuotes 与 getRateAsOf 同一笔（日历与估值不分叉）', async (t) => {
+test('getLatestRateQuotes 同日报价与 getRateAsOf 同一笔（日历与估值不分叉），并带统一有效性字段', async (t) => {
   useFxStore(t, [
     quote('USD', '2026-12-11', 'er-api', 7.0), quote('USD', '2026-12-11', 'valet', 7.1),
     quote('USD', '2026-12-10', 'manual', 6.9)
   ]);
   const asOf = await fxRateService.getRateAsOf('USD', MONDAY_NOON);
   const latest = (await fxRateService.getLatestRateQuotes(MONDAY_NOON)).USD;
-  assert.deepEqual(latest, asOf);
+  const core = ({ currency, date, rateToCny, source, sourceLabel, isBackup, dateBasis }) =>
+    ({ currency, date, rateToCny, source, sourceLabel, isBackup, dateBasis });
+  assert.deepEqual(core(latest), core(asOf));
+  assert.equal(latest.rateStatus, 'carried');
+  assert.equal(latest.requiredDate, '2026-12-14');
+  assert.equal(latest.rateDirection, 'toCny');
+  assert.equal(latest.referenceQuote, null);
   assert.equal((await fxRateService.getLatestRates(MONDAY_NOON)).USD, 7.1);
 });

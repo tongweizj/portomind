@@ -30,5 +30,6 @@ test('没有任何连接串来源时明确报错而不是回退到默认库', ()
 test('自带 mongod 或自行 connect 的文件被识别，不叠加连接', () => {
   assert.equal(managesOwnConnection('mongod = await startMongod();'), true);
   assert.equal(managesOwnConnection('await mongoose.connect(uri)'), true);
+  assert.equal(managesOwnConnection('const api = useMongodApi({ before, after });'), true);
   assert.equal(managesOwnConnection("t.mock.method(Price, 'findOne', () => null)"), false);
 });

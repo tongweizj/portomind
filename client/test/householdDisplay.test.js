@@ -69,3 +69,113 @@ test('missingReasonText：缺价、账本不成立、缺汇率、现金缺金额
     ['AAPL.US：缺最新价', 'X：流水无法推算出持仓', '现金缺金额']);
   assert.deepEqual(missingReasonText({ currency: 'CAD', code: 'FX_RATE_MISSING', symbols: [], cashMissing: false }), ['缺参考汇率']);
 });
+
+// #255 最新估值缺汇率：显示所需报价日与仅供参考的最近报价
+test('missingReasonText：缺汇率显示所需报价日与仅供参考报价（含同步日期说明）；仅处理 FX_RATE_MISSING', async () => {
+  const { missingReasonText } = await import('../src/utils/householdDisplay.js');
+  assert.deepEqual(
+    missingReasonText({
+      currency: 'CAD', code: 'FX_RATE_MISSING', symbols: [], cashMissing: false,
+      rateStatus: 'overdue', requiredDate: '2026-12-24',
+      referenceQuote: { date: '2026-12-23', rateToCny: 5.25, source: 'valet', sourceLabel: 'Valet', dateBasis: 'quote' }
+    }),
+    ['缺 2026-12-24 参考汇率', '2026-12-23 Valet 仅供参考']
+  );
+  assert.deepEqual(
+    missingReasonText({
+      currency: 'CAD', code: 'FX_RATE_MISSING', requiredDate: '2026-12-24',
+      referenceQuote: { date: '2026-12-24', rateToCny: 5.2, source: 'er-api', sourceLabel: 'er-api（备份）', dateBasis: 'sync' }
+    }),
+    ['缺 2026-12-24 参考汇率', '2026-12-24 er-api（备份） 仅供参考（仅同步日期）']
+  );
+  assert.deepEqual(
+    missingReasonText({ currency: 'HKD', code: 'FX_RATE_MISSING', requiredDate: '2026-12-24', referenceQuote: null }),
+    ['缺 2026-12-24 参考汇率']
+  );
+  // 服务端 missing[] 不产生 FX_RATE_OVERDUE（仅 gaps 使用），不再保留不可达分支
+  assert.deepEqual(
+    missingReasonText({ currency: 'CAD', code: 'FX_RATE_OVERDUE', requiredDate: '2026-12-24' }),
+    []
+  );
+});
+
+test('rateStatusText：采用报价、有效沿用、缺项与参考报价在最新视图与日历视图共用同一文案', async () => {
+  const { rateStatusText } = await import('../src/utils/householdDisplay.js');
+  assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'current', rateDate: '2026-12-25' }), '同日报价');
+  assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'carried', rateDate: '2026-12-24' }), '有效沿用 2026-12-24 报价');
+  assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'overdue', requiredDate: '2026-12-24' }), '缺 2026-12-24 报价');
+  assert.equal(rateStatusText({
+    currency: 'CAD', rateStatus: 'overdue', requiredDate: '2026-12-24',
+    referenceQuote: { date: '2026-12-23', rateToCny: 5.25, source: 'valet', sourceLabel: 'Valet', dateBasis: 'quote' }
+  }), '缺 2026-12-24 报价；2026-12-23 Valet 仅供参考');
+  assert.equal(rateStatusText({
+    currency: 'CAD', rateStatus: 'missing', requiredDate: '2026-12-24',
+    referenceQuote: { date: '2026-12-24', rateToCny: 5.2, source: 'er-api', sourceLabel: 'er-api（备份）', dateBasis: 'sync' }
+  }), '缺 2026-12-24 报价；2026-12-24 er-api（备份） 仅供参考（仅同步日期）');
+  assert.equal(rateStatusText({ currency: 'HKD', rateStatus: 'missing', requiredDate: '2026-12-24' }), '缺 2026-12-24 报价');
+  assert.equal(rateStatusText({ currency: 'HKD', rateStatus: 'missing' }), '缺汇率');
+  assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'overdue', lastRate: { date: '2026-12-23', source: 'valet' } }),
+    '汇率应到未到；2026-12-23 Valet 仅供参考');
+  assert.equal(rateStatusText({ currency: 'CAD', rateStatus: 'unconfirmed', rateDate: '2026-10-09' }), '沿用 2026-10-09 报价');
+  assert.equal(rateStatusText({ currency: 'CNY', rateStatus: 'current' }), '—');
+});
+
+test('referenceQuoteText：仅供参考的最近报价（含来源、汇率与同步日期说明）', async () => {
+  const { referenceQuoteText } = await import('../src/utils/householdDisplay.js');
+  assert.equal(referenceQuoteText(null), '—');
+  assert.equal(
+    referenceQuoteText({ date: '2026-12-23', rateToCny: 5.25, source: 'valet', sourceLabel: 'Valet', dateBasis: 'quote' }),
+    '2026-12-23 Valet 5.25'
+  );
+  assert.equal(
+    referenceQuoteText({ date: '2026-12-24', rateToCny: 5.2, source: 'er-api', sourceLabel: 'er-api（备份）', dateBasis: 'sync' }),
+    '2026-12-24 er-api（备份） 5.2（仅同步日期）'
+  );
+});
+
+test('fxRateBasisLines：家庭总览列出采用报价、实际报价日、来源与状态（AC-01/02/03）', async () => {
+  const { fxRateBasisLines } = await import('../src/utils/householdDisplay.js');
+  const current = {
+    currency: 'CAD', date: '2026-12-25', rateToCny: 5.2, source: 'er-api',
+    rateStatus: 'current', requiredDate: '2026-12-25', referenceQuote: null, rateDirection: 'toCny'
+  };
+  assert.deepEqual(fxRateBasisLines({ CNY: {}, CAD: current }), [{
+    currency: 'CAD',
+    status: '同日报价',
+    text: 'CAD：1 CAD = 5.2 CNY · 实际报价日 2026-12-25 · 来源 er-api（备份源） · 同日报价'
+  }]);
+
+  const carried = {
+    currency: 'CAD', date: '2026-12-24', rateToCny: 5.25, source: 'valet',
+    rateStatus: 'carried', requiredDate: '2026-12-25', referenceQuote: null, rateDirection: 'toCny'
+  };
+  assert.deepEqual(fxRateBasisLines({ CAD: carried, USD: { ...current, currency: 'USD', date: '2026-12-24', rateToCny: 7.1, source: 'valet' } }).map(line => line.text), [
+    'USD：1 USD = 7.1 CNY · 实际报价日 2026-12-24 · 来源 Valet（加拿大央行） · 同日报价',
+    'CAD：1 CAD = 5.25 CNY · 实际报价日 2026-12-24 · 来源 Valet（加拿大央行） · 有效沿用 2026-12-24 报价'
+  ]);
+
+  const overdue = {
+    currency: 'CAD', date: null, rateToCny: null, source: null,
+    rateStatus: 'overdue', requiredDate: '2026-12-24',
+    referenceQuote: { date: '2026-12-23', rateToCny: 5.25, source: 'valet', sourceLabel: 'Valet', dateBasis: 'quote' },
+    rateDirection: 'toCny'
+  };
+  const overdueOld = {
+    ...overdue,
+    referenceQuote: { date: '2026-12-18', rateToCny: 5.2, source: 'valet', sourceLabel: 'Valet', dateBasis: 'quote' }
+  };
+  assert.equal(fxRateBasisLines({ CAD: overdue })[0].text, 'CAD：缺项（缺 2026-12-24 报价；2026-12-23 Valet 仅供参考）');
+  assert.equal(fxRateBasisLines({ CAD: overdueOld })[0].text, 'CAD：缺项（缺 2026-12-24 报价；2026-12-18 Valet 仅供参考）');
+
+  const missingSync = {
+    currency: 'HKD', date: null, rateToCny: null, source: null,
+    rateStatus: 'missing', requiredDate: '2026-12-24',
+    referenceQuote: { date: '2026-12-24', rateToCny: 0.92, source: 'er-api', sourceLabel: 'er-api（备份）', dateBasis: 'sync' },
+    rateDirection: 'toCny'
+  };
+  const missingNone = { ...missingSync, currency: 'USD', referenceQuote: null };
+  assert.deepEqual(fxRateBasisLines({ HKD: missingSync, USD: missingNone, CNY: { rateStatus: 'current' } }).map(line => line.text), [
+    'USD：缺项（缺 2026-12-24 报价）',
+    'HKD：缺项（缺 2026-12-24 报价；2026-12-24 er-api（备份） 仅供参考（仅同步日期））'
+  ]);
+});

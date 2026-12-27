@@ -7,8 +7,11 @@
 //   unconfirmed  之后的工作日开休市状态无法确认（日历待核对且无记录），沿用并提示；超过上限按应到未到
 //   overdue      之后已有应到的收盘价但缺失
 //   missing      没有任何可用报价
-// 参考汇率：与交易日历同一取值（getRateAsOf，日期不晚于所选日）。没有发布日历可查：只跨过周末的沿用是 carried，
-// 跨过工作日的沿用是 unconfirmed（照常计入并提示），超过 FX_OVERDUE_WEEKDAYS 个工作日没有新报价即视为应到未到。
+// 参考汇率：与查询时点估值共用 fxRateValidity 的统一有效性判断（Valet 发布日历 + 16:30 多伦多截止）：
+//   current      同日有效报价（仅 quote 依据，按来源优先级）
+//   carried      无同日报价时，最近一笔仍有效的沿用（保留原报价日与来源）
+//   overdue      应到未到 / 旧报价已错过发布截止日作废（不采用，仅 referenceQuote / lastRate 供核对；requiredDate 为应发日）
+//   missing      没有可信报价（仅同步日期的旧记录只作 referenceQuote，dateBasis='sync'；requiredDate 同为最近已到截止点的 Valet 发布日，回退所选日）
 
 const Price = require('../../models/price');
 const { MARKETS } = require('../../config/markets');
@@ -18,20 +21,13 @@ const { MARKET_TIMEZONE, dateBounds, marketDate, shiftDate, zonedInstant } = req
 const marketCalendar = require('../marketCalendar.service');
 const { isWeekendDate } = require('../marketCalendarRules');
 const fxRate = require('../fxRate.service');
+const { evaluateFxRateValidity } = require('../fxRateValidity');
+const { FX_RATE_STATUS } = require('../../constants/fx.constants');
 const { resolveHouseholdDay } = require('./day');
 
 // 开休市状态无法确认的工作日超过此数仍无新报价，不再沿用（最长的连续节假日不超过 5 个工作日）
 const UNCONFIRMED_WEEKDAY_LIMIT = 5;
-// Valet / er-api 在连续节假日最多停发 2 个工作日
-const FX_OVERDUE_WEEKDAYS = 2;
 const CALENDAR_LOOKBACK_DAYS = 31;
-
-/** (from, to] 内的工作日数。 */
-function weekdaysBetween(from, to) {
-  let count = 0;
-  for (let date = shiftDate(from, 1); date <= to && count <= 60; date = shiftDate(date, 1)) if (!isWeekendDate(date)) count += 1;
-  return count;
-}
 
 const closeInstant = (date, config) => zonedInstant(date, config.closeTime, config.timezone);
 
@@ -184,36 +180,57 @@ async function loadPriceQuotes(holdings, day, { now = new Date(), cache, history
 
 const noRate = status => ({ rate: null, rateDate: null, rateSource: null, rateBasis: null, rateStatus: status });
 
+function rateEntry(evaluation) {
+  const detail = fxRate.rateDetailOf({
+    rateStatus: evaluation.status,
+    requiredDate: evaluation.requiredDate,
+    referenceQuote: evaluation.referenceQuote,
+    rateToCny: evaluation.quote ? evaluation.quote.rateToCny : null
+  });
+  if (evaluation.quote) {
+    const quote = evaluation.quote;
+    return {
+      rate: quote.rateToCny,
+      rateDate: quote.date,
+      rateSource: quote.source,
+      rateBasis: quote.dateBasis,
+      ...detail
+    };
+  }
+  const entry = { ...noRate(evaluation.status), ...detail };
+  if (evaluation.status === FX_RATE_STATUS.OVERDUE) {
+    entry.lastRate = evaluation.referenceQuote
+      ? { rate: evaluation.referenceQuote.rateToCny, date: evaluation.referenceQuote.date, source: evaluation.referenceQuote.source }
+      : null;
+  }
+  return entry;
+}
+
 /**
- * 各币种在所选日适用的参考汇率（人民币恒为 1）。
- * 当天尚未结束且没有任何可信报价时，沿用估值既有的同步日期兜底（rateBasis: 'sync'）。
+ * 各币种在所选日适用的参考汇率（人民币恒为 1），与查询时点估值共用同一有效性判断。
+ * 日终（finished）按日界；未结束的当天以读数截止点判断 Valet 发布截止是否已到。
  * @param {Object} [options] cache 见 loadPriceQuotes（跨候选日复用汇率查询）
  * @returns {Promise<Map<string, object>>}
  */
 async function loadRateQuotes(currencies, day, { cache, historyEnd } = {}) {
-  const asOf = new Date(`${day.date}T00:00:00.000Z`);
+  const requiredDate = day.date;
+  const cutoff = day.cutoff;
   const seriesMode = Boolean(cache && historyEnd);
-  const fallback = day.finished ? {} : await cached(cache, `fx-latest:${day.date}`, () => fxRate.getLatestRateQuotes(asOf));
+  const through = new Date(`${seriesMode ? historyEnd : day.date}T00:00:00.000Z`);
   const rates = await Promise.all([...new Set(currencies)].map(async (currency) => {
-    if (currency === 'CNY') return [currency, { ...noRate('current'), rate: 1 }];
-    const quote = seriesMode
-      ? quoteOnOrBefore(
-        await cached(cache, `fx-series:${currency}:${historyEnd}`, () =>
-          fxRate.getQuoteSeriesAsOf(currency, new Date(`${historyEnd}T00:00:00.000Z`))),
-        day.date
-      )
-      : await cached(cache, `fx-asof:${currency}:${day.date}`, () => fxRate.getRateAsOf(currency, asOf));
-    const selected = quote || fallback[currency];
-    if (!selected) return [currency, noRate('missing')];
-    const missed = weekdaysBetween(selected.date, day.finished ? day.date : shiftDate(day.date, -1));
-    if (missed > FX_OVERDUE_WEEKDAYS) {
-      return [currency, { ...noRate('overdue'), lastRate: { rate: selected.rateToCny, date: selected.date, source: selected.source } }];
+    if (currency === 'CNY') {
+      return [currency, {
+        rate: 1,
+        rateDate: null,
+        rateSource: null,
+        rateBasis: null,
+        ...fxRate.rateDetailOf({ rateStatus: FX_RATE_STATUS.CURRENT, requiredDate, rateToCny: 1 })
+      }];
     }
-    return [currency, {
-      rate: selected.rateToCny, rateDate: selected.date, rateSource: selected.source, rateBasis: selected.dateBasis,
-      // 没有发布日历：跨过工作日的沿用分不清停发还是漏取
-      rateStatus: selected.date === day.date ? 'current' : missed ? 'unconfirmed' : 'carried'
-    }];
+    const series = await cached(cache, `fx-series:${currency}:${seriesMode ? historyEnd : day.date}`, () =>
+      fxRate.getQuoteSeriesAsOf(currency, through));
+    const evaluation = evaluateFxRateValidity({ quotes: series, requiredDate, cutoff });
+    return [currency, rateEntry(evaluation)];
   }));
   return new Map(rates);
 }

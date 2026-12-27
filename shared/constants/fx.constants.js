@@ -24,5 +24,19 @@ const FX_DATE_BASIS = Object.freeze({ QUOTE: 'quote', SYNC: 'sync' });
 
 // 供应商批次日期按多伦多日历日归档。
 const FX_BATCH_TIMEZONE = 'America/Toronto';
+// 加拿大央行 Valet 约 16:30（多伦多）发布当日均价；此前缺当日报价不算漏采或应到未到。
+const VALET_EXPECTED_BY = '16:30';
+// 统一参考汇率有效性状态（#254，Spec #253）。
+const FX_RATE_STATUS = Object.freeze({
+  CURRENT: 'current',
+  CARRIED: 'carried',
+  OVERDUE: 'overdue',
+  MISSING: 'missing'
+});
+// 折算方向：1 外币 = rateToCny CNY。
+const FX_RATE_DIRECTION = Object.freeze({ TO_CNY: 'toCny' });
 
-module.exports = { FX_CURRENCIES, FX_SOURCES, FX_SOURCE_PRIORITY, FX_SOURCE_LABELS, FX_DATE_BASIS, FX_BATCH_TIMEZONE };
+module.exports = {
+  FX_CURRENCIES, FX_SOURCES, FX_SOURCE_PRIORITY, FX_SOURCE_LABELS, FX_DATE_BASIS, FX_BATCH_TIMEZONE,
+  VALET_EXPECTED_BY, FX_RATE_STATUS, FX_RATE_DIRECTION
+};

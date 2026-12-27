@@ -12,7 +12,7 @@ const mongoose = require('mongoose');
 const app = require('../../app');
 const { startMongod, available } = require('../../../cron-worker/test/helpers/disposableMongod');
 const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
-const { IDS, SAMPLE_DATE, seedHouseholdDaySample } = require('../helpers/householdDaySample');
+const { IDS, SAMPLE_DATE, seedHouseholdDaySample, fxRow } = require('../helpers/householdDaySample');
 const Asset = require('@portomind/shared/models/asset');
 const FxRate = require('@portomind/shared/models/fxRate');
 const Price = require('@portomind/shared/models/price');
@@ -61,10 +61,13 @@ const enterPrice = async (symbol, date, price) => {
 const accountOf = (data, id) => data.valuation.accounts.find(item => item.accountId === id);
 const holdingOf = (data, id, symbol) => accountOf(data, id).holdings.find(item => item.symbol === symbol);
 const rowOf = (data, id, currency) => accountOf(data, id).byCurrency.find(item => item.currency === currency);
+const rateOf = row => [row.rate, row.rateDate, row.rateSource, row.rateStatus];
 const fixesOf = data => data.valuation.gaps.map(gap => [gap.code, gap.accountId, gap.impact, gap.fix]);
 const price = (symbol, date) => ({ kind: 'price', symbol, date });
 
 test('缺价日：已知金额保留，缺项带影响范围与核对入口', async () => {
+  // 补齐 10-14 同日汇率，隔离缺价缺项（参考汇率有效性由专门用例覆盖）
+  await FxRate.insertMany([fxRow('CAD', '2026-10-14', 5.99), fxRow('USD', '2026-10-14', 7.99)]);
   const data = await day('2026-10-14');
   assert.deepEqual([data.valuation.totalCny, data.valuation.incomplete], [69484, true]);
   // 汇率的提示见下一条
@@ -77,6 +80,7 @@ test('缺价日：已知金额保留，缺项带影响范围与核对入口', as
 });
 
 test('经手工价格接口逐个补齐后，同一日期的金额与报价依据一起更新；仍有缺项时仍不完整', async () => {
+  await FxRate.insertMany([fxRow('CAD', '2026-10-14', 5.99), fxRow('USD', '2026-10-14', 7.99)]);
   await enterPrice('VTI.US', '2026-10-14', 320);
   const partly = await day('2026-10-14');
   const vti = holdingOf(partly, IDS.tfsa, 'VTI.US');
@@ -93,7 +97,8 @@ test('经手工价格接口逐个补齐后，同一日期的金额与报价依�
 test('缺参考汇率：经汇率录入接口按所选历史日期补录后，该日折算更新', async () => {
   await FxRate.deleteMany({ currency: 'CAD' });
   const before = await day(SAMPLE_DATE);
-  assert.deepEqual(before.valuation.gaps.find(gap => gap.accountId === IDS.rrsp).fix, { kind: 'fx', currency: 'CAD', date: SAMPLE_DATE });
+  // 10-12 感恩节（Valet 停发）：缺项指向最近已到截止点的发布日 10-09
+  assert.deepEqual(before.valuation.gaps.find(gap => gap.accountId === IDS.rrsp).fix, { kind: 'fx', currency: 'CAD', date: '2026-10-09' });
   assert.equal(accountOf(before, IDS.rrsp).cnyValue, null);
 
   await call('PUT', '/api/family/fx/rates/CAD', { rateToCny: 5.25, date: SAMPLE_DATE });
@@ -112,10 +117,11 @@ test('完全没有报价：补录日期指向所选日之前最后一个应有�
   assert.equal(filled.valuation.gaps.some(gap => gap.accountId === IDS.usd), false);
 });
 
-test('沿用但未能确认的报价逐户列出账户、标的 / 币种与核对入口', async () => {
+test('计划停发日的沿用是确定读数（不再标作待核实），并保留原报价日', async () => {
   const data = await day(SAMPLE_DATE);
-  assert.deepEqual(fixesOf(data), [IDS.tfsa, IDS.rrsp].map(id =>
-    ['FX_RATE_UNCONFIRMED', id, 'none', { kind: 'fx', currency: 'CAD', date: SAMPLE_DATE }]));
+  assert.deepEqual(fixesOf(data), []);
+  assert.deepEqual(rateOf(rowOf(data, IDS.tfsa, 'CAD')), [5.2, '2026-10-09', 'valet', 'carried']);
+  assert.deepEqual(rateOf(rowOf(data, IDS.rrsp, 'CAD')), [5.2, '2026-10-09', 'valet', 'carried']);
 });
 
 test('结算待核对与成本待核对进入估值缺项：说明影响并指向账本', async () => {

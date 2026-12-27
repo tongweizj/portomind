@@ -32,7 +32,7 @@ function assertTestDb(uri) {
 
 /** 自己起 mongod / 自己 connect 的测试文件不再叠加连接（它们还会 dropDatabase，绝不能落到共享测试库上）。 */
 function managesOwnConnection(source) {
-  return /\bstartMongod\s*\(|\bmongoose\.connect\s*\(/.test(source);
+  return /\bstartMongod\s*\(|\bmongoose\.connect\s*\(|\buseMongodApi\s*\(/.test(source);
 }
 
 module.exports = { DEFAULT_TEST_DB, resolveTestDbUri, assertTestDb, managesOwnConnection, dbNameOf };

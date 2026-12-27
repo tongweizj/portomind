@@ -6,9 +6,10 @@
 //           | calendar { date（待核对的日期） } | ledger（账户由缺项的 accountId 给出）
 
 const { toStorageSymbol } = require('../../utils/symbol');
+const { FX_RATE_STATUS } = require('../../constants/fx.constants');
 
 const priceFix = (holding, date) => ({ kind: 'price', symbol: toStorageSymbol(holding.symbol, holding.market), date });
-const fxFix = (currency, day) => ({ kind: 'fx', currency, date: day.date });
+const fxFix = (currency, date) => ({ kind: 'fx', currency, date });
 const ledgerFix = { kind: 'ledger' };
 
 // priceStatus → 缺项；current / carried 是确定的读数，不在表里
@@ -31,12 +32,26 @@ const PRICE_GAPS = {
   })
 };
 
-// rateStatus → 缺项
+// 仅供参考的最近报价（可能是过期报价或仅同步日期的旧记录）；过期/缺失均不采用。
+function referenceNote(currency, quote) {
+  const ref = quote.referenceQuote;
+  if (!ref) return '';
+  const label = ref.sourceLabel || ref.source || '未知来源';
+  const basis = ref.dateBasis === 'sync' ? '，仅同步日期' : '';
+  return `；最近 ${ref.date} 的 ${ref.rateToCny}（${label}${basis}）仅供参考，未采用`;
+}
+
+// rateStatus → 缺项（#254：说明所需报价日与仅供参考的最近报价）
 const RATE_GAPS = {
-  missing: currency => ({ code: 'FX_RATE_MISSING', message: `缺少 ${currency} 对人民币参考汇率`, impact: 'unit' }),
-  overdue: (currency, quote) => ({
-    code: 'FX_RATE_OVERDUE', message: `${currency} 参考汇率停留在 ${quote.lastRate.date}，应有更新的报价`, impact: 'unit'
+  [FX_RATE_STATUS.MISSING]: (currency, quote) => ({
+    code: 'FX_RATE_MISSING',
+    message: `缺少 ${currency} 对人民币参考汇率（应有 ${quote.requiredDate} 的报价${referenceNote(currency, quote)}）`, impact: 'unit'
   }),
+  [FX_RATE_STATUS.OVERDUE]: (currency, quote) => ({
+    code: 'FX_RATE_OVERDUE',
+    message: `应有 ${quote.requiredDate} 的 ${currency} 参考汇率，尚未取得${referenceNote(currency, quote)}`, impact: 'unit'
+  }),
+  // 向后兼容旧数据；新判断不再产生 unconfirmed。
   unconfirmed: (currency, quote) => ({
     code: 'FX_RATE_UNCONFIRMED', message: `${currency} 参考汇率沿用 ${quote.rateDate} 报价，其间的工作日是否停发无法确认`, impact: 'none'
   })
@@ -49,7 +64,7 @@ const priceGap = (holding, day) => PRICE_GAPS[holding.priceStatus]?.(holding, da
 
 function rateGap(currency, quote, day) {
   const gap = RATE_GAPS[quote.rateStatus]?.(currency, quote);
-  return gap ? { ...gap, fix: fxFix(currency, day) } : null;
+  return gap ? { ...gap, fix: fxFix(currency, quote.requiredDate || day.date) } : null;
 }
 
 /** 结算与成本待核对：现金无法给出的币种按未计入说明，其余照常计入。 */

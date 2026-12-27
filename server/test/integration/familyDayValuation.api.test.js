@@ -64,11 +64,9 @@ test('美股开市、加股休市：逐户与家庭人民币金额按当日适�
   const data = await day(SAMPLE_DATE);
 
   assert.deepEqual([data.valuation.totalCny, data.valuation.incomplete], [115834.4, false]);
-  // 加元汇率停在 10-09，其间有工作日而无发布日历可查：金额照常计入，但逐户提示未能确认
-  assert.deepEqual(gapsOf(data), [
-    ['FX_RATE_UNCONFIRMED', IDS.tfsa, null, 'CAD'], ['FX_RATE_UNCONFIRMED', IDS.rrsp, null, 'CAD']
-  ]);
-  assert.equal(currencyOf(data, IDS.tfsa, 'CAD').rateStatus, 'unconfirmed');
+  // 10-12 为 Valet 计划停发日（感恩节）：最近发布日 10-09 的 CAD 报价仍有效，沿用并保留原报价日
+  assert.deepEqual(gapsOf(data), []);
+  assert.equal(currencyOf(data, IDS.tfsa, 'CAD').rateStatus, 'carried');
   assert.deepEqual([IDS.tfsa, IDS.rrsp, IDS.usd].map(id => accountOf(data, id).cnyValue), [91054.4, 5200, 19580]);
   assert.deepEqual(data.valuation.portfolios.map(item => [item.portfolioId, item.cnyValue]),
     [[IDS.portfolio, 96254.4], [null, 19580]]);
@@ -77,7 +75,7 @@ test('美股开市、加股休市：逐户与家庭人民币金额按当日适�
   assert.deepEqual(quoteOf(holdingOf(data, IDS.tfsa, 'XIU.TO')), [40, '2026-10-09', 'carried']);
   assert.deepEqual(quoteOf(holdingOf(data, IDS.tfsa, 'VTI.US')), [312, '2026-10-12', 'current']);
   assert.deepEqual(rateOf(currencyOf(data, IDS.tfsa, 'USD')), [7.12, '2026-10-12', 'er-api', 'current']);
-  assert.deepEqual(rateOf(currencyOf(data, IDS.tfsa, 'CAD')), [5.2, '2026-10-09', 'valet', 'unconfirmed']);
+  assert.deepEqual(rateOf(currencyOf(data, IDS.tfsa, 'CAD')), [5.2, '2026-10-09', 'valet', 'carried']);
 
   // 依据可复算：份额 × 单价 + 现金，再乘汇率
   const usd = currencyOf(data, IDS.tfsa, 'USD');
@@ -194,12 +192,17 @@ test('账本没有依据的账户不按 0 计：保留其他账户金额；全�
   assert.deepEqual([before.valuation.totalCny, before.valuation.incomplete], [null, true]);
 });
 
-test('仅有同步日期的 er-api 记录只兜底当天估值，历史日期按缺汇率处理', async (t) => {
+test('仅有同步日期的 er-api 记录不能参与估值：当天与历史日均缺汇率，sync 仅作参考', async (t) => {
   clock(t, '2026-10-12T22:00:00Z');
   await FxRate.deleteMany({ currency: 'CAD' });
   await FxRate.create({ currency: 'CAD', rateToCny: 5.3, date: new Date('2026-10-12T00:00:00Z'), source: 'er-api', dateBasis: 'sync' });
   const today = currencyOf(await day(SAMPLE_DATE), IDS.rrsp, 'CAD');
-  assert.deepEqual([today.rate, today.rateBasis, today.cnyValue], [5.3, 'sync', 5300]);
+  assert.deepEqual([today.rate, today.rateBasis, today.rateStatus, today.cnyValue], [null, null, 'missing', null]);
+  // 10-12 感恩节（Valet 停发）：missing.requiredDate 取最近已到截止点的发布日 10-09
+  assert.deepEqual(
+    [today.requiredDate, today.referenceQuote.date, today.referenceQuote.rateToCny, today.referenceQuote.dateBasis],
+    ['2026-10-09', '2026-10-12', 5.3, 'sync']
+  );
   const past = currencyOf(await day('2026-10-09'), IDS.rrsp, 'CAD');
-  assert.deepEqual([past.rate, past.rateStatus], [null, 'missing']);
+  assert.deepEqual([past.rate, past.rateStatus, past.referenceQuote], [null, 'missing', null]);
 });

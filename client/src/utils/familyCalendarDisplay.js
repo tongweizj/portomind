@@ -1,7 +1,7 @@
 // 家庭资产日历（#233）的展示口径。日界、归日与金额全部来自服务端，这里只做文案与日期翻页。
 // 本文件只依赖同样无依赖的展示工具与路由常量，便于 node --test 直接引用。
 import { ROUTES } from '../constants/routes.js';
-import { formatCnyFixed, INCOMPLETE_TEXT } from './householdDisplay.js';
+import { formatCnyFixed, INCOMPLETE_TEXT, rateSourceShort } from './householdDisplay.js';
 
 const shift = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 
@@ -52,14 +52,6 @@ export function priceStatusText({ priceStatus, priceDate, expectedDate, lastQuot
 
 export const rateText = ({ currency, rate }) => (currency === 'CNY' || rate == null ? '—' : `1 ${currency} = ${rate} CNY`);
 
-export function rateStatusText({ currency, rateStatus, rateDate, rateBasis, lastRate }) {
-  if (currency === 'CNY') return '—';
-  if (rateStatus === 'overdue') return `应到未到；最近 ${lastRate.rate} @ ${lastRate.date}，未采用`;
-  if (rateStatus === 'missing') return '缺汇率';
-  let text = rateStatus === 'current' ? '当日' : `沿用 ${rateDate} 报价`;
-  if (rateStatus === 'unconfirmed') text += '（是否停发待核实）';
-  return rateBasis === 'sync' ? `${text}（仅同步日期）` : text;
-}
 
 const PRICE_SOURCES = { MANUAL: '人工录入', HISTORY: '历史行情', DAILY: '日常同步' };
 export const priceSourceText = source => (source ? PRICE_SOURCES[source] || source : '—');
@@ -116,15 +108,17 @@ export function gapLink({ accountId, fix }, { isAdmin } = {}) {
   return { to: ROUTES.BROKERAGE_ACCOUNT_DETAIL(accountId), label: '到账户账本核对' };
 }
 
-/** 本次估值里确定沿用旧报价的项目（休市等，不是缺项，金额照常计入）。 */
+/** 本次估值里确定沿用旧报价的项目（休市等，不是缺项，金额照常计入）；保留原报价日与来源。 */
 export function carriedQuotes({ accounts }) {
   const carried = new Set();
   for (const { holdings, byCurrency } of accounts) {
-    for (const { symbol, priceStatus, priceDate } of holdings) {
-      if (priceStatus === 'carried') carried.add(`${symbol} 价格 ${priceDate}`);
+    for (const { symbol, priceStatus, priceDate, priceSource } of holdings) {
+      if (priceStatus !== 'carried') continue;
+      carried.add(`${symbol} 价格 ${priceDate}${priceSource ? `（${priceSourceText(priceSource)}）` : ''}`);
     }
-    for (const { currency, rateStatus, rateDate } of byCurrency) {
-      if (currency !== 'CNY' && rateStatus === 'carried') carried.add(`${currency} 汇率 ${rateDate}`);
+    for (const { currency, rateStatus, rateDate, rateSource } of byCurrency) {
+      if (currency === 'CNY' || rateStatus !== 'carried') continue;
+      carried.add(`${currency} 汇率 ${rateDate}${rateSource ? `（${rateSourceShort(rateSource)}）` : ''}`);
     }
   }
   return [...carried];
