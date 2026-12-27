@@ -8,7 +8,7 @@
 
 const { taskLogger } = require('../config/logger');
 const { OPS_TASK_CONFIG } = require('../config/opsTasks');
-const { FX_CURRENCIES, FX_SOURCES, FX_BATCH_TIMEZONE } = require('../constants/fx.constants');
+const { FX_CURRENCIES, FX_SOURCES, FX_BATCH_TIMEZONE, VALET_EXPECTED_BY } = require('../constants/fx.constants');
 const FxRate = require('../models/fxRate');
 const TaskRun = require('../models/taskRun');
 const fxRateService = require('../services/fxRate.service');
@@ -16,8 +16,6 @@ const { valetPublishes } = require('../services/valetCalendar');
 const { runTrackedTask } = require('../services/taskRunner');
 
 const SLOTS = Object.freeze(['04:11', '12:12', '20:13']);
-// 加拿大央行约 16:30（多伦多）发布当日均价；此前缺当日报价不算漏采。
-const VALET_EXPECTED_BY = '16:30';
 const LOOKBACK_DAYS = 45;
 // 请求成功但仍无报价的日期，超过该天数后不再跨轮携带（视为 Valet 确无该日数据）。
 const CARRY_RECENT_DAYS = 7;
