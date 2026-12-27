@@ -69,3 +69,49 @@ test('missingReasonText：缺价、账本不成立、缺汇率、现金缺金额
     ['AAPL.US：缺最新价', 'X：流水无法推算出持仓', '现金缺金额']);
   assert.deepEqual(missingReasonText({ currency: 'CAD', code: 'FX_RATE_MISSING', symbols: [], cashMissing: false }), ['缺参考汇率']);
 });
+
+// #255 最新估值缺汇率：显示所需报价日与仅供参考的最近报价
+test('missingReasonText：缺汇率显示所需报价日与仅供参考报价（含同步日期说明）', async () => {
+  const { missingReasonText } = await import('../src/utils/householdDisplay.js');
+  assert.deepEqual(
+    missingReasonText({
+      currency: 'CAD', code: 'FX_RATE_MISSING', symbols: [], cashMissing: false,
+      rateStatus: 'overdue', requiredDate: '2026-12-24',
+      referenceQuote: { date: '2026-12-23', rateToCny: 5.25, source: 'valet', dateBasis: 'quote' }
+    }),
+    ['缺 2026-12-24 参考汇率', '2026-12-23 的 Valet 报价仅供参考']
+  );
+  assert.deepEqual(
+    missingReasonText({
+      currency: 'CAD', code: 'FX_RATE_MISSING', requiredDate: '2026-12-24',
+      referenceQuote: { date: '2026-12-24', rateToCny: 5.2, source: 'er-api', dateBasis: 'sync' }
+    }),
+    ['缺 2026-12-24 参考汇率', '2026-12-24 的 er-api 报价（仅同步日期）仅供参考']
+  );
+  assert.deepEqual(
+    missingReasonText({ currency: 'HKD', code: 'FX_RATE_MISSING', requiredDate: '2026-12-24', referenceQuote: null }),
+    ['缺 2026-12-24 参考汇率']
+  );
+});
+
+test('latestRateStatusText：最新估值展示采用报价、沿用、应到未到与缺失；人民币不显示', async () => {
+  const { latestRateStatusText } = await import('../src/utils/householdDisplay.js');
+  assert.equal(latestRateStatusText({ currency: 'CAD', rateStatus: 'current', rateDate: '2026-12-25' }), '当日报价');
+  assert.equal(latestRateStatusText({ currency: 'CAD', rateStatus: 'carried', rateDate: '2026-12-24' }), '沿用 2026-12-24 报价');
+  assert.equal(latestRateStatusText({ currency: 'CAD', rateStatus: 'overdue', requiredDate: '2026-12-24' }), '应到未到（应补 2026-12-24）');
+  assert.equal(latestRateStatusText({ currency: 'HKD', rateStatus: 'missing', requiredDate: '2026-12-24' }), '缺 2026-12-24 报价');
+  assert.equal(latestRateStatusText({ currency: 'CNY', rateStatus: 'current' }), '—');
+});
+
+test('referenceQuoteText：仅供参考的最近报价（含来源、汇率与同步日期说明）', async () => {
+  const { referenceQuoteText } = await import('../src/utils/householdDisplay.js');
+  assert.equal(referenceQuoteText({ currency: 'HKD', referenceQuote: null }), '—');
+  assert.equal(
+    referenceQuoteText({ referenceQuote: { date: '2026-12-23', rateToCny: 5.25, source: 'valet', dateBasis: 'quote' } }),
+    '2026-12-23 Valet 5.25'
+  );
+  assert.equal(
+    referenceQuoteText({ referenceQuote: { date: '2026-12-24', rateToCny: 5.2, source: 'er-api', dateBasis: 'sync' } }),
+    '2026-12-24 er-api 5.2（仅同步日期）'
+  );
+});
