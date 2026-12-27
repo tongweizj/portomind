@@ -33,8 +33,10 @@ const FX_RATE_STATUS = Object.freeze({
   OVERDUE: 'overdue',
   MISSING: 'missing'
 });
+// 折算方向：1 外币 = rateToCny CNY。
+const FX_RATE_DIRECTION = Object.freeze({ TO_CNY: 'toCny' });
 
 module.exports = {
   FX_CURRENCIES, FX_SOURCES, FX_SOURCE_PRIORITY, FX_SOURCE_LABELS, FX_DATE_BASIS, FX_BATCH_TIMEZONE,
-  VALET_EXPECTED_BY, FX_RATE_STATUS
+  VALET_EXPECTED_BY, FX_RATE_STATUS, FX_RATE_DIRECTION
 };

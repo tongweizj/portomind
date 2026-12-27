@@ -28,6 +28,7 @@ const { visibleQuery } = require('./transaction/visibility');
 const { isActive } = require('./transaction/accountOpening');
 const { stalePricesOf } = require('./transaction/positionCalculator');
 const { marketDate, householdTimeZone } = require('../utils/marketTime');
+const { FX_RATE_STATUS } = require('../constants/fx.constants');
 
 const RECENT_LIMIT = 10;
 const UNASSIGNED_NAME = '未分配账户';
@@ -78,23 +79,19 @@ const money = value => (value === null ? null : Number(value.toFixed(2)));
 /** 最新估值里人民币恒为 1（#255）：报价状态为 current、无需报价日与参考报价。 */
 const cnyRateQuote = requiredDate => ({
   currency: 'CNY', date: null, rateToCny: 1, source: null, sourceLabel: null, isBackup: false, dateBasis: null,
-  rateStatus: 'current', requiredDate, referenceQuote: null, rateDirection: 'toCny'
+  ...fxRateService.rateDetailOf({ rateStatus: FX_RATE_STATUS.CURRENT, requiredDate, rateToCny: 1 })
 });
 
-/** 缺汇率项附上报价状态、所需报价日、仅供参考报价与折算方向（与 fxRateQuotes / byCurrency 同一份）。 */
+/** 缺汇率项附上统一有效性字段（rateStatus / requiredDate / referenceQuote / rateDirection，与 fxRateQuotes / byCurrency 同一份）。 */
 function rateDetailOf(item, quotes) {
+  if (item.code !== 'FX_RATE_MISSING') return {};
   const quote = quotes[item.currency];
-  if (!quote) return {};
-  return {
-    rateStatus: quote.rateStatus ?? (quote.rateToCny == null ? 'missing' : 'current'),
-    requiredDate: quote.requiredDate ?? null,
-    referenceQuote: quote.referenceQuote ?? null,
-    rateDirection: quote.rateDirection ?? 'toCny'
-  };
+  return quote ? fxRateService.rateDetailOf(quote) : {};
 }
 
 function withRateDetail(item, quotes) {
-  return item.code === 'FX_RATE_MISSING' ? { ...item, ...rateDetailOf(item, quotes) } : item;
+  const detail = rateDetailOf(item, quotes);
+  return Object.keys(detail).length ? { ...item, ...detail } : item;
 }
 
 /**
@@ -240,16 +237,13 @@ async function getAccountValuation(accountId, { now = new Date() } = {}) {
         ...bucket,
         rateDate: quote?.date ?? null,
         rateSource: quote?.source ?? null,
-        rateStatus: quote?.rateStatus ?? (bucket.rate == null ? 'missing' : 'current'),
-        requiredDate: quote?.requiredDate ?? null,
-        referenceQuote: quote?.referenceQuote ?? null,
-        rateDirection: quote?.rateDirection ?? 'toCny'
+        ...fxRateService.rateDetailOf(quote ?? { rateToCny: bucket.rate })
       };
     }),
     missing: summary.missing.map(item => ({
       currency: item.currency,
       code: item.code,
-      ...(item.code === 'FX_RATE_MISSING' ? rateDetailOf(item, quotes) : {}),
+      ...rateDetailOf(item, quotes),
       symbols: reading.unvalued.filter(({ currency }) => currency === item.currency).map(({ symbol, reason }) => ({ symbol, reason })),
       cashMissing: reading.cash.some(cash => cash.currency === item.currency && cash.balance === null)
     })),

@@ -1,7 +1,7 @@
 // 家庭资产日历（#233）的展示口径。日界、归日与金额全部来自服务端，这里只做文案与日期翻页。
 // 本文件只依赖同样无依赖的展示工具与路由常量，便于 node --test 直接引用。
 import { ROUTES } from '../constants/routes.js';
-import { formatCnyFixed, INCOMPLETE_TEXT } from './householdDisplay.js';
+import { formatCnyFixed, INCOMPLETE_TEXT, rateSourceShort } from './householdDisplay.js';
 
 const shift = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 
@@ -52,31 +52,6 @@ export function priceStatusText({ priceStatus, priceDate, expectedDate, lastQuot
 
 export const rateText = ({ currency, rate }) => (currency === 'CNY' || rate == null ? '—' : `1 ${currency} = ${rate} CNY`);
 
-const RATE_SOURCE_SHORT = { valet: 'Valet', 'er-api': 'er-api', h10: 'H.10', manual: '人工录入' };
-const rateSourceShort = source => RATE_SOURCE_SHORT[source] || source;
-
-function referenceQuoteText(referenceQuote) {
-  if (!referenceQuote) return '';
-  const source = referenceQuote.sourceLabel || rateSourceShort(referenceQuote.source) || '未知来源';
-  const sync = referenceQuote.dateBasis === 'sync' ? '（仅同步日期）' : '';
-  return `；${referenceQuote.date} ${source} 仅供参考${sync}`;
-}
-
-/** 参考汇率依据（#256）：同日报价 / 有效沿用 / 缺项（所需报价日 + 仅作参考的旧报价）。 */
-export function rateStatusText({ currency, rateStatus, rateDate, requiredDate, referenceQuote, lastRate }) {
-  if (currency === 'CNY') return '—';
-  if (rateStatus === 'current') return '同日报价';
-  if (rateStatus === 'carried') return rateDate ? `有效沿用 ${rateDate} 报价` : '有效沿用报价';
-  const reference = referenceQuote || (lastRate ? { date: lastRate.date, source: lastRate.source } : null);
-  if (rateStatus === 'overdue') {
-    return `${requiredDate ? `缺 ${requiredDate} 报价` : '汇率应到未到'}${referenceQuoteText(reference)}`;
-  }
-  if (rateStatus === 'missing') {
-    return `${requiredDate ? `缺 ${requiredDate} 报价` : '缺汇率'}${referenceQuoteText(reference)}`;
-  }
-  // 兼容存量旧状态：不再出现「是否停发待核实」措辞。
-  return rateDate ? `沿用 ${rateDate} 报价` : '缺汇率';
-}
 
 const PRICE_SOURCES = { MANUAL: '人工录入', HISTORY: '历史行情', DAILY: '日常同步' };
 export const priceSourceText = source => (source ? PRICE_SOURCES[source] || source : '—');

@@ -10,8 +10,8 @@
 // 参考汇率：与查询时点估值共用 fxRateValidity 的统一有效性判断（Valet 发布日历 + 16:30 多伦多截止）：
 //   current      同日有效报价（仅 quote 依据，按来源优先级）
 //   carried      无同日报价时，最近一笔仍有效的沿用（保留原报价日与来源）
-//   overdue      应到未到 / 旧报价已错过发布截止日作废（不采用，仅 referenceQuote / lastRate 供核对）
-//   missing      没有可信报价（仅同步日期的旧记录只作 referenceQuote，dateBasis='sync'）
+//   overdue      应到未到 / 旧报价已错过发布截止日作废（不采用，仅 referenceQuote / lastRate 供核对；requiredDate 为应发日）
+//   missing      没有可信报价（仅同步日期的旧记录只作 referenceQuote，dateBasis='sync'；requiredDate 同为最近已到截止点的 Valet 发布日，回退所选日）
 
 const Price = require('../../models/price');
 const { MARKETS } = require('../../config/markets');
@@ -22,6 +22,7 @@ const marketCalendar = require('../marketCalendar.service');
 const { isWeekendDate } = require('../marketCalendarRules');
 const fxRate = require('../fxRate.service');
 const { evaluateFxRateValidity } = require('../fxRateValidity');
+const { FX_RATE_STATUS } = require('../../constants/fx.constants');
 const { resolveHouseholdDay } = require('./day');
 
 // 开休市状态无法确认的工作日超过此数仍无新报价，不再沿用（最长的连续节假日不超过 5 个工作日）
@@ -180,6 +181,12 @@ async function loadPriceQuotes(holdings, day, { now = new Date(), cache, history
 const noRate = status => ({ rate: null, rateDate: null, rateSource: null, rateBasis: null, rateStatus: status });
 
 function rateEntry(evaluation) {
+  const detail = fxRate.rateDetailOf({
+    rateStatus: evaluation.status,
+    requiredDate: evaluation.requiredDate,
+    referenceQuote: evaluation.referenceQuote,
+    rateToCny: evaluation.quote ? evaluation.quote.rateToCny : null
+  });
   if (evaluation.quote) {
     const quote = evaluation.quote;
     return {
@@ -187,22 +194,11 @@ function rateEntry(evaluation) {
       rateDate: quote.date,
       rateSource: quote.source,
       rateBasis: quote.dateBasis,
-      rateStatus: evaluation.status,
-      requiredDate: evaluation.requiredDate,
-      referenceQuote: null,
-      rateDirection: 'toCny'
+      ...detail
     };
   }
-  const referenceQuote = evaluation.referenceQuote
-    ? { ...evaluation.referenceQuote, rateDirection: 'toCny' }
-    : null;
-  const entry = {
-    ...noRate(evaluation.status),
-    requiredDate: evaluation.requiredDate,
-    referenceQuote,
-    rateDirection: 'toCny'
-  };
-  if (evaluation.status === 'overdue') {
+  const entry = { ...noRate(evaluation.status), ...detail };
+  if (evaluation.status === FX_RATE_STATUS.OVERDUE) {
     entry.lastRate = evaluation.referenceQuote
       ? { rate: evaluation.referenceQuote.rateToCny, date: evaluation.referenceQuote.date, source: evaluation.referenceQuote.source }
       : null;
@@ -223,7 +219,13 @@ async function loadRateQuotes(currencies, day, { cache, historyEnd } = {}) {
   const through = new Date(`${seriesMode ? historyEnd : day.date}T00:00:00.000Z`);
   const rates = await Promise.all([...new Set(currencies)].map(async (currency) => {
     if (currency === 'CNY') {
-      return [currency, { ...noRate('current'), rate: 1, requiredDate, referenceQuote: null, rateDirection: 'toCny' }];
+      return [currency, {
+        rate: 1,
+        rateDate: null,
+        rateSource: null,
+        rateBasis: null,
+        ...fxRate.rateDetailOf({ rateStatus: FX_RATE_STATUS.CURRENT, requiredDate, rateToCny: 1 })
+      }];
     }
     const series = await cached(cache, `fx-series:${currency}:${seriesMode ? historyEnd : day.date}`, () =>
       fxRate.getQuoteSeriesAsOf(currency, through));

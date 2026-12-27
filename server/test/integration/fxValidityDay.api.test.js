@@ -7,15 +7,11 @@ process.env.MARKET_TIMEZONE = 'America/Toronto';
 
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
 
-const app = require('../../app');
-const { startMongod, available } = require('../../../cron-worker/test/helpers/disposableMongod');
-const { installAdminSession, uninstallSessionStub, authHeaders } = require('../helpers/auth');
+const {
+  seedQuotes: seedQuoteDocs, seedCashLedger, useMongodApi, clock
+} = require('../helpers/fxApiHarness');
 const FxRate = require('@portomind/shared/models/fxRate');
-const Portfolio = require('@portomind/shared/models/portfolio');
-const SourceAccount = require('@portomind/shared/models/sourceAccount');
-const Transaction = require('@portomind/shared/models/transaction');
 
 const IDS = Object.freeze({
   portfolio: '64b000000000000000000c01',
@@ -40,54 +36,25 @@ const OTHER_CURRENCY_QUOTES = [
   ['HKD', '2026-12-24', 'valet', 0.91]
 ];
 
-let server;
-let base;
-let mongod;
+const api = useMongodApi({ before, after });
+const seedQuotes = seedQuoteDocs;
 
-const quote = ([currency, date, source, rateToCny]) => ({
-  currency, date: new Date(`${date}T00:00:00.000Z`), source, rateToCny, dateBasis: 'quote'
-});
-const seedQuotes = rows => FxRate.insertMany(rows.map(quote));
-
-before(async () => {
-  assert.ok(available, '本用例需要本机 mongod（或 MONGOD_BIN）');
-  installAdminSession();
-  server = app.listen(0, '127.0.0.1');
-  await new Promise(resolve => server.once('listening', resolve));
-  base = `http://127.0.0.1:${server.address().port}`;
-  mongod = await startMongod();
-  await mongoose.connect(mongod.uri);
-  await Promise.all(Object.values(mongoose.models).map(model => model.init()));
-});
-after(async () => {
-  uninstallSessionStub();
-  server.close();
-  await mongoose.disconnect();
-  await mongod?.stop();
-});
 beforeEach(async () => {
-  await Promise.all(Object.values(mongoose.connection.collections).map(collection => collection.deleteMany({})));
-  await Portfolio.create({ _id: IDS.portfolio, name: '长钱', currency: 'CAD' });
-  await SourceAccount.create({ _id: IDS.cash, alias: '样本现金户', portfolioId: IDS.portfolio });
-  const day = new Date(`${START_DATE}T00:00:00.000Z`);
-  let sequence = 0;
-  const cashIn = (currency, cashAmount) => ({
-    sourceAccountId: IDS.cash, action: 'cash_in', currency, cashCurrency: currency,
-    cashAmount, date: new Date(day), dateKind: 'date', sequence: sequence++
+  await api.clear();
+  await seedCashLedger({
+    portfolioId: IDS.portfolio,
+    day: START_DATE,
+    accounts: [{
+      id: IDS.cash,
+      alias: '样本现金户',
+      cash: [['CAD', 4000], ['CNY', 1000], ['USD', 100], ['HKD', 100]]
+    }]
   });
-  await Transaction.insertMany([
-    cashIn('CAD', 4000), cashIn('CNY', 1000), cashIn('USD', 100), cashIn('HKD', 100)
-  ]);
   await seedQuotes(BASE_QUOTES);
 });
 
-const clock = (t, iso) => t.mock.timers.enable({ apis: ['Date'], now: new Date(iso) });
-
 async function get(path) {
-  const response = await fetch(`${base}${path}`, { headers: authHeaders() });
-  const payload = await response.json();
-  assert.equal(response.status, 200, JSON.stringify(payload));
-  return payload.data;
+  return api.get(path);
 }
 const day = date => get(`/api/family/day?date=${date}`);
 const annual = year => get(`/api/family/annual-comparison?year=${year}`);
