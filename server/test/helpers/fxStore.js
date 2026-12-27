@@ -31,7 +31,7 @@ function useFxStore(t, seed = []) {
   let seq = 0;
   t.mock.method(FxRate, 'find', (filter) => {
     const rows = store.filter(doc => matches(doc, filter)).map(doc => ({ ...doc }));
-    const chain = { sort: () => chain, lean: async () => rows };
+    const chain = { select: () => chain, sort: () => chain, lean: async () => rows };
     return chain;
   });
   t.mock.method(FxRate, 'findOneAndUpdate', async (filter, update) => {
