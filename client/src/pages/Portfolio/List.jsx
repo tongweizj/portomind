@@ -28,7 +28,7 @@ export default function List() {
             />
             显示已归档{showArchived && archivedCount > 0 ? `（${archivedCount}）` : ''}
           </label>
-          <Button variant="primary" onClick={() => navigate(ROUTES.PORTFOLIO_NEW)}>新建</Button>
+          <Button variant="primary" onClick={() => navigate(ROUTES.PORTFOLIO_NEW)}>新建组合</Button>
         </div>
       </div>
 

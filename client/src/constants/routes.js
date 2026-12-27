@@ -82,6 +82,8 @@ export const ROUTES = Object.freeze({
   // 「全部交易」：全部券商账户的流水（只读）
   PORTFOLIO_TX_ALL: ROUTE_PATTERNS.PORTFOLIO_TX_ALL,
   PORTFOLIO_TAB: (id, tab = PORTFOLIO_DEFAULT_TAB) => `/portfolios/view/${id}/${tab}`,
+  // #260：策略设置独立页面，挂在组合详情路由下（非 Tab）；返回操作建议
+  PORTFOLIO_STRATEGY: id => ROUTES.PORTFOLIO_TAB(id, 'rebalance-settings'),
   PORTFOLIO_EDIT: id => `/portfolios/edit/${id}`,
   BROKERAGE_ACCOUNT_LIST: ROUTE_PATTERNS.BROKERAGE_ACCOUNT_LIST,
   BROKERAGE_ACCOUNT_NEW: ROUTE_PATTERNS.BROKERAGE_ACCOUNT_NEW,

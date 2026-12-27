@@ -3,6 +3,7 @@
 //   - 单行：Chip（类型 / 基础币种 / 最近再平衡）+ 右侧操作按钮
 //   - 组合名与返回路径由顶栏面包屑承担（3.0 原型），此处不再重复
 import { useState } from 'react';
+import { Pencil } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { usePortfolio } from '../../hooks/usePortfolio';
 import { useDeletePortfolio, usePortfolioOverview } from '../../hooks/usePortfolioMembers';
@@ -83,8 +84,15 @@ export default function PortfolioHeader({ id }) {
         <Chip>最近再平衡 · {lastRebalance}</Chip>
       </div>
 
-      <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
-        <Button size="sm" onClick={() => navigate(ROUTES.PORTFOLIO_EDIT(id))}>编辑</Button>
+      <div style={{ display: 'flex', gap: 8, marginLeft: 'auto', alignItems: 'center' }}>
+        {/* 编辑入口：对齐 v1.4 组合详情的编辑图标（aria-label 供辅助技术识别） */}
+        <Button
+          size="sm"
+          aria-label="编辑组合"
+          title="编辑组合"
+          icon={<Pencil size={15} />}
+          onClick={() => navigate(ROUTES.PORTFOLIO_EDIT(id))}
+        />
         <Button size="sm" variant="danger" disabled={!portfolio} onClick={() => setDeleting(true)}>删除</Button>
       </div>
       {deleting && <DeletePortfolioModal portfolio={portfolio} onClose={() => setDeleting(false)} />}

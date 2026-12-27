@@ -1,5 +1,6 @@
 const Portfolio = require('../../models/portfolio');
 const { getLastExecutedAt } = require('./recorder');
+const { isRuleEnabled } = require('../portfolio/strategy');
 // 不经 ../portfolio 入口：它依赖本文件（summary），循环加载时会拿到 undefined
 const { aggregate: aggregatePositions } = require('../portfolio/positionTracker');
 const {
@@ -46,11 +47,13 @@ function evaluateThresholds({
       : null;
     const symbolTriggers = [];
     if (absoluteDeviation != null && settings.absoluteDeviation != null &&
+        isRuleEnabled(settings, 'absolute') &&
         absoluteDeviation > Number(settings.absoluteDeviation)) {
       triggered.add('absoluteDeviation');
       symbolTriggers.push('absoluteDeviation');
     }
     if (relativeDeviation != null && settings.relativeDeviation != null &&
+        isRuleEnabled(settings, 'relative') &&
         relativeDeviation > Number(settings.relativeDeviation)) {
       triggered.add('relativeDeviation');
       symbolTriggers.push('relativeDeviation');
@@ -68,7 +71,7 @@ function evaluateThresholds({
   if (gap) reasons.push(gap);
   else if (totalValue <= 0) reasons.push('TOTAL_VALUE_ZERO');
 
-  if (settings.timeInterval != null) {
+  if (settings.timeInterval != null && isRuleEnabled(settings, 'interval')) {
     const elapsedDays = lastExecutedAt
       ? (new Date(now) - new Date(lastExecutedAt)) / 86400000
       : null;

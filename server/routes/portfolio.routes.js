@@ -28,6 +28,9 @@ router.delete('/:pid/accounts/:accountId', portfolioController.removeAccount);
 // 组合,配置和再平衡
 router.get('/:pid/rebalance-settings', portfolioController.getRebalanceSettings);//获取阈值
 router.put('/:pid/rebalance-settings', portfolioController.updateRebalanceSettings); // 更新阈值
+// #260：策略设置（目标配置 + 触发条件一次保存）
+router.get('/:pid/strategy', portfolioController.getStrategy);
+router.put('/:pid/strategy', portfolioController.updateStrategy);
 
 // POST /api/portfolios/:pid/rebalance/check
 router.post(

@@ -143,6 +143,12 @@ export const REBALANCE_STATUS_LABELS = Object.freeze(
 /** 再平衡触发方式（shared/models/rebalanceRecord.js 的 mode 枚举）→ 中文标签。 */
 export const REBALANCE_MODE_LABELS = Object.freeze({ AUTO: '自动', MANUAL: '手动' });
 
+/** 组合基础资料：风险定位（与账户载体正交，来源 shared/models/portfolio.js 的 type 枚举）。 */
+export const PORTFOLIO_TYPES = Object.freeze(['活钱', '稳健', '长期']);
+
+/** 组合基础币种（来源 shared/models/portfolio.js 的 currency 枚举）。 */
+export const PORTFOLIO_CURRENCIES = Object.freeze(['CNY', 'CAD', 'USD']);
+
 /**
  * 组合账户类型（账户载体）。与组合类型（风险定位：活钱/稳健/长期）正交。
  * 后端枚举见 shared/models/portfolio.js 的 accountType。

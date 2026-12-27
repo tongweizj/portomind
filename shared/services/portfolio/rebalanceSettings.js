@@ -23,7 +23,7 @@ async function getRebalanceSettings(portfolioId) {
  */
 async function updateRebalanceSettings(portfolioId, cfg) {
   const updates = {};
-  ['absoluteDeviation','relativeDeviation','timeInterval','rebalanceSchedule']
+  ['absoluteDeviation','absoluteDeviationEnabled','relativeDeviation','relativeDeviationEnabled','timeInterval','timeIntervalEnabled','rebalanceSchedule']
     .forEach(key => {
       if (cfg[key] !== undefined) {
         updates[`rebalanceSettings.${key}`] = cfg[key];

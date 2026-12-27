@@ -11,6 +11,8 @@ import { Tabs } from '../../components/ui';
 import KpiCards from '../../components/portfolio/KpiCards';
 import PortfolioAccounts from '../../components/portfolio/PortfolioAccounts';
 import PortfolioHeader from '../../components/portfolio/PortfolioHeader';
+import StrategySettings from './StrategySettings';
+import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
 import PositionOverview from '../../components/portfolio/PositionOverview';
 import PositionHistory from '../../components/portfolio/PositionHistory';
 import Rebalance from '../../components/portfolio/Rebalance';
@@ -19,15 +21,29 @@ import Transactions from '../../components/portfolio/Transactions';
 const TABS = [
   { key: 'positions', label: '持仓概览', component: PositionOverview, needsMembers: true },
   { key: 'position-history', label: '持仓历史', component: PositionHistory, needsMembers: true },
-  { key: 'rebalance', label: '再平衡', component: Rebalance },
+  { key: 'rebalance', label: '操作建议', component: Rebalance },
   { key: 'transactions', label: '交易记录', component: Transactions },
   { key: 'members', label: '券商账户', component: null },
 ];
+
+// 策略设置是独立页面：隐藏摘要、Tab 与编辑入口，保留面包屑中的组合名
+function StrategyPage({ portfolio }) {
+  useBreadcrumbLabel(portfolio?.name);
+  return <StrategySettings />;
+}
 
 export default function Detail() {
   const { id, tab } = useParams();
   const { data: portfolio } = usePortfolio(id);
   const { members, isSuccess } = usePortfolioMembers(id);
+
+  if (tab === 'rebalance-settings') {
+    return (
+      <div style={{ fontFamily: fontStack.sans, color: colors.textPrimary }}>
+        <StrategyPage portfolio={portfolio} />
+      </div>
+    );
+  }
 
   // 省略 Tab 或 Tab 名无法识别（含旧书签的 /basic、/overview）时，改写到默认 Tab
   const active = TABS.find(item => item.key === tab);

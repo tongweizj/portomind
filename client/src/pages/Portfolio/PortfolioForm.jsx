@@ -1,28 +1,55 @@
-import { useEffect, useMemo, useState } from 'react';
+// 新建 / 编辑组合基础资料（#260）。
+// 只维护名称、类型、基础币种、描述；归档仅编辑页显示。
+// 目标配置在「操作建议 → 策略设置」维护，账户类型在券商账户维护；编辑不会覆盖既有策略与目标。
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ErrorState, LoadingState } from '../../components/DataState';
 import { useBreadcrumbLabel } from '../../components/layout/breadcrumbContext';
-import { PORTFOLIO_ACCOUNT_TYPES, ASSET_CLASSES } from '../../constants/enums';
+import { PORTFOLIO_TYPES, PORTFOLIO_CURRENCIES } from '../../constants/enums';
 import { ROUTES } from '../../constants/routes';
 import { getApiErrorMessage } from '../../services/api.client';
-import { getAssets } from '../../services/asset.service';
 import { createPortfolio, getPortfolio, updatePortfolio } from '../../services/portfolio.service';
-import { validatePortfolioTargets } from '../../utils/portfolioValidation';
-import { Banner, Button, Card, Input, Segmented, Select, Textarea } from '../../components/ui';
+import { Banner, Button, Card, Field, Input, Textarea } from '../../components/ui';
+import './PortfolioForm.css';
 
-const emptyTarget = (level = 'asset') => ({ symbol: '', targetRatio: 0, level });
+const DEFAULTS = {
+  name: '',
+  type: '稳健',
+  currency: 'CAD',
+  description: '',
+  archived: false,
+};
+
+function RadioGroup({ legend, name, value, options, onChange }) {
+  return (
+    <fieldset className="portfolio-radio-group">
+      <legend>{legend}</legend>
+      <div className="portfolio-radio-options">
+        {options.map(option => (
+          <label key={option}>
+            <input
+              type="radio"
+              name={name}
+              value={option}
+              checked={value === option}
+              onChange={() => onChange(option)}
+            />
+            <span>{option}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 
 export default function PortfolioForm() {
   const navigate = useNavigate();
   const { id } = useParams();
   const isEdit = Boolean(id);
-  const [form, setForm] = useState({
-    name: '', description: '', type: '稳健', currency: 'CAD', accountType: 'other', archived: false, targets: [emptyTarget()]
-  });
-  const [targetLevel, setTargetLevel] = useState('asset'); // CM-08：asset / asset_class
-  const [assets, setAssets] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [form, setForm] = useState(DEFAULTS);
+  const [loading, setLoading] = useState(isEdit);
   const [loadError, setLoadError] = useState(false);
+  const [nameError, setNameError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [saving, setSaving] = useState(false);
   // 面包屑用已保存的组合名，不随输入框实时变化
@@ -31,73 +58,54 @@ export default function PortfolioForm() {
 
   useEffect(() => {
     let active = true;
+    if (!isEdit) {
+      setForm(DEFAULTS);
+      setLoading(false);
+      setLoadError(false);
+      setSavedName(null);
+      return () => { active = false; };
+    }
     setLoading(true);
     setLoadError(false);
-    const requests = [getAssets({ pageSize: 100, active: true })];
-    if (isEdit) requests.push(getPortfolio(id));
-    Promise.all(requests)
-      .then(([assetResult, portfolio]) => {
-        if (!active) return;
-        setAssets(assetResult.data);
-        if (portfolio) {
-          setSavedName(portfolio.name || null);
-          setForm({
-            name: portfolio.name || '',
-            description: portfolio.description || '',
-            type: portfolio.type || '稳健',
-            currency: portfolio.currency || 'CAD',
-            // 存量组合无 accountType 字段时兜底为 other。
-            accountType: portfolio.accountType || 'other',
-            // 存量组合无 archived 字段时兜底为 false。
-            archived: portfolio.archived === true,
-            targets: portfolio.targets?.length ? portfolio.targets : []
-          });
-          const classMode = portfolio.targets?.some(target => target.level === 'asset_class');
-          if (classMode) setTargetLevel('asset_class');
-        }
+    getPortfolio(id)
+      .then(portfolio => {
+        if (!active || !portfolio) return;
+        setSavedName(portfolio.name || null);
+        setForm({
+          name: portfolio.name || '',
+          type: PORTFOLIO_TYPES.includes(portfolio.type) ? portfolio.type : DEFAULTS.type,
+          currency: PORTFOLIO_CURRENCIES.includes(portfolio.currency) ? portfolio.currency : DEFAULTS.currency,
+          description: portfolio.description || '',
+          archived: portfolio.archived === true,
+        });
       })
       .catch(() => active && setLoadError(true))
       .finally(() => active && setLoading(false));
     return () => { active = false; };
   }, [id, isEdit]);
 
-  const targetTotal = useMemo(
-    () => form.targets.reduce((sum, target) => sum + (Number(target.targetRatio) || 0), 0),
-    [form.targets]
-  );
-  const targetError = validatePortfolioTargets(form.targets);
-
-  const handleTargetChange = (index, field, value) => {
-    setForm(current => ({
-      ...current,
-      targets: current.targets.map((target, targetIndex) => targetIndex === index
-        ? { ...target, [field]: field === 'targetRatio' ? value : value.toUpperCase() }
-        : target)
-    }));
-  };
-
   const handleSubmit = async event => {
     event.preventDefault();
-    const validationMessage = validatePortfolioTargets(form.targets);
-    if (validationMessage) {
-      setSubmitError(validationMessage);
+    const name = form.name.trim();
+    if (!name) {
+      setNameError('请输入组合名称。');
       return;
     }
     setSaving(true);
     setSubmitError('');
+    setNameError('');
     try {
       const payload = {
-        ...form,
-        targets: form.targets.map(target => ({
-          symbol: target.symbol.trim().toUpperCase(),
-          targetRatio: Number(target.targetRatio),
-          level: targetLevel
-        }))
+        name,
+        type: form.type,
+        currency: form.currency,
+        description: form.description,
       };
+      if (isEdit) payload.archived = form.archived;
       const saved = isEdit
         ? await updatePortfolio(id, payload)
         : await createPortfolio(payload);
-      navigate(ROUTES.PORTFOLIO_TAB(saved._id || id));
+      navigate(ROUTES.PORTFOLIO_TAB(saved?._id || id));
     } catch (error) {
       setSubmitError(getApiErrorMessage(error, isEdit ? '更新组合失败' : '创建组合失败'));
     } finally {
@@ -109,119 +117,82 @@ export default function PortfolioForm() {
   if (loadError) return <ErrorState />;
 
   return (
-    <Card className="mx-auto max-w-3xl">
-      <form onSubmit={handleSubmit} className="space-y-6">
-        <section className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-sm">名称</label>
-            <Input block name="name" value={form.name} required
-              onChange={event => setForm(current => ({ ...current, name: event.target.value }))}
-              />
-          </div>
-          <div>
-            <label className="mb-1 block text-sm">类型</label>
-            <Select block value={form.type} onChange={event => setForm(current => ({ ...current, type: event.target.value }))}
-             >
-              {['活钱', '稳健', '长期'].map(value => <option key={value}>{value}</option>)}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-sm">账户类型</label>
-            <Select block value={form.accountType} onChange={event => setForm(current => ({ ...current, accountType: event.target.value }))}
-             >
-              {PORTFOLIO_ACCOUNT_TYPES.map(({ value, label }) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-sm">基础币种</label>
-            <Select block value={form.currency} onChange={event => setForm(current => ({ ...current, currency: event.target.value }))}
-             >
-              {['CNY', 'CAD', 'USD'].map(value => <option key={value}>{value}</option>)}
-            </Select>
-          </div>
-          <div className="sm:col-span-2">
-            <label className="mb-1 block text-sm">描述</label>
-            <Textarea value={form.description}
-              onChange={event => setForm(current => ({ ...current, description: event.target.value }))}
-              />
-          </div>
-          {isEdit && (
-            <div className="sm:col-span-2">
-              <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
-                <input type="checkbox" checked={form.archived}
-                  onChange={event => setForm(current => ({ ...current, archived: event.target.checked }))}
-                  className="rounded border-gray-300" />
-                归档该组合（不删除任何数据，仅从默认列表与自动再平衡调度中隐藏）
-              </label>
-            </div>
+    <Card className="portfolio-base-card">
+      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+        <Field label="名称" required error={nameError}>
+          {fieldId => (
+            <Input
+              id={fieldId}
+              block
+              name="name"
+              value={form.name}
+              maxLength={120}
+              required
+              onChange={event => {
+                setNameError('');
+                setForm(current => ({ ...current, name: event.target.value }));
+              }}
+            />
           )}
-        </section>
+        </Field>
 
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold">目标配置</h2>
-            <div className="flex items-center gap-4">
-              {/* CM-08：目标层级切换（切换时重置目标，避免混合） */}
-              <Segmented
-                role="group"
-                label="目标层级"
-                value={targetLevel}
-                onChange={key => {
-                  setTargetLevel(key);
-                  setForm(current => ({ ...current, targets: [emptyTarget(key)] }));
-                }}
-                items={[{ key: 'asset', label: '资产级' }, { key: 'asset_class', label: '大类级' }]}
-              />
-              <span className={targetError ? 'text-sm text-red-700' : 'text-sm text-green-700'}>
-                合计 {targetTotal.toFixed(2)}%
-              </span>
-              <Button variant="link" onClick={() => setForm(current => ({ ...current, targets: [...current.targets, emptyTarget(targetLevel)] }))}
-               >{targetLevel === 'asset_class' ? '+ 添加大类' : '+ 添加资产'}</Button>
-            </div>
-          </div>
-          {form.targets.length === 0 && <p className="text-sm text-gray-500">当前未配置目标{targetLevel === 'asset_class' ? '大类' : '资产'}。</p>}
-          {form.targets.map((target, index) => (
-            <div key={index} className="flex flex-wrap items-center gap-2">
-              {targetLevel === 'asset_class' ? (
-                <Select value={target.symbol} required onChange={event => handleTargetChange(index, 'symbol', event.target.value)}
-                  className="min-w-52 flex-1">
-                  <option value="">请选择大类</option>
-                  {ASSET_CLASSES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </Select>
-              ) : (
-                <Select value={target.symbol} required onChange={event => handleTargetChange(index, 'symbol', event.target.value)}
-                  className="min-w-52 flex-1">
-                  <option value="">请选择资产</option>
-                  {assets.map(asset => <option key={asset._id} value={asset.symbol}>{asset.symbol} - {asset.name}</option>)}
-                </Select>
-              )}
-              <Input type="number" value={target.targetRatio} min="0" max="100" step="any" required
-                onChange={event => handleTargetChange(index, 'targetRatio', event.target.value)}
-                className="w-28" aria-label={`${target.symbol || '目标'}比例`} />
-              <span>%</span>
-              <Button variant="danger-link" onClick={() => setForm(current => ({
-                ...current, targets: current.targets.filter((_, targetIndex) => targetIndex !== index)
-              }))}>删除</Button>
-            </div>
-          ))}
-          {targetLevel === 'asset_class' && (
-            <p className="text-xs text-gray-500">
-              大类目标模式下，再平衡建议会按类内持仓市值占比自动摊分到具体资产；未分类资产计入「未分类」偏离。
-            </p>
+        <div className="portfolio-radio-row">
+          <RadioGroup
+            legend="类型"
+            name="type"
+            value={form.type}
+            options={PORTFOLIO_TYPES}
+            onChange={type => setForm(current => ({ ...current, type }))}
+          />
+          <RadioGroup
+            legend="基础币种"
+            name="currency"
+            value={form.currency}
+            options={PORTFOLIO_CURRENCIES}
+            onChange={currency => setForm(current => ({ ...current, currency }))}
+          />
+        </div>
+
+        <Field label="描述">
+          {fieldId => (
+            <Textarea
+              id={fieldId}
+              block
+              name="description"
+              rows={3}
+              value={form.description}
+              onChange={event => setForm(current => ({ ...current, description: event.target.value }))}
+            />
           )}
-          {targetError && <p className="text-sm text-red-700">{targetError}</p>}
-        </section>
+        </Field>
+
+        {isEdit && (
+          <label className="portfolio-archive-field">
+            <input
+              type="checkbox"
+              name="archived"
+              checked={form.archived}
+              onChange={event => setForm(current => ({ ...current, archived: event.target.checked }))}
+            />
+            <span>
+              归档该组合
+              <small>已归档组合从默认列表和自动巡检中隐藏，历史数据保留。</small>
+            </span>
+          </label>
+        )}
 
         {submitError && <Banner tone="danger">{submitError}</Banner>}
-        <div className="flex gap-3">
-          <Button variant="primary" type="submit" disabled={saving || Boolean(targetError)}
-           >
+
+        <div className="portfolio-base-actions">
+          <Button variant="primary" type="submit" disabled={saving}>
             {saving ? '保存中…' : isEdit ? '更新组合' : '创建组合'}
           </Button>
-          <Button onClick={() => navigate(isEdit ? ROUTES.PORTFOLIO_TAB(id) : ROUTES.PORTFOLIO_LIST)}
-           >取消</Button>
+          <Button
+            onClick={() => navigate(isEdit ? ROUTES.PORTFOLIO_TAB(id) : ROUTES.PORTFOLIO_LIST)}
+            disabled={saving}
+          >
+            取消
+          </Button>
         </div>
       </form>
     </Card>
