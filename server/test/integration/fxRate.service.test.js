@@ -81,10 +81,10 @@ const EXPECTED = {
 // 是否收紧到 1e-4 属 AC 文本口径，归 PM 决定；实现侧不擅自改 AC。
 const TOLERANCE = 0.01;
 
-/** 造一个只提供固定 rates 的 http 替身（模拟 axios）。 */
-function fixedProviderHttp(rates = PROVIDER_RATES) {
+/** 造一个提供固定 rates 与供应商更新时间的 http 替身（模拟 axios）。默认多伦多 2026-11-11 13:00。 */
+function fixedProviderHttp(rates = PROVIDER_RATES, timeLastUpdateUtc = 'Wed, 11 Nov 2026 18:00:00 +0000') {
   return {
-    get: async () => ({ data: { rates } })
+    get: async () => ({ data: { rates, time_last_update_utc: timeLastUpdateUtc } })
   };
 }
 
@@ -273,8 +273,11 @@ test('端到端：computeFamilySummary 全链路（不 mock getLatestRates）', 
 test('采集与手动录入同语义：同一量级', async (t) => {
   const store = useInMemoryFxStore(t);
 
-  // 自动采集
-  await fxRateService.syncLatestRates({ http: fixedProviderHttp(), date: new Date('2026-11-10T00:00:00Z') });
+  // 自动采集（供应商更新时间落在 11-10 多伦多）
+  await fxRateService.syncLatestRates({
+    http: fixedProviderHttp(PROVIDER_RATES, 'Tue, 10 Nov 2026 18:00:00 +0000'),
+    date: new Date('2026-11-10T00:00:00Z')
+  });
   const auto = await fxRateService.getLatestRates(new Date('2026-11-10T23:00:00Z'));
 
   // 手动录入（用户按 UI placeholder「如 7.20」的语义填写）
@@ -302,6 +305,7 @@ test('采集与手动录入同语义：同一量级', async (t) => {
 // 本用例复用 `family.summary.test.js` 同一套 `request()` / `installAdminSession()` 夹具，
 // 经真实 Express 应用与真实控制器/服务调用（只把「费率存储」替换为内存版，不 mock 折算逻辑）。
 test('AC4（端点级）：PUT 手动录入 USD 后 GET summary 折算方向正确', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-14T17:00:00Z') }); // 多伦多 12-14 12:00
   const store = useInMemoryFxStore(t);
 
   // 手动录入：用户按 UI placeholder「如 7.20」的语义填写 1 外币 = 7.2 CNY
